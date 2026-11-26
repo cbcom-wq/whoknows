@@ -6,7 +6,7 @@ extends "res://test/probes/desert_render.gd"
 # probe takes three readings; then one line is printed per route:
 #
 #   route fps_min fps_mean lag_share lag_longest_s pops_within_300
-#         speed_mean surface_ms_mean surface_ms_p95 hitch_ms_max
+#         speed_mean surface_ms_mean surface_ms_p95 hitch_ms_max probe_ms_mean
 #
 #   fps_min / fps_mean  the worst whole second's frames a second; all frames over the time
 #   lag_share           the share of the detail-lag samples that lag. Each frame,
@@ -19,15 +19,21 @@ extends "res://test/probes/desert_render.gd"
 #                       own split rule's last selection (it is redone every
 #                       RESELECT_AFTER m, so at worst that stale), so no second
 #                       rule is written here. A hole counts as lagging.
-#   lag_longest_s       the longest run of frames, in seconds, in each of which
-#                       at least one of the points lags
-#   pops_within_300     chunks shown or hidden (or freed) within POP_WITHIN m of
-#                       the eye, in its view, with no ease running on them
-#                       (_easing: none yet, so every swap is a pop)
+#   lag_longest_s       the longest time one piece of ground stays lagging: a
+#                       run starts at a wanted leaf's first lagging sample and
+#                       ends at a sample of that leaf not lagging (or its last
+#                       lagging sample, if it leaves the 500 m ahead first)
+#   pops_within_300     chunk swaps, each chunk shown, hidden or freed (one split
+#                       is five), within POP_WITHIN m of the eye, in its view,
+#                       with no ease running on it (_easing: none yet, so every
+#                       swap is a pop). A chunk is near and in view when one of
+#                       its grid points (about 100 m apart) is.
 #   speed_mean          the ground speed flown, m/s
 #   surface_ms_*        StarSystem.place_all (the surface's update, on the main
 #                       thread) a physics tick, mean and 95th percentile, ms
 #   hitch_ms_max        the worst frame, ms
+#   probe_ms_mean       what this probe's own sampling costs a frame, ms; over
+#                       PROBE_MOST, fps and hitch come from a pass without it
 #
 # The pass line (§8.1): lag_share <= LAG_SHARE, lag_longest_s <= LAG_MOST and
 # pops_within_300 = 0, and at least FPS_FLOOR fps; a `verdict` line says which.
@@ -55,6 +61,10 @@ const LAG_POINTS := 64
 const LAG_SHARE := 0.02
 const LAG_MOST := 0.5
 const POP_WITHIN := 300.0
+## The highest ground over the radius a far chunk may hold, m; and the probe's
+## own cost, ms a frame, above which the frame times come from a pass without it.
+const POP_RELIEF := 2000.0
+const PROBE_MOST := 0.5
 ## Over the ground, m (the highest within ROUTE_WINDOW samples either side).
 const FLY_OVER := 30.0
 const ROUTE_STEP := 20.0
@@ -124,7 +134,7 @@ func _run() -> void:
 	_starter.flight_computer.assist_enabled = true
 	await _sit(_starter)
 	await _hide_the_card()
-	print("columns route fps_min fps_mean lag_share lag_longest_s pops_within_300 speed_mean surface_ms_mean surface_ms_p95 hitch_ms_max")
+	print("columns route fps_min fps_mean lag_share lag_longest_s pops_within_300 speed_mean surface_ms_mean surface_ms_p95 hitch_ms_max probe_ms_mean")
 	var names: Array = ROUTES.keys() if which == "all" else [which]
 	var failed := 0
 	for n: String in names:
@@ -154,8 +164,39 @@ func _route(route_name: String) -> PackedVector3Array:
 		out.append(a.rotated(axis, angle * i / n))
 	return out
 
-## One route flown; true if it meets the pass line.
+## One route flown (see _pass) and its lines printed; true if it meets the pass
+## line. The sampling costs main-thread time inside every frame, and that is
+## printed as probe_ms_mean; when it is over PROBE_MOST the frame times (fps_min,
+## fps_mean, hitch_ms_max) are those of the same route flown again with the
+## sampling off, and lag and pops those of the sampled pass.
 func _fly(route_name: String, assist_off: bool) -> bool:
+	var r := await _pass(route_name, assist_off, true)
+	var note := ""
+	if float(r.probe_ms) > PROBE_MOST:
+		var q := await _pass(route_name, assist_off, false)
+		r.fps_min = q.fps_min
+		r.fps_mean = q.fps_mean
+		r.hitch = q.hitch
+		note = " (fps and hitch from a second pass with the sampling off)"
+	var label := route_name + ("_off" if assist_off else "")
+	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
+		label, r.fps_min, r.fps_mean, r.share, r.lag_longest, r.pops, r.speed_mean, r.tick_mean, r.tick_p95, r.hitch,
+		r.probe_ms])
+	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the ground under the keel at the least (mean %.0f)" % [
+		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean])
+	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
+		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
+	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
+		and r.fps_min >= FPS_FLOOR and r.fps_mean >= FPS_FLOOR
+	print("verdict %-10s %s (lag %.2f%% of at most %.0f%%, longest %.2f s of %.1f, pops %d of 0, fps_min %.0f of %.0f)" % [
+		label, "PASS" if passed else "fails", r.share * 100.0, LAG_SHARE * 100.0, r.lag_longest, LAG_MOST, r.pops,
+		r.fps_min, FPS_FLOOR])
+	return passed
+
+## One pass along a route; `sample` takes the lag and pops readings each frame.
+## The results: {fps_min, fps_mean, hitch, share, lag_longest, pops, speed_mean,
+## tick_mean, tick_p95, probe_ms, ...}.
+func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var dirs := _route(route_name)
 	var n := dirs.size()
 	var total := ROUTE_M
@@ -182,17 +223,31 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		Input.action_press(&"boost")
 	# State the tick's callback keeps.
 	var st := {"s": 0.0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
-		"over_min": INF, "over_sum": 0.0, "over_n": 0}
+		"over_min": INF, "over_sum": 0.0, "kept": 0, "r": 0.0, "shifts": _universe.shifts, "shifts_all": 0,
+		"err_all": 0.0, "err_shift": 0.0}
 	var fly := func() -> void:
 		if st.done:
 			return
 		var dt := 1.0 / Engine.physics_ticks_per_second
 		var v: float = st.v
+		if int(st.ticks) > 0:
+			# The origin may have shifted since the last tick: the hull must
+			# still be where it was put, from the centre.
+			var err := absf((hull.global_position - _centre()).length() - float(st.r))
+			st.err_all = maxf(float(st.err_all), err)
+			if _universe.shifts != int(st.shifts):
+				st.err_shift = maxf(float(st.err_shift), err)
+				st.shifts_all += _universe.shifts - int(st.shifts)
+			# The velocity set last tick, as the surface reads it (its
+			# collision lookahead reads the anchor's linear_velocity).
+			if hull.linear_velocity.length() > 0.5 * v:
+				st.kept += 1
+		st.shifts = _universe.shifts
 		if assist_off:
 			# Full boost needs full power: the store is kept full, or each run
 			# would fly on what the last left.
 			store.credit(store.room(), &"probe")
-			v = maxf(hull.linear_velocity.dot(st.ahead), 0.0) if st.ticks > 0 else v0
+			v = maxf(hull.linear_velocity.dot(st.ahead), 0.0) if int(st.ticks) > 0 else v0
 		else:
 			v = computer.speed_limit_now()
 		st.v = v
@@ -207,17 +262,17 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		var nose := _way_to(dir, dirs[mini(i + 2, n - 1)])
 		var h := lerpf(height[i], height[i + 1], t) + FLY_OVER
 		var basis := _level(dir, nose)
-		hull.global_transform = Transform3D(basis, _centre() + dir * (_planet.radius + h + _starter.stance_depth()))
+		st.r = _planet.radius + h + _starter.stance_depth()
+		hull.global_transform = Transform3D(basis, _centre() + dir * float(st.r))
 		st.ahead = -basis.z
-		if assist_off:
-			hull.linear_velocity = basis * Vector3.FORWARD * v
-			hull.angular_velocity = Vector3.ZERO
+		# Moving, in both modes (a frozen body keeps what it is set to).
+		hull.linear_velocity = basis * Vector3.FORWARD * v
+		hull.angular_velocity = Vector3.ZERO
 		st.vsum = float(st.vsum) + v
 		st.ticks += 1
 		var over := _alt(_starter)
 		st.over_min = minf(float(st.over_min), over)
 		st.over_sum = float(st.over_sum) + over
-		st.over_n += 1
 	var timed := PackedFloat64Array()
 	var place := func() -> void:
 		if st.done:
@@ -229,25 +284,35 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	physics_frame.connect(fly)
 	physics_frame.connect(place)
 	# The readings, a frame at a time, until the route is flown.
+	_shown_print = -1
+	_shown = {}
 	var times := PackedFloat64Array()
-	var prev := _visible_boxes()
 	var lag_points := 0
 	var samples := 0
-	var lag_frames_run := 0
-	var lag_run_s := 0.0
+	# Runs of one piece of ground (a wanted leaf) lagging: leaf -> [first, last]
+	# time lagging, s; the longest closed run.
+	var open := {}
 	var lag_longest := 0.0
 	var pops := 0
+	var probe_us := 0
 	var stamp := Time.get_ticks_usec()
 	var t_start := stamp
 	var second_frames := 0
 	var second_t0 := stamp
 	var worst_second := INF
-	var shifts := _universe.shifts
 	while not st.done:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		var ms := (now - stamp) / 1000.0
 		stamp = now
+		if times.is_empty():
+			# Frame 0 is left out of everything below.
+			times.append(0.0)
+			t_start = now
+			second_t0 = now
+			if sample:
+				_rescan()
+			continue
 		times.append(ms)
 		second_frames += 1
 		if now - second_t0 >= 1000000:
@@ -256,19 +321,34 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 			second_t0 = now
 		if st.done:
 			break
+		if not sample:
+			continue
+		var p0 := Time.get_ticks_usec()
 		var eye := hull.global_position - _centre()
 		var ahead: Vector3 = st.ahead
-		var lagging := _lagging_points(eye, ahead)
+		var changed := _rescan()
+		pops += _pops(changed, eye, ahead)
+		var seen := _lag_sample(eye, ahead)
+		var t := (now - t_start) / 1e6
 		samples += LAG_POINTS
-		lag_points += lagging
-		if lagging > 0:
-			lag_run_s += ms / 1000.0
-			lag_longest = maxf(lag_longest, lag_run_s)
-		else:
-			lag_run_s = 0.0
-		var cur := _visible_boxes()
-		pops += _pops(prev, cur, eye, ahead)
-		prev = cur
+		lag_points += int(seen.points)
+		var leaves: Dictionary = seen.leaves
+		for k: Vector4i in leaves:
+			if leaves[k]:
+				if open.has(k):
+					open[k][1] = t
+				else:
+					open[k] = [t, t]
+			elif open.has(k):
+				lag_longest = maxf(lag_longest, t - float(open[k][0]))
+				open.erase(k)
+		for k: Vector4i in open.keys():
+			if not leaves.has(k):
+				lag_longest = maxf(lag_longest, float(open[k][1]) - float(open[k][0]))
+				open.erase(k)
+		probe_us += Time.get_ticks_usec() - p0
+	for k: Vector4i in open:
+		lag_longest = maxf(lag_longest, float(open[k][1]) - float(open[k][0]))
 	physics_frame.disconnect(fly)
 	physics_frame.disconnect(place)
 	_stars.set_physics_process(true)
@@ -283,9 +363,8 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	var fps_mean := frames / maxf(elapsed, 0.001)
 	if worst_second == INF:
 		worst_second = fps_mean
-	var tail := times.slice(1)
 	var hitch := 0.0
-	for x in tail:
+	for x in times:
 		hitch = maxf(hitch, x)
 	var tick_mean := 0.0
 	for x in timed:
@@ -294,112 +373,136 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	var sorted := timed.duplicate()
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
-	var share := float(lag_points) / maxf(samples, 1.0)
-	var label := route_name + ("_off" if assist_off else "")
-	var speed_mean := float(st.vsum) / maxf(float(st.ticks), 1.0)
-	var line := "route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f" % [
-		label, worst_second, fps_mean, share, lag_longest, pops, speed_mean, tick_mean, tick_p95, hitch]
-	print(line)
-	print("flown   %-10s %.0f m in %.1f s, %d frames, %.0f m over the ground under the keel at the least (mean %.0f), the origin shifted %d times" % [
-		label, total, elapsed, frames, float(st.over_min), float(st.over_sum) / maxf(float(st.over_n), 1.0), _universe.shifts - shifts])
-	var passed := share <= LAG_SHARE and lag_longest <= LAG_MOST and pops == 0 and worst_second >= FPS_FLOOR and fps_mean >= FPS_FLOOR
-	print("verdict %-10s %s (lag %.2f%% of at most %.0f%%, longest %.2f s of %.1f, pops %d of 0, fps_min %.0f of %.0f)" % [
-		label, "PASS" if passed else "fails", share * 100.0, LAG_SHARE * 100.0, lag_longest, LAG_MOST, pops, worst_second, FPS_FLOOR])
-	return passed
+	return {"fps_min": worst_second, "fps_mean": fps_mean, "hitch": hitch,
+		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
+		"speed_mean": float(st.vsum) / maxf(float(st.ticks), 1.0), "tick_mean": tick_mean, "tick_p95": tick_p95,
+		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames,
+		"over_min": float(st.over_min), "over_mean": float(st.over_sum) / maxf(float(st.ticks), 1.0),
+		"shifts": st.shifts_all, "err_all": st.err_all, "err_shift": st.err_shift,
+		"kept": st.kept, "ticks": st.ticks}
 
 ## The unit way from `d` toward `to` along the ground.
 func _way_to(d: Vector3, to: Vector3) -> Vector3:
 	var w := to - d
 	return (w - d * w.dot(d)).normalized()
 
-## How many of the LAG_POINTS points spread over the ground within AHEAD m
-## ahead of `eye` (from the centre, along `ahead`) have a chunk drawn more than
-## one level coarser than the quadtree wants.
-func _lagging_points(eye: Vector3, ahead: Vector3) -> int:
+## The shown chunks (key -> true) as last scanned, and the fingerprint of the
+## surface's chunks and hidden ones then: it is scanned again only when that
+## changes (a chunk is made, freed, shown or hidden only by the surface's
+## _make_chunk and _prune_chunks).
+var _shown := {}
+var _shown_print := -1
+
+## The keys shown or hidden (or freed) since the last scan; empty, and no work,
+## while the surface has not changed. A shown chunk is one not in `_hidden`.
+func _rescan() -> Array[Vector4i]:
+	var chunks: Dictionary = _surface._chunks
+	var hidden: Dictionary = _surface._hidden
+	var print_now := hidden.hash() * 31 + chunks.size()
+	var out: Array[Vector4i] = []
+	if print_now == _shown_print:
+		return out
+	var first := _shown_print == -1
+	_shown_print = print_now
+	var now := {}
+	for k: Vector4i in chunks:
+		if not hidden.has(k):
+			now[k] = true
+	if not first:
+		for k: Vector4i in now:
+			if not _shown.has(k):
+				out.append(k)
+		for k: Vector4i in _shown:
+			if not now.has(k):
+				out.append(k)
+	_shown = now
+	return out
+
+## LAG_POINTS points spread over the ground within AHEAD m ahead of `eye` (from
+## the centre, along `ahead`): {points: how many have a chunk drawn more than one
+## level coarser than the quadtree wants, leaves: wanted leaf -> whether any of
+## its points does}.
+func _lag_sample(eye: Vector3, ahead: Vector3) -> Dictionary:
 	var up := eye.normalized()
 	var side := ahead.cross(up).normalized()
 	var depth_max := _surface.depth_max
 	var leaf_set: Dictionary = _surface._leaf_set
-	var chunks: Dictionary = _surface._chunks
 	var lagging := 0
+	var leaves := {}
 	for i in LAG_POINTS:
 		var m := AHEAD * (i + 0.5) / LAG_POINTS
 		var across := float((i * 7) % 9 - 4) * 10.0
 		var d := (eye + ahead * m + side * across).normalized()
 		var key := CubeSphere.key_for(d, depth_max)
-		var wanted := -1
+		var wanted := Vector4i(0, -1, 0, 0)
 		var drawn := -1
 		while true:
-			if wanted < 0 and leaf_set.has(key):
-				wanted = key.y
-			if drawn < 0:
-				var c: Variant = chunks.get(key)
-				if c != null and (c as MeshInstance3D).visible:
-					drawn = key.y
-			if (wanted >= 0 and drawn >= 0) or key.y == 0:
+			if wanted.y < 0 and leaf_set.has(key):
+				wanted = key
+			if drawn < 0 and _shown.has(key):
+				drawn = key.y
+			if (wanted.y >= 0 and drawn >= 0) or key.y == 0:
 				break
 			key = CubeSphere.parent(key)
-		if wanted >= 0 and wanted - drawn > 1:
-			lagging += 1
-	return lagging
-
-## The shown chunks: key -> their box from the planet's centre (so a shift of
-## the origin does not move it).
-func _visible_boxes() -> Dictionary:
-	var out := {}
-	var centre := _centre()
-	var chunks: Dictionary = _surface._chunks
-	for k: Vector4i in chunks:
-		var m: MeshInstance3D = chunks[k]
-		if m.visible:
-			var box := m.global_transform * m.get_aabb()
-			box.position -= centre
-			out[k] = box
-	return out
+		if wanted.y >= 0:
+			var lags := wanted.y - drawn > 1
+			if lags:
+				lagging += 1
+			leaves[wanted] = bool(leaves.get(wanted, false)) or lags
+	return {"points": lagging, "leaves": leaves}
 
 ## Whether an ease is running on the chunk `key` (Task 15's ground shader);
 ## until then none is, and every swap is a pop.
 func _easing(_key: Vector4i) -> bool:
 	return false
 
-## The chunks shown or hidden between `before` and `now`, within POP_WITHIN m
-## of `eye` and in the view along `ahead`, with no ease running.
-func _pops(before: Dictionary, now: Dictionary, eye: Vector3, ahead: Vector3) -> int:
-	var changed: Array[AABB] = []
-	for k: Vector4i in now:
-		if not before.has(k) and not _easing(k):
-			changed.append(now[k])
-	for k: Vector4i in before:
-		if not now.has(k) and not _easing(k):
-			changed.append(before[k])
+## How many of the `changed` chunks (shown, hidden or freed) are pops: within
+## POP_WITHIN m of `eye` and in the view along `ahead`, with no ease running. A
+## chunk is near and in view when one of its grid points (about 100 m apart, its
+## vertices' own places) is.
+func _pops(changed: Array[Vector4i], eye: Vector3, ahead: Vector3) -> int:
 	if changed.is_empty():
 		return 0
-	var cam := root.get_viewport().get_camera_3d()
-	var fov := cam.fov if cam != null else 75.0
-	var size := root.get_viewport().get_visible_rect().size
-	var up := eye.normalized()
-	var look := Transform3D(Basis.looking_at(ahead, up), eye)
-	var proj := Projection.create_perspective(fov, size.x / size.y, 0.1, 100000.0)
 	var planes: Array[Plane] = []
-	for side in [Projection.PLANE_NEAR, Projection.PLANE_FAR, Projection.PLANE_LEFT, Projection.PLANE_TOP,
-			Projection.PLANE_RIGHT, Projection.PLANE_BOTTOM]:
-		planes.append(look * proj.get_projection_plane(side))
-	var inside := look.origin + ahead * 50.0
+	var inside := Vector3.ZERO
+	var radius := _planet.radius
 	var count := 0
-	for box in changed:
-		if eye.clamp(box.position, box.end).distance_to(eye) > POP_WITHIN:
+	for key in changed:
+		if _easing(key):
 			continue
-		var visible := true
-		for p: Plane in planes:
-			var keep := signf(p.distance_to(inside))
-			var all_out := true
-			for c in 8:
-				if signf(p.distance_to(box.get_endpoint(c))) == keep:
-					all_out = false
+		var edge := CubeSphere.edge_m(radius, key.y)
+		var rect := CubeSphere.node_rect(key)
+		var mid := CubeSphere.direction(key.x, rect.x + 0.5 * rect.z, rect.y + 0.5 * rect.z)
+		# Far off even by the highest ground and the chunk's own size.
+		if (mid * radius).distance_to(eye) > POP_WITHIN + edge * 0.75 + POP_RELIEF:
+			continue
+		if planes.is_empty():
+			var cam := root.get_viewport().get_camera_3d()
+			var size := root.get_viewport().get_visible_rect().size
+			var look := Transform3D(Basis.looking_at(ahead, eye.normalized()), eye)
+			var proj := Projection.create_perspective(cam.fov if cam != null else 75.0, size.x / size.y, 0.1, 100000.0)
+			for side in [Projection.PLANE_NEAR, Projection.PLANE_FAR, Projection.PLANE_LEFT, Projection.PLANE_TOP,
+					Projection.PLANE_RIGHT, Projection.PLANE_BOTTOM]:
+				planes.append(look * proj.get_projection_plane(side))
+			inside = eye + ahead * 50.0
+		var g := clampi(ceili(edge / 100.0) + 1, 2, 9)
+		var hit := false
+		for iu in g:
+			for iv in g:
+				var d := CubeSphere.direction(key.x, rect.x + rect.z * iu / (g - 1), rect.y + rect.z * iv / (g - 1))
+				var p := d * (radius + _terrain.height_at(d))
+				if p.distance_to(eye) > POP_WITHIN:
+					continue
+				var seen := true
+				for pl: Plane in planes:
+					if signf(pl.distance_to(p)) != signf(pl.distance_to(inside)):
+						seen = false
+						break
+				if seen:
+					hit = true
 					break
-			if all_out:
-				visible = false
+			if hit:
 				break
-		if visible:
+		if hit:
 			count += 1
 	return count
