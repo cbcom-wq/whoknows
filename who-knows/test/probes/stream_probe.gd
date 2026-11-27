@@ -457,15 +457,33 @@ func _lag_sample(eye: Vector3, ahead: Vector3) -> Dictionary:
 var _was_easing := {}
 
 ## Whether a swap of the chunk `key` is eased: an ease runs, or ran at the last
-## sample, on it or on a chunk it swaps with (a split's parent goes as its
-## children ease in; a merge's parent shows as its children, easing down, go).
+## sample, on it, on any chunk above it or on any chunk below it (a swap eases
+## across skipped levels and merges several at once: a split's ancestor goes as
+## the chunks under it ease in; a merge's ancestor shows as those, easing down,
+## go). The way up is by CubeSphere.parent; the way down is through the chunks
+## that are easing, never a scan of every chunk.
 func _easing(key: Vector4i) -> bool:
-	if _surface.is_easing(key) or _was_easing.has(key):
-		return true
-	for k in CubeSphere.children(key):
-		if _surface.is_easing(k) or _was_easing.has(k):
+	var up := key
+	while true:
+		if _surface.is_easing(up) or _was_easing.has(up):
+			return true
+		if up.y == 0:
+			break
+		up = CubeSphere.parent(up)
+	for k: Vector4i in _was_easing:
+		if _under(k, key):
+			return true
+	for k: Vector4i in _surface._easing:
+		if _under(k, key):
 			return true
 	return false
+
+## Whether `deep` is `key` or lies under it.
+static func _under(deep: Vector4i, key: Vector4i) -> bool:
+	if deep.y < key.y:
+		return false
+	var shift := deep.y - key.y
+	return deep.x == key.x and deep.z >> shift == key.z and deep.w >> shift == key.w
 
 ## How many of the `changed` chunks (shown, hidden or freed) are pops: within
 ## POP_WITHIN m of `eye` and in the view along `ahead`, with no ease running. A
