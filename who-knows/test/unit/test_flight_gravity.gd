@@ -295,6 +295,7 @@ func test_drag_slows_a_coasting_hull():
 	_fc.assist_enabled = false
 	var f := _fake_gravity(Vector3.ZERO)
 	f.air = 1.0
+	f.body = _heat_gravity().body   # the drag's hold reads the body's well (§8.5)
 	_fc.gravity = f
 	_hull.linear_velocity = Vector3(100, 0, 0)
 	await wait_physics_frames(60)
@@ -307,7 +308,9 @@ class PatchyAir extends FakeGravity:
 
 func test_drag_is_the_hulls_own_air():
 	_fc.assist_enabled = false
-	_fc.gravity = PatchyAir.new()
+	var patchy := PatchyAir.new()
+	patchy.body = _heat_gravity().body
+	_fc.gravity = patchy
 	_hull.global_position = Vector3(5000, 0, 0)
 	_hull.linear_velocity = Vector3(100, 0, 0)
 	await wait_physics_frames(30)
@@ -368,16 +371,16 @@ class CountingGravity extends FakeGravity:
 		asked += 1
 		return super(p)
 
-## Review #20: the limit is never under cruise, so a hull slower than HEAT_FROM
-## of cruise has no heat, and entry_heat answers before it asks the world
-## anything (it runs every tick for every ship).
+## Review #20: the limit is never under LOW_LIMIT_MPS (WADIS land spec §8.5), so
+## a hull slower than HEAT_FROM of that has no heat, and entry_heat answers
+## before it asks the world anything (it runs every tick for every ship).
 func test_a_slow_hull_has_no_heat_without_asking_the_world():
 	var f := CountingGravity.new()
 	f.air = 1.0
 	f.alt = 500.0
 	f.body = _heat_gravity().body
 	_fc.gravity = f
-	_hull.linear_velocity = Vector3(FlightComputer.HEAT_FROM * FlightComputer.CRUISE_LIMIT_MPS - 0.5, 0, 0)
+	_hull.linear_velocity = Vector3(FlightComputer.HEAT_FROM * FlightComputer.LOW_LIMIT_MPS - 0.5, 0, 0)
 	assert_eq(_fc.entry_heat(), 0.0)
 	assert_eq(f.asked, 0, "nothing asked of the world")
 	_hull.linear_velocity = Vector3(FlightComputer.speed_limit(500.0, 30000.0), 0, 0)
