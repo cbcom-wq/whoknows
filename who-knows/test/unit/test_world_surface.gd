@@ -1345,3 +1345,43 @@ func test_a_merge_over_two_levels_eases_down_and_the_ancestor_fades_in():
 	s._ease(WorldSurface.EASE_TIME + 0.1)
 	assert_false(s._chunks.has(lg[1]), "the grandchild is gone")
 	assert_true(s.visible_chunks().has(lg[0]), "the ancestor shows")
+
+# --- asking ahead (the wadis land spec §8.4) ------------------------------------
+
+## A surface on WADIS with the focus `altitude` m over its ground, moving at
+## `velocity` (the focus is a body of that velocity, as the hull is).
+func _surface_on(recipe: WorldRecipe, altitude: float, velocity: Vector3) -> WorldSurface:
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = recipe   # its plan was built once, by _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	add_child_autofree(s)
+	s.build_roots()
+	var mover := RigidBody3D.new()
+	add_child_autofree(mover)
+	mover.linear_velocity = velocity
+	_universe.focus = mover
+	var focus := _above(p, s, altitude)
+	_universe.origin = focus
+	mover.global_position = _universe.to_engine(focus)
+	s.update(focus)
+	return s
+
+## The finest chunk `metres` from the focus along `direction` (engine axes).
+func _leaf_toward(s: WorldSurface, direction: Vector3, metres: float) -> Vector4i:
+	var p := s.universe.to_universe(s.universe.focus.global_position).minus(s.body.point)
+	return CubeSphere.key_for((p + direction * metres).normalized(), s.depth_max)
+
+func test_ground_ahead_is_asked_for_before_ground_behind():
+	var s := _surface_on(_wadis(), 30.0, Vector3(0, 0, -200.0))   # moving 200 m/s along -z
+	var ahead := _leaf_toward(s, Vector3(0, 0, -1), 300.0)
+	var behind := _leaf_toward(s, Vector3(0, 0, 1), 300.0)
+	assert_lt(s._rank(ahead), s._rank(behind))
+
+func test_a_still_focus_asks_for_the_nearest_first():
+	var s := _surface_on(_wadis(), 30.0, Vector3.ZERO)
+	var near := _leaf_toward(s, Vector3(0, 0, -1), 100.0)
+	var far := _leaf_toward(s, Vector3(0, 0, -1), 600.0)
+	assert_lt(s._rank(near), s._rank(far))

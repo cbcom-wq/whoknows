@@ -46,6 +46,11 @@ const PLAN_SLACK := 1.0
 const APPLY_BUDGET_USEC := AsteroidStream.APPLY_BUDGET_USEC
 ## The leaves are chosen afresh once the focus has moved this far.
 const RESELECT_AFTER := 10.0
+## Chunks are asked for by how near they are to where the focus is and to where
+## it will be this many seconds on along its velocity (the way ahead goes
+## first), the second no further off than AHEAD_MAX metres.
+const AHEAD_S := 2.0
+const AHEAD_MAX := 1000.0
 ## Chunks with an edge this short or shorter cast shadows: the sun's shadows
 ## reach 2 km.
 const SHADOW_EDGE := 512.0
@@ -109,6 +114,9 @@ var _done := {}
 var _mutex := Mutex.new()
 var _selected_at: UniversePoint
 var _local := Vector3.ZERO
+## Where the focus will be AHEAD_S seconds on, from the centre (_local while it
+## is still or has no body to read a velocity from).
+var _ahead := Vector3.ZERO
 
 ## How many times an anchor was lifted out from under the ground.
 var floor_fired := 0
@@ -287,6 +295,9 @@ func build_roots() -> void:
 ## and lets go of what nothing needs; then the cover does the same.
 func update(focus: UniversePoint) -> void:
 	_local = focus.minus(body.point)
+	var mover := universe.focus
+	var velocity := _velocity_of(mover) if mover != null else Vector3.ZERO
+	_ahead = _local + (velocity * AHEAD_S).limit_length(AHEAD_MAX)
 	if _selected_at == null or focus.minus(_selected_at).length() >= RESELECT_AFTER:
 		_selected_at = focus
 		var sel := select_for(terrain, _local, _split, _bounds, _node_height)
@@ -957,6 +968,10 @@ func _rank(key: Vector4i) -> float:
 	var urgent: Variant = _urgent.get(key)
 	return float(urgent) - 1e9 if urgent != null else _distance(key)
 
+## How far `key`'s ground is from the focus, or from where the focus will be
+## in AHEAD_S seconds along its velocity, whichever is nearer: the ground ahead
+## is asked for before the ground behind.
 func _distance(key: Vector4i) -> float:
 	var b := bound_of(key, terrain.radius, terrain.relief, _bounds, Callable(), terrain.plan)
-	return maxf((b[0] as Vector3).distance_to(_local) - float(b[1]), 0.0)
+	var centre := b[0] as Vector3
+	return maxf(minf(centre.distance_to(_local), centre.distance_to(_ahead)) - float(b[1]), 0.0)
