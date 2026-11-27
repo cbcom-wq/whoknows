@@ -50,10 +50,12 @@ extends "res://test/probes/desert_render.gd"
 # other Godot running:
 #
 #   godot --path who-knows --resolution 1280x720 \
-#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|all> [assist_off]
+#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|all> [assist_off] [hug]
 #
 # `all` flies every route, assist on then off; a route alone flies the assist
-# on unless `assist_off` follows it.
+# on unless `assist_off` follows it. `hug` flies FLY_OVER over the ground right
+# under the keel (no window), so a route over a range is flown at 30 m, not 30
+# m over its crests (Task 19's low flight fps).
 
 ## Detail lag and pops (§8.1).
 const AHEAD := 500.0
@@ -65,10 +67,13 @@ const POP_WITHIN := 300.0
 ## own cost, ms a frame, above which the frame times come from a pass without it.
 const POP_RELIEF := 2000.0
 const PROBE_MOST := 0.5
-## Over the ground, m (the highest within ROUTE_WINDOW samples either side).
+## Over the ground, m (the highest within ROUTE_WINDOW samples either side, or
+## right under the keel with `hug`).
 const FLY_OVER := 30.0
 const ROUTE_STEP := 20.0
 const ROUTE_WINDOW := 3
+## The window flown: ROUTE_WINDOW, or 0 with `hug`.
+var _window := ROUTE_WINDOW
 ## Every route's length along its great circle, m, on both trees.
 const ROUTE_M := 6000.0
 const WADIS_ID := &"p3"
@@ -117,7 +122,9 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[0] if not args.is_empty() else "all"
-	var off_only := args.size() > 1 and args[1] == "assist_off"
+	var off_only := args.has("assist_off")
+	if args.has("hug"):
+		_window = 0
 	if which != "all" and not ROUTES.has(which):
 		print("stream  no route called %s: %s or all" % [which, ", ".join(ROUTES.keys())])
 		quit(1)
@@ -206,7 +213,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var height := PackedFloat32Array()
 	for i in n:
 		var hi := -INF
-		for j in range(maxi(i - ROUTE_WINDOW, 0), mini(i + ROUTE_WINDOW, n - 1) + 1):
+		for j in range(maxi(i - _window, 0), mini(i + _window, n - 1) + 1):
 			hi = maxf(hi, ground[j])
 		height.append(hi)
 	var computer := _starter.flight_computer
