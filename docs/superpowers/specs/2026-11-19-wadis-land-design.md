@@ -466,6 +466,23 @@ Each phase ends with renders and numbers shown to the owner.
 - **The plans built side by side on workers at load:** two planned deserts added about 1.2 s
   before the first frame (§5.1 asks that building a plan never hitches the game).
 
+**Checkpoint 2 (2026-11-27), what the owner decided.** The limit stays 70 m/s under 50 m, blending
+to today's curve by 1,000 m. With it, the ground meets §8.1's pass line on every route: no lag
+and no pops. The frame floor is accepted as it stands, and Part 3 goes ahead. These are left for
+a later effort:
+- **Range, assist off, over the spine** reads 78.5–82.4 fps in its worst second in full probe
+  runs (about 85.5 flown alone): main-thread surface work. The next lever is moving selection and
+  `_solid_wanted` off the main thread.
+- **The builders' thread share** (`worker_pool/low_priority_thread_ratio` 0.34, 4 builders) is
+  project-wide and was tuned on one 6-core machine. Check it on other CPUs, and pin it with a
+  test or a note.
+- **Canyon rims are saw-toothed** from the air: the one-quad averaging of sharp features was kept
+  because two quads broke the binding test.
+- **Normals are not eased:** the shape eases in, the lighting jumps.
+- **The assist snaps to 70 m/s** near the ground instead of easing down. Check how it feels in
+  play.
+- **Raising the limit:** only 70 was measured. A faster value needs fps headroom first.
+
 ## 13. Approaches
 
 Three ways to build the land were weighed; the owner picked the first.
