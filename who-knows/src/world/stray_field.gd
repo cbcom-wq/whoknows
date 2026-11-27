@@ -120,7 +120,7 @@ func pull(delta: float) -> void:
 			_calm.erase(id)
 			continue
 		var up := gravity.up_at(p)
-		var altitude := gravity.altitude_at(p)
+		var altitude := gravity.ground_altitude_at(p)   # items lie on the ground, under any water (Task 23)
 		if not up.is_zero_approx() and altitude < -WorldSurface.FLOOR_SLACK:
 			# Under the analytic ground; under the ground the collision has
 			# too? At a lip that lies metres lower, and a stray resting on it

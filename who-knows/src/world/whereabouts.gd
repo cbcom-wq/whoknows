@@ -150,7 +150,8 @@ func well() -> SystemBody:
 	var u := _focus_point()
 	return well_at(recipe, u) if u != null else null
 
-## How high the focus is over the ground of the well it is in; INF in none.
+## How high the focus is over the surface (ground or sea) of the well it is in;
+## INF in none.
 func altitude() -> float:
 	var b := well()
 	if b == null:
@@ -172,10 +173,11 @@ func over(body: SystemBody) -> Over:
 	out.up = local.normalized()
 	return out
 
-## How high `local` (from `b`'s centre) is over `b`'s ground.
+## How high `local` (from `b`'s centre) is over `b`'s surface: the water over a
+## sea, else the ground (as WorldGravity.altitude_at reads it).
 func _altitude_over(b: SystemBody, local: Vector3) -> float:
 	var t := terrain_of(b)
-	return t.altitude_of(local) if t != null else local.length() - b.radius
+	return t.surface_altitude_of(local) if t != null else local.length() - b.radius
 
 ## `body`'s ground, or null for the star.
 func terrain_of(body: SystemBody) -> WorldTerrain:

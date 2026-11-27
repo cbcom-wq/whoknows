@@ -69,9 +69,22 @@ func up_at(p: Vector3) -> Vector3:
 		return Vector3.ZERO
 	return u.minus(b.point).normalized()
 
-## Over the terrain, as [method Whereabouts.altitude] reads it; INF outside a
+## Over the surface, as [method Whereabouts.altitude] reads it: the water over a
+## sea, the ground elsewhere (the wadis land spec §7.3). What flies asks this:
+## the speed limit, the air, the landing aid, the hostile pilot. INF outside a
 ## world's well.
 func altitude_at(p: Vector3) -> float:
+	var u := universe.to_universe(p)
+	var b := _world_at(system, u)
+	if b == null:
+		return INF
+	var local := u.minus(b.point)
+	var t := whereabouts.terrain_of(b) if whereabouts != null else null
+	return t.surface_altitude_of(local) if t != null else local.length() - b.radius
+
+## Over the ground, under any water: what stands on it asks this (loose items).
+## On a world with no sea it is altitude_at's.
+func ground_altitude_at(p: Vector3) -> float:
 	var u := universe.to_universe(p)
 	var b := _world_at(system, u)
 	if b == null:
@@ -143,12 +156,14 @@ static func hold(air: float, v: Vector3, limit: float, dt: float) -> Vector3:
 ## The drag on a body at engine position `p` moving at `v`, plus the air hold
 ## past the speed limit where there is air. Hulls, the avatar and loose items
 ## in air all take it (each asks here every physics tick). With no world's well
-## there is no hold, and the drag is today's: air_at, which is 0 in the game
-## (body_at only returns a body with a recipe, so the recipe guard is for the
-## test stand-ins that give a body alone).
+## there is no air and so no drag and no hold, found by the one scan body_at
+## makes. (body_at only returns a body with a recipe, so a body without one is
+## a test stand-in's: it gives the drag of the air_at it overrides.)
 func drag_at(p: Vector3, v: Vector3) -> Vector3:
 	var b := body_at(p)
-	if b == null or b.recipe == null:
+	if b == null:
+		return Vector3.ZERO
+	if b.recipe == null:
 		return drag(air_at(p), v)
 	var alt := altitude_at(p)
 	var air := b.recipe.air_at(alt)

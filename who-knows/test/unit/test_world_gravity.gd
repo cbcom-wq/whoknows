@@ -163,14 +163,80 @@ func test_drag_at_far_from_every_well_is_nothing():
 	w.setup(sys, universe, null)
 	assert_eq(w.drag_at(Vector3.UP * (b.well_radius + 1000.0), Vector3(0, 0, -300.0)), Vector3.ZERO)
 
-## A gravity with air but no body: drag_at returns today's drag and no hold.
+## A gravity that offers air but no body: with no body there is no air and no
+## hold, so drag_at is nothing and never asks for the air (a second scan of the
+## wells every tick, Task 18 review).
 class NoBodyAir extends WorldGravity:
+	var air_asked := 0
 	func air_at(_p: Vector3) -> float:
+		air_asked += 1
 		return 0.5
 	func body_at(_p: Vector3) -> SystemBody:
 		return null
 
-func test_drag_at_with_no_body_is_todays_drag_and_no_hold():
+func test_drag_at_with_no_body_is_no_air_and_no_hold_and_one_scan():
 	var g := NoBodyAir.new()
 	var v := Vector3(0, 0, -300.0)
-	assert_eq(g.drag_at(Vector3.ZERO, v), WorldGravity.drag(0.5, v))
+	assert_eq(g.drag_at(Vector3.ZERO, v), WorldGravity.drag(0.0, v))
+	assert_eq(g.air_asked, 0, "the air is not scanned for when there is no body")
+
+# --- the surface (the wadis land spec §7.3, Task 20) -----------------------------
+
+## WADIS (1337's p3), its plan built once for these.
+var _wadis_body: SystemBody
+
+## A gravity over `body`'s world (WADIS if none), the universe centred on it so
+## engine positions are the world's local ones.
+func _gravity_on(body: SystemBody = null) -> WorldGravity:
+	if body == null:
+		if _wadis_body == null:
+			_wadis_body = SystemRecipe.from_seed(1337).body(&"p3")
+		body = _wadis_body
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	universe.origin = body.point
+	var where := Whereabouts.new()
+	add_child_autofree(where)
+	where.setup(sys, universe)
+	var w := WorldGravity.new()
+	w.setup(sys, universe, where)
+	return w
+
+func _gravity_on_wadis() -> WorldGravity:
+	return _gravity_on()
+
+## `metres` over the water, over sea at least `deep` m deep.
+func _over_sea(w: WorldGravity, metres: float, deep := 100.0) -> Vector3:
+	var t := w.whereabouts.terrain_of(_wadis_body)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 20000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() < 0.1 or d.length() > 1.0:
+			continue
+		d = d.normalized()
+		if t.height_at(d) < t.sea_level - deep:
+			return d * (t.radius + t.sea_level + metres)
+	fail_test("no sea %.0f m deep found" % deep)
+	return Vector3.UP * t.radius
+
+func test_altitude_over_the_sea_is_to_the_water():
+	var g := _gravity_on_wadis()
+	var p := _over_sea(g, 30.0)
+	assert_almost_eq(g.altitude_at(p), 30.0, 0.5)
+	assert_gt(g.ground_altitude_at(p), 100.0, "the ground is the seabed, far under")
+
+func test_the_air_over_the_sea_follows_the_water():
+	var g := _gravity_on_wadis()
+	var p := _over_sea(g, 30.0)
+	assert_almost_eq(g.air_at(p), _wadis_body.recipe.air_at(30.0), 1e-3)
+
+func test_over_land_and_on_worlds_with_no_sea_the_surface_is_the_ground():
+	var g := _gravity_on(b)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	for i in 30:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1) + 2.0, rng.randf_range(-1, 1)).normalized()
+		var p := d * (b.radius + 50.0 + 400.0 * i)
+		assert_eq(g.altitude_at(p), g.ground_altitude_at(p), "no sea: to the bit")
+		assert_ne(g.altitude_at(p), INF)

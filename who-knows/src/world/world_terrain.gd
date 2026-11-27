@@ -679,6 +679,15 @@ func altitude_of(local: Vector3) -> float:
 func surface_at(dir: Vector3) -> float:
 	return maxf(height_at(dir), sea_level)
 
+## How far `local` (from the world's centre) is above the surface under it: the
+## water where there is sea, the ground elsewhere (and on a world with no sea,
+## always: `altitude_of`'s to the bit). What flies measures this; what stands
+## measures `altitude_of`.
+func surface_altitude_of(local: Vector3) -> float:
+	if local.is_zero_approx():
+		return -radius
+	return local.length() - (radius + surface_at(local))
+
 ## Which of the palette's grounds faces `dir` on ground this steep (radians). At
 ## full detail, or with `quad_m` over 0 on a coarse chunk whose quads are that
 ## many metres across, leaving out bands of colour narrower than BAND_QUADS of

@@ -883,11 +883,12 @@ func _touching_soon(anchor: Node, local: Vector3, velocity: Vector3) -> bool:
 		ARRIVE + float(anchor.get_meta(AsteroidStream.ANCHOR_RADIUS, 1.0)))
 
 ## True if `local`, or `soon` (where it will be in two ticks), is within
-## `within` of the ground under it.
+## `within` of the surface under it: the water over a sea, which a hull
+## alighting on it needs the ground under solid for (Task 20).
 func _near_soon(local: Vector3, soon: Vector3, within: float) -> bool:
-	if terrain.altitude_of(local) <= within:
+	if terrain.surface_altitude_of(local) <= within:
 		return true
-	return not soon.is_zero_approx() and terrain.altitude_of(soon) <= within
+	return not soon.is_zero_approx() and terrain.surface_altitude_of(soon) <= within
 
 ## Where an anchor at `local`, moving at `velocity`, will be in two ticks.
 static func _soon(local: Vector3, velocity: Vector3) -> Vector3:

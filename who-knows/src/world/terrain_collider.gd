@@ -60,7 +60,7 @@ static func keys_along(terrain: WorldTerrain, depth: int, local: Vector3, travel
 	var near := always
 	for i in (0 if always else samples + 1):
 		var p := local.lerp(end, float(i) / samples)
-		if not p.is_zero_approx() and terrain.altitude_of(p) <= reach * 1.125:
+		if not p.is_zero_approx() and terrain.surface_altitude_of(p) <= reach * 1.125:
 			near = true
 			break
 	if not near:
@@ -169,9 +169,9 @@ static func cell_gap(key: Vector4i, radius: float, a: Vector3, b: Vector3) -> fl
 static func ground_gap(key: Vector4i, terrain: WorldTerrain, a: Vector3, b: Vector3) -> float:
 	var r := CubeSphere.node_rect(key)
 	var mid_dir := CubeSphere.direction(key.x, r.x + r.z * 0.5, r.y + r.z * 0.5)
-	var high := terrain.height_at(mid_dir)
+	var high := terrain.surface_at(mid_dir)
 	for c in 4:
-		high = maxf(high, terrain.height_at(
+		high = maxf(high, terrain.surface_at(
 			CubeSphere.direction(key.x, r.x + r.z * float(c & 1), r.y + r.z * float(c >> 1))))
 	var at := terrain.radius + high
 	var p := _nearest_on_segment(mid_dir * at, a, b)

@@ -54,16 +54,17 @@ static func arrival_line(spot: Transform3D) -> Vector3:
 
 ## `p` lifted straight up from the world's `centre` until it is GROUND_CLEAR
 ## plus `radius` (the ship's ANCHOR_RADIUS) over the highest ground under it
-## and eight points `radius` round it; a spot already that high is unchanged.
+## and eight points `radius` round it (the water, over a sea: a ship is not
+## put in it); a spot already that high is unchanged.
 static func clear_of_ground(p: Vector3, centre: Vector3, terrain: WorldTerrain,
 		radius: float) -> Vector3:
 	var up := (p - centre).normalized()
 	var a := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var b := up.cross(a)
-	var highest := terrain.height_at(up)
+	var highest := terrain.surface_at(up)
 	for k in 8:
 		var o := (a * cos(k * TAU / 8.0) + b * sin(k * TAU / 8.0)) * (radius / terrain.radius)
-		highest = maxf(highest, terrain.height_at((up + o).normalized()))
+		highest = maxf(highest, terrain.surface_at((up + o).normalized()))
 	var least := terrain.radius + highest + radius + GROUND_CLEAR
 	if (p - centre).length() >= least:
 		return p

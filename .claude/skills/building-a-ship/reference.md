@@ -1004,7 +1004,9 @@ Every ship feels a world's pull through `FlightComputer.gravity` (a `WorldGravit
 flight scene; null in deep space). Planets pull 2 to 7 m/s², moons 1 to 4
 (`WorldRecipe.GRAVITY`). The ship feels the whole well, out to 2 radii.
 
-**`WorldGravity`** (`src/world/world_gravity.gd`): `at(p)`, `up_at(p)`, `altitude_at(p)`,
+**`WorldGravity`** (`src/world/world_gravity.gd`): `at(p)`, `up_at(p)`, `altitude_at(p)` (to the
+surface: the water over a sea, else the ground; what flies, the limit, the air and the landing aid
+use it), `ground_altitude_at(p)` (to the ground under any water; what stands on it uses it),
 `surface_gravity_at(p)`, `on_world_at(p)` (below the air top), `body_at(p)` (the world whose
 well holds `p`, or null; the star never counts). The air top is `WorldRecipe.air_top()`: 0.12 of
 the radius over it (thin air), 0.20 (thick), 0.15 (no air).
@@ -1022,7 +1024,7 @@ thrust over weight here (INF outside a well); under 1.0 the HUD says `TOO HEAVY 
 | Boost | an axis's ceiling rises to `BOOST_MULTIPLIER` (2.5) × its budget only if the pilot pushes on that axis or a velocity hold is set (Ruling 4); every other axis stays at 1x | `_apply_translation` |
 | Low power | the hold uses the **unscaled** `thrust_budget`. Low power halves only the pilot's command and the drift correction (`_authority_budget`), so a ship on low power still hovers and climbs (`landing_play` step 9: 300 m up with the store at 60 of 1200 QE) | `_apply_translation`, `_authority_budget` |
 | Levelling | from 150 m above the keel, fully on by 100 m, 1.5 per second per radian of error; pitch and roll only, never yaw; faded by **height only**, not speed (Ruling 6); the stick wins on any axis it moves; rolls about BACK when the hull is inverted | `LEVEL_FROM`, `LEVEL_FULL`, `LEVEL_GAIN`, static `level_rates` |
-| Keel | metres from the hull's origin to the bottom of its lowest cell; the height over the ground is `altitude_at` minus it | `keel_depth`, `Ship.keel_depth_of(grid)`, `keel_altitude()` |
+| Keel | metres from the hull's origin to the bottom of its lowest cell; the height over the surface (the water over a sea, else the ground) is `altitude_at` minus it | `keel_depth`, `Ship.keel_depth_of(grid)`, `keel_altitude()` |
 | Asking | `translation_input()` (the pilot's latched input, each axis -1..1) | `FlightComputer` |
 
 **`LandingMonitor`** (`src/flight/landing_monitor.gd`, a child of the ship):

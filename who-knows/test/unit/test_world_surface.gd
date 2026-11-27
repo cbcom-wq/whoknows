@@ -215,6 +215,29 @@ func test_the_surface_is_the_higher_of_the_ground_and_the_sea():
 			var d := _random_dir(rng)
 			assert_eq(t.surface_at(d), t.height_at(d), "%s: the ground" % t.recipe.name)
 
+## Task 20: the altitude to the surface is the water's over a sea and the
+## ground's everywhere else, and where there is no sea it is altitude_of's.
+func test_surface_altitude_is_to_the_water_over_the_sea_and_the_ground_elsewhere():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var wadis := WorldTerrain.new(_wadis())
+	var wet := 0
+	for i in 400:
+		var d := _random_dir(rng)
+		var p := d * (wadis.radius + wadis.surface_at(d) + 25.0)
+		assert_almost_eq(wadis.surface_altitude_of(p), 25.0, 0.5)   # float32 at a planet's radius
+		if wadis.height_at(d) < wadis.sea_level:
+			wet += 1
+			assert_gt(wadis.altitude_of(p), wadis.surface_altitude_of(p))
+		else:
+			assert_eq(wadis.altitude_of(p), wadis.surface_altitude_of(p))
+	assert_gt(wet, 0)
+	var dry := WorldTerrain.new(_desert().recipe)
+	for i in 50:
+		var p := _random_dir(rng) * (dry.radius + 100.0 * i)
+		assert_eq(dry.surface_altitude_of(p), dry.altitude_of(p), "no sea: the ground, to the bit")
+	assert_eq(wadis.surface_altitude_of(Vector3.ZERO), -wadis.radius)
+
 ## A focus `altitude` metres over the surface at `_up`.
 func _over(t: WorldTerrain, altitude: float) -> Vector3:
 	return _up * (t.radius + t.surface_at(_up) + altitude)
@@ -1368,6 +1391,53 @@ func _surface_on(recipe: WorldRecipe, altitude: float, velocity: Vector3) -> Wor
 	mover.global_position = _universe.to_engine(focus)
 	s.update(focus)
 	return s
+
+## A surface on WADIS with an anchor (a hull) `altitude` m over the water above
+## sea at least 100 m deep: its ground is far under it, the water close.
+func _surface_with_hull_over_sea(altitude: float) -> WorldSurface:
+	var probe := WorldTerrain.new(_wadis())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var d := Vector3.UP
+	for i in 20000:
+		var c := _random_dir(rng)
+		if probe.height_at(c) < probe.sea_level - 100.0:
+			d = c
+			break
+	assert_lt(probe.height_at(d), probe.sea_level - 100.0, "found deep sea")
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	add_child_autofree(s)
+	s.build_roots()
+	var at := p.point.plus(d * (p.radius + s.terrain.sea_level + altitude))
+	_universe.origin = at
+	s.update(at)
+	var a := RigidBody3D.new()
+	a.freeze = true
+	a.collision_mask = BodyProxy.LAYER
+	a.add_to_group(AsteroidStream.SPACE_ANCHOR)
+	a.add_to_group(Universe.EXTERIOR_SPACE)
+	add_child_autofree(a)
+	a.global_position = _universe.to_engine(at)
+	return s
+
+## Task 20: a hull over the water is near the surface, so the ground under the
+## water is solid for it (the seabed is far under: it would not be, by ground).
+func test_hulls_over_the_sea_want_solid_chunks():
+	var s := _surface_with_hull_over_sea(10.0)
+	var wanted := s._solid_wanted().size()
+	s.finish()   # the chunks it queued are built before the surface is freed
+	assert_gt(wanted, 0)
+
+func test_a_hull_high_over_the_sea_wants_none():
+	var s := _surface_with_hull_over_sea(2000.0)
+	var wanted := s._solid_wanted().size()
+	s.finish()
+	assert_eq(wanted, 0)
 
 ## The finest chunk `metres` from the focus along `direction` (engine axes).
 func _leaf_toward(s: WorldSurface, direction: Vector3, metres: float) -> Vector4i:
