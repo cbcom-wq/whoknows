@@ -1291,8 +1291,8 @@ func test_a_merge_keeps_the_children_easing_down_then_shows_the_parent():
 		return fading.size() > 0
 	assert_true(_run_until(s, high, 600, easing), "children kept drawing, easing down")
 	var k := fading[0]
-	var parent := CubeSphere.parent(k)
-	assert_true(s._chunks.has(parent), "the parent is built")
+	var parent: Vector4i = s._fading[k]
+	assert_true(s._chunks.has(parent), "the chunk it gives way to is built")
 	assert_false(s.visible_chunks().has(parent), "and waits while they ease")
 	s._ease(WorldSurface.EASE_TIME + 0.1)
 	assert_false(s._chunks.has(k), "the child is gone")
@@ -1301,3 +1301,47 @@ func test_a_merge_keeps_the_children_easing_down_then_shows_the_parent():
 	assert_eq(s.visible_chunks().size(), s.leaves.size())
 	for key in s.leaves:
 		assert_eq(s.ease_of(key), 1.0)
+
+## A leaf of a settled surface and a chunk two levels under it, built and made, hidden.
+func _leaf_and_grandchild(s: WorldSurface) -> Array[Vector4i]:
+	var leaf := Vector4i(-1, -1, -1, -1)
+	for k in s.leaves:
+		if k.y > 0:
+			leaf = k
+			break
+	var g := CubeSphere.children(CubeSphere.children(leaf)[0])[0]
+	s._make_chunk(TerrainChunkData.build(s.terrain, g), false)
+	return [leaf, g]
+
+func test_a_chunk_that_skips_a_level_still_eases_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var lg := _leaf_and_grandchild(s)
+	s.leaves.assign([lg[1]])
+	s._leaf_set = {lg[1]: true}
+	s._prune_chunks()
+	assert_true(s.visible_chunks().has(lg[1]), "the grandchild is shown")
+	assert_false(s._chunks.has(lg[0]), "where its grandparent was")
+	assert_true(s.is_easing(lg[1]), "eased in, though its parent was never drawn")
+	assert_eq(s.ease_of(lg[1]), 0.0)
+
+func test_a_merge_over_two_levels_eases_down_and_the_ancestor_fades_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var lg := _leaf_and_grandchild(s)
+	s.leaves.assign([lg[1]])
+	s._leaf_set = {lg[1]: true}
+	s._prune_chunks()
+	s._ease(WorldSurface.EASE_TIME * 2.0)
+	assert_false(s.is_easing(lg[1]))
+	# The ancestor is wanted and built again; the grandchild is drawn two levels below it.
+	s._make_chunk(TerrainChunkData.build(s.terrain, lg[0]), false)
+	s.leaves.assign([lg[0]])
+	s._leaf_set = {lg[0]: true}
+	s._prune_chunks()
+	assert_true(s.visible_chunks().has(lg[1]), "the grandchild keeps drawing")
+	assert_true(s.is_easing(lg[1]), "easing down")
+	assert_false(s.visible_chunks().has(lg[0]), "the ancestor waits")
+	s._ease(WorldSurface.EASE_TIME + 0.1)
+	assert_false(s._chunks.has(lg[1]), "the grandchild is gone")
+	assert_true(s.visible_chunks().has(lg[0]), "the ancestor shows")

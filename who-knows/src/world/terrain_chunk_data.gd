@@ -30,6 +30,9 @@ var coarse := PackedVector3Array()
 ## `coarse - positions`, three floats a vertex: what the easing shader reads
 ## (Mesh.ARRAY_CUSTOM0).
 var ease_by := PackedFloat32Array()
+## The furthest `ease_by` moves any vertex, metres: the mesh's bounds need this
+## much more room while it eases.
+var ease_reach := 0.0
 var normals := PackedVector3Array()
 var colours := PackedColorArray()
 ## For collision: the ground's triangles, relative to centre, and at the
@@ -105,6 +108,7 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		c.ease_by[v * 3] = by.x
 		c.ease_by[v * 3 + 1] = by.y
 		c.ease_by[v * 3 + 2] = by.z
+		c.ease_reach = maxf(c.ease_reach, by.length())
 	return c
 
 ## The middle of `key`'s ground, body-local, rounded to whole metres: what a
@@ -156,14 +160,19 @@ static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i,
 			var p10 := (bj * (half + 1) + i1) * 3
 			var p01 := (j1 * (half + 1) + bi) * 3
 			var p11 := (j1 * (half + 1) + i1) * 3
-			var v := [0.0, 0.0, 0.0]
-			for k in 3:
-				if a >= b:
-					v[k] = block[p00 + k] + (block[p10 + k] - block[p00 + k]) * a + (block[p11 + k] - block[p10 + k]) * b
-				else:
-					v[k] = block[p00 + k] + (block[p11 + k] - block[p01 + k]) * a + (block[p01 + k] - block[p00 + k]) * b
-			out[j * (n + 1) + i] = Vector3(v[0], v[1], v[2])
+			out[j * (n + 1) + i] = Vector3(
+				_mix(block, p00, p10, p11, p01, a, b, 0),
+				_mix(block, p00, p10, p11, p01, a, b, 1),
+				_mix(block, p00, p10, p11, p01, a, b, 2))
 	return out
+
+## One coordinate `k` of the point at (a, b) in the quad whose corners start at
+## `p00` (then `p10`, `p11`, `p01` round it) in `block`, on the triangle build()
+## draws there.
+static func _mix(block: PackedFloat64Array, p00: int, p10: int, p11: int, p01: int, a: float, b: float, k: int) -> float:
+	if a >= b:
+		return block[p00 + k] + (block[p10 + k] - block[p00 + k]) * a + (block[p11 + k] - block[p10 + k]) * b
+	return block[p00 + k] + (block[p11 + k] - block[p01 + k]) * a + (block[p01 + k] - block[p00 + k]) * b
 
 ## The unit direction of grid point (i, j) of `key`, each 0 to QUADS.
 static func corner_dir(key: Vector4i, i: int, j: int) -> Vector3:

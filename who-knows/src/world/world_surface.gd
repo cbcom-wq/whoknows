@@ -63,6 +63,7 @@ const PRUNE_TICKS := 4
 ## How long a chunk takes to ease its vertices from its parent's drawn shape to
 ## its own (or back), seconds (the wadis land spec §8.2).
 const EASE_TIME := 0.5
+const EASE_PARAM := &"ease"
 
 ## Tests quieten the floor's warning when they set it off on purpose.
 static var warn_on_floor := true
@@ -90,11 +91,15 @@ var _hidden := {}
 var _easing := {}
 ## key -> 1.0 rising (a chunk shown over its parent), -1.0 falling (a merge).
 var _ease_dir := {}
-## Chunks drawn that a built parent is about to replace, easing down to its
-## shape: key -> true. They stay shown till every one has got there.
+## Chunks drawn that a built chunk above them is about to replace, easing down to
+## their parent's shape: key -> that chunk above (the nearest ancestor that is a
+## leaf, one level up or more). They stay shown till every one under it has got
+## there.
 var _fading := {}
-## Those fading chunks' parents, hidden meanwhile: key -> true.
+## Those chunks above the fading ones, hidden meanwhile: key -> true.
 var _holding := {}
+## Scratch for _ease: the keys to let go of, kept to allocate nothing a frame.
+var _ease_done: Array[Vector4i] = []
 ## Chunks that have eased all the way down and are let go at the next prune.
 var _faded := {}
 ## key -> task id
@@ -459,6 +464,9 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 		if CubeSphere.edge_m(body.radius, data.key.y) <= SHADOW_EDGE \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.add_to_group(Universe.EXTERIOR_SPACE)
+	# The mesh's bounds know only its own vertices; mid-ease it is drawn up to
+	# this far from them, in the view and in the shadow pass alike.
+	m.extra_cull_margin = data.ease_reach
 	if not shown:
 		m.visible = false
 		_hidden[data.key] = true
@@ -509,16 +517,18 @@ func _prune_chunks() -> void:
 			_ease_dir[k] = 1.0
 	_holding.clear()
 	for k: Vector4i in _fading:
-		_holding[CubeSphere.parent(k)] = true
+		_holding[_fading[k]] = true
 	for k: Vector4i in _chunks.keys():
 		if wanted.has(k) or covering.has(k) or (not waiting.is_empty() and _below_any(k, waiting)) \
 				or _fading.has(k) or _holding.has(k):
 			continue
-		if drawn.has(k) and not _faded.has(k) and k.y > 0 and wanted.has(CubeSphere.parent(k)):
-			# Its parent is built and to be drawn: it stays, easing down to the
-			# parent's shape, and the parent shows when every sibling has.
-			_fading[k] = true
-			_holding[CubeSphere.parent(k)] = true
+		var over := _leaf_above(k, wanted) if drawn.has(k) and not _faded.has(k) else Vector4i(-1, -1, -1, -1)
+		if over.y >= 0 and _chunks.has(over):
+			# A built chunk above it is to be drawn: it stays, easing down to
+			# its parent's shape, and that chunk shows when every one under it
+			# has got there.
+			_fading[k] = over
+			_holding[over] = true
 			_easing[k] = _easing.get(k, 1.0)
 			_ease_dir[k] = -1.0
 			continue
@@ -534,21 +544,53 @@ func _prune_chunks() -> void:
 	# every tick). Only a change is set.
 	var above := {}
 	for k: Vector4i in _chunks:
-		var hide := not _fading.has(k) and (_holding.has(k) or _drawn_above(k, above))
+		var hide := not _fading.has(k) and not (drawn.has(k) and wanted.has(k) and _held_above(k)) \
+				and (_holding.has(k) or _drawn_above(k, above))
 		if hide != _hidden.has(k):
 			(_chunks[k] as MeshInstance3D).visible = not hide
 			if hide:
 				_hidden[k] = true
 			else:
 				_hidden.erase(k)
-				if k.y > 0 and drawn.has(CubeSphere.parent(k)):
+				if _drawn_over(k, drawn):
 					_start_ease(k)
 
-## A chunk just shown over where its parent was drawn: from the parent's shape.
+## The nearest ancestor of `key` that is a leaf (in `wanted`), or (-1, -1, -1, -1).
+func _leaf_above(key: Vector4i, wanted: Dictionary) -> Vector4i:
+	var p := key
+	while p.y > 0:
+		p = CubeSphere.parent(p)
+		if wanted.has(p):
+			return p
+	return Vector4i(-1, -1, -1, -1)
+
+## Whether some ancestor of `key` is held hidden while chunks under it ease down.
+func _held_above(key: Vector4i) -> bool:
+	if _holding.is_empty():
+		return false
+	var p := key
+	while p.y > 0:
+		p = CubeSphere.parent(p)
+		if _holding.has(p):
+			return true
+	return false
+
+## Whether some ancestor of `key` is in `drawn`: it replaces ground that was shown.
+func _drawn_over(key: Vector4i, drawn: Dictionary) -> bool:
+	var p := key
+	while p.y > 0:
+		p = CubeSphere.parent(p)
+		if drawn.has(p):
+			return true
+	return false
+
+## A chunk just shown over where an ancestor was drawn: from its parent's shape
+## (nearer the ground drawn there than the full difference, when the tree skipped
+## a level).
 func _start_ease(key: Vector4i) -> void:
 	_easing[key] = 0.0
 	_ease_dir[key] = 1.0
-	(_chunks[key] as MeshInstance3D).set_instance_shader_parameter("ease", 0.0)
+	(_chunks[key] as MeshInstance3D).set_instance_shader_parameter(EASE_PARAM, 0.0)
 
 ## Whether an ease is running on the drawn chunk `key`.
 func is_easing(key: Vector4i) -> bool:
@@ -568,36 +610,43 @@ func _ease(delta: float) -> void:
 	if _easing.is_empty():
 		return
 	var step := delta / EASE_TIME
-	for k: Vector4i in _easing.keys():
+	_ease_done.clear()
+	for k: Vector4i in _easing:
 		var m := _chunks.get(k) as MeshInstance3D
 		if m == null:
-			_easing.erase(k)
-			_ease_dir.erase(k)
+			_ease_done.append(k)
 			continue
-		var v := clampf(float(_easing[k]) + float(_ease_dir[k]) * step, 0.0, 1.0)
-		if v >= 1.0 and float(_ease_dir[k]) > 0.0:
-			_easing.erase(k)
-			_ease_dir.erase(k)
-			m.set_instance_shader_parameter("ease", 1.0)
+		var up := float(_ease_dir[k]) > 0.0
+		var v := clampf(float(_easing[k]) + (step if up else -step), 0.0, 1.0)
+		if up and v >= 1.0:
+			_ease_done.append(k)
+			m.set_instance_shader_parameter(EASE_PARAM, 1.0)
 		else:
 			_easing[k] = v
-			m.set_instance_shader_parameter("ease", v)
+			m.set_instance_shader_parameter(EASE_PARAM, v)
+	for k in _ease_done:
+		_easing.erase(k)
+		_ease_dir.erase(k)
+	if _fading.is_empty():
+		return
 	var waiting := {}
 	for k: Vector4i in _fading:
 		if float(_easing.get(k, 0.0)) > 0.0:
-			waiting[CubeSphere.parent(k)] = true
-	var done := false
-	for k: Vector4i in _fading.keys():
-		if not waiting.has(CubeSphere.parent(k)):
-			_fading.erase(k)
-			_easing.erase(k)
-			_ease_dir.erase(k)
-			_faded[k] = true
-			done = true
-	if done:
-		_since_prune = 0
-		_prune_due = false
-		_prune_chunks()
+			waiting[_fading[k]] = true
+	_ease_done.clear()
+	for k: Vector4i in _fading:
+		if not waiting.has(_fading[k]):
+			_ease_done.append(k)
+	if _ease_done.is_empty():
+		return
+	for k in _ease_done:
+		_fading.erase(k)
+		_easing.erase(k)
+		_ease_dir.erase(k)
+		_faded[k] = true
+	_since_prune = 0
+	_prune_due = false
+	_prune_chunks()
 
 ## Every ease run out at once: a world caught up for tests and probes.
 func _settle_eases() -> void:
