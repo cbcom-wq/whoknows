@@ -976,6 +976,45 @@ func test_ground_stays_within_the_plans_bounds():
 			var h := t.height_at(d)
 			assert_true(h >= b.x - 0.01 and h <= b.y + 0.01, "%s outside %s" % [h, b])
 
+## What a coarse chunk draws (height_at at the quad_m its build passes,
+## TerrainChunkData.quad_m_of) keeps to its node's bounds too (detail by level,
+## the wadis land spec §8.2), where it differs most from full detail: across a
+## sea cliff's bay, whose face a coarse chunk widens, through the bay's depth
+## (WorldTerrain.bay_depth) and on inland of it; on canyon floors, whose walls it
+## averages; and on butte tops, whose faces it averages.
+func test_coarse_ground_stays_within_the_plans_bounds():
+	var t := WorldTerrain.new(_wadis())
+	var p := t.plan
+	var bay := WorldTerrain.bay_depth(t.radius)
+	var spots: Array[Vector3] = []
+	var bays := 0
+	for d in _cliff_spots(t, SPOTS * 4):
+		if t._cliff_line(d) < bay - 50.0:
+			continue
+		bays += 1
+		var fall := _shore_fall(p, d, t.radius)
+		var shore := p.map.at(WorldPlan.S_SHORE, d)
+		for m in range(-30, 121, 5):
+			spots.append(_across(d, fall, shore - (bay + m), t.radius))
+	assert_gt(bays, 4, "spots by the back of a bay")
+	spots.append_array(_canyon_floor_points(p, SPOTS))
+	for i in mini(SPOTS, p.shapes.buttes.size()):
+		var b: Dictionary = p.shapes.buttes[i]
+		spots.append(b.dir)
+		spots.append_array(_butte_spots(b, t.radius))
+	var outside := 0
+	for depth in [6, 8, 10]:
+		var q := TerrainChunkData.quad_m_of(t, depth)
+		for d in spots:
+			var b := p.bounds_of(CubeSphere.key_for(d, depth))
+			var h := t.height_at(d, q)
+			if h < b.x - 0.01 or h > b.y + 0.01:
+				outside += 1
+				if outside <= 5:
+					gut.p("depth %d: %.2f m outside %s, S_SHORE %.1f" % [depth, h, b, p.map.at(WorldPlan.S_SHORE, d)])
+	gut.p("%d spots (%d by bays) at depths 6, 8 and 10: %d outside their bounds" % [spots.size(), bays, outside])
+	assert_eq(outside, 0, "coarse ground outside its node's bounds")
+
 func test_no_puddles_away_from_the_sea():
 	var t := WorldTerrain.new(_wadis())
 	for d in _dirs(20000):

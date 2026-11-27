@@ -904,6 +904,11 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 	var all := noise.fractal_octaves
 	if keep >= all:
 		return noise.get_noise_3dv(p)
+	# Twice the halving amplitudes left from `keep` and from `all` octaves on
+	# (2 * 0.5^n, by shifts rather than pow: this runs per height); a fractal's
+	# bounding for n octaves is 1 / (2 - 2 * 0.5^n).
+	var from_keep := 2.0 / float(1 << keep)
+	var from_all := 2.0 / float(1 << all)
 	var out := 0.0
 	if keep > 0:
 		if fewer.size() < keep:
@@ -916,15 +921,11 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 			n.fractal_type = noise.fractal_type
 			n.fractal_octaves = keep
 			fewer[keep - 1] = n
-		out = fewer[keep - 1].get_noise_3dv(p) * _bounding(all) / _bounding(keep)
+		# Its sum scaled by its bounding back up, and by the whole noise's down.
+		out = fewer[keep - 1].get_noise_3dv(p) * (2.0 - from_keep) / (2.0 - from_all)
 	if noise.fractal_type == FastNoiseLite.FRACTAL_RIDGED:
-		out += _bounding(all) * RIDGED_MEAN * (pow(0.5, keep - 1) - pow(0.5, all - 1))
+		out += RIDGED_MEAN * (from_keep - from_all) / (2.0 - from_all)
 	return out
-
-## A FastNoiseLite fractal's bounding for `octaves` octaves of gain 0.5: what it
-## scales its sum by to keep it within -1 to 1.
-static func _bounding(octaves: int) -> float:
-	return 1.0 / (2.0 - pow(0.5, octaves - 1))
 
 ## A planned desert's ground at the unit direction `d`, as the plan lays it,
 ## kept discs aside: the plan's base (WorldPlan.S_BASE: the open roll, the
@@ -1142,8 +1143,8 @@ func _peak(d: Vector3, q := 0.0) -> float:
 ## CLIFF_RUN of the water the beach is whole wherever the line stands, and the
 ## line (seven reads of the field a step) is not found there. On a coarse chunk
 ## (`q`, its quads' metres) the face runs SHAPE_QUADS quads, if that is more than
-## CLIFF_RUN, centred where today's is: a slope that wide, never a sheer face sampled
-## into slats.
+## CLIFF_RUN, centred where today's is (cut short at the bay's back, as no cliff
+## stands inland of it): a slope that wide, never a sheer face sampled into slats.
 func _cliff(d: Vector3, f: PackedFloat64Array, ground: float, q := 0.0) -> float:
 	var share := smoothstep(0.0, CLIFF_FADE, f[WorldPlan.S_PLATEAU])
 	if f[WorldPlan.S_MOUNTAIN] > 0.0:
@@ -1155,16 +1156,19 @@ func _cliff(d: Vector3, f: PackedFloat64Array, ground: float, q := 0.0) -> float
 	var run := SHAPE_QUADS * q
 	if run > CLIFF_RUN:
 		# The face run over SHAPE_QUADS quads, reaching half the difference past
-		# today's either way (and never past CLIFF_LOOK).
-		var reach := minf(0.5 * (run - CLIFF_RUN), CLIFF_LOOK - _bay_depth)
-		if shore >= _bay_depth + reach or share <= 0.0:
+		# today's either way, but never inland of the bay's back: the plan's
+		# bounds hold the beach's low ground only within the bay depth
+		# (PlanBounds), so there the face is shorter, from its own foot.
+		var reach := 0.5 * (run - CLIFF_RUN)
+		if shore >= _bay_depth or share <= 0.0:
 			return ground
 		if shore <= CLIFF_IN - CLIFF_RUN - reach:
 			return lerpf(ground, _beach(shore), share)
-		var top := _cliff_line(d) + reach
+		var line := _cliff_line(d)
+		var top := minf(line + reach, _bay_depth)
 		if shore >= top:
 			return ground
-		return lerpf(ground, _beach(shore), share * minf((top - shore) / run, 1.0))
+		return lerpf(ground, _beach(shore), share * minf((top - shore) / (top - (line + reach - run)), 1.0))
 	if shore >= _bay_depth or share <= 0.0:
 		return ground
 	if shore <= CLIFF_IN - CLIFF_RUN:

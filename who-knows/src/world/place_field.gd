@@ -859,7 +859,8 @@ static func ground_fn(place: PlaceDesign, terrain: WorldTerrain) -> Callable:
 ## corners lies in the rectangle. With `coarser` over 0, a corner is raised
 ## to the ground drawn that many levels coarser where that lies higher (from
 ## the air the world draws a place in coarser chunks, whose quads cut under
-## or over the finest's where the ground bends), so what lies on them lies
+## or over the finest's where the ground bends, and whose corners are at the
+## detail they draw, TerrainChunkData.quad_m_of), so what lies on them lies
 ## on every one. The grid is the face's under the point; a rectangle across a
 ## cube face's edge is not handled (the oasis is far from one). Pure.
 static func ground_triangles(place: PlaceDesign, terrain: WorldTerrain, east: float, north: float,
@@ -916,8 +917,18 @@ static func ground_triangles(place: PlaceDesign, terrain: WorldTerrain, east: fl
 	# finest's, so within a finest triangle the coarser ground is flat, and a
 	# triangle whose corners lie on or over it lies on or over it all through.
 	var raised := grid.duplicate()
+	var corners := PackedVector3Array()
+	corners.resize(w * h)
 	for level in range(1, coarser + 1):
 		var m := 1 << level
+		# The coarser chunks' own corners, every m'th of the finest's, at the
+		# detail they are drawn at (a coarser chunk leaves out detail its quads
+		# cannot show).
+		var q := TerrainChunkData.quad_m_of(terrain, depth - level)
+		for b in range(0, h, m):
+			for a in range(0, w, m):
+				var d := CubeSphere.direction(face, us[a], vs[b])
+				corners[b * w + a] = inverse * (d * (terrain.radius + terrain.height_at(d, q)) - origin)
 		for j in h:
 			for i in w:
 				var a := floori(float(i) / m) * m
@@ -925,9 +936,9 @@ static func ground_triangles(place: PlaceDesign, terrain: WorldTerrain, east: fl
 				if a + m >= w or b + m >= h:
 					continue
 				var p := grid[j * w + i]
-				var c00 := grid[b * w + a]
-				var c11 := grid[(b + m) * w + a + m]
-				var other := grid[b * w + a + m] if i - a >= j - b else grid[(b + m) * w + a]
+				var c00 := corners[b * w + a]
+				var c11 := corners[(b + m) * w + a + m]
+				var other := corners[b * w + a + m] if i - a >= j - b else corners[(b + m) * w + a]
 				var normal := (c11 - c00).cross(other - c00)
 				if absf(normal.y) > 1e-9:
 					var y := c00.y - (normal.x * (p.x - c00.x) + normal.z * (p.z - c00.z)) / normal.y
