@@ -107,13 +107,10 @@ var _holding := {}
 var _ease_done: Array[Vector4i] = []
 ## Chunks that have eased all the way down and are let go at the next prune.
 var _faded := {}
-## Drawn chunks let go of while split (their ground drawn finer now), kept
-## hidden and out of _chunks to be drawn again once they are leaves again: flown
-## on, every level splits ahead and merges behind, and each merge rebuilt the
-## chunk its split had let go of (Task 19: on the canyon route about one drawn
-## build in six, 1,338 of 7,435). Freed
-## once no longer split, so never more than the split nodes. key ->
-## MeshInstance3D, a member of the exterior as every chunk is.
+## Drawn chunks let go of while split, kept hidden and out of _chunks, drawn
+## again with no build once they are leaves again (flown on, each level merges
+## behind what it split ahead), freed once no longer split: never more than the
+## split nodes. key -> MeshInstance3D, a member of the exterior as every chunk is.
 var _kept := {}
 ## key -> task id
 var _jobs := {}
@@ -256,24 +253,34 @@ static func _planned_bound(key: Vector4i, radius: float, plan: WorldPlan) -> Arr
 	var cull := chord * (radius + span.y) / radius + (span.y - span.x) * 0.5 + PLAN_SLACK
 	return [centre, cull, chord]
 
+## One node of the walk and those under it. Written out rather than through
+## bound_of (Task 19: the selection ran every 10 m and cost 3-6 ms, mostly the
+## walk's own calls and arrays): the same cached bound, the ground asked only
+## for a node not culled, the same split rule and children in the same order.
 static func _walk(key: Vector4i, radius: float, relief: float, plan: WorldPlan, depth_max: int, local: Vector3,
 		reach: float, was_split: Dictionary, bounds: Dictionary, leaves: Array[Vector4i], split: Dictionary,
 		height_at: Callable) -> void:
-	var b := bound_of(key, radius, relief, bounds, height_at, plan)
-	var centre: Vector3 = b[0]
-	var cull_radius: float = b[1]
-	var ground: Vector3 = b[2]
-	var chord: float = b[3]
-	var to := centre.distance_to(local)
-	var cull_near := maxf(to - cull_radius, 0.0)
-	if cull_near > reach:
+	var cached: Variant = bounds.get(key)
+	if cached == null:
+		bound_of(key, radius, relief, bounds, Callable(), plan)
+		cached = bounds[key]
+	var centre: Vector3 = cached[0]
+	if maxf(centre.distance_to(local) - float(cached[1]), 0.0) > reach:
 		return
-	var ground_near := maxf(ground.distance_to(local) - chord, 0.0)
+	var ground := centre
+	if height_at.is_valid():
+		var up := centre.normalized()
+		ground = up * (radius + float(height_at.call(up)))
 	var factor := MERGE if was_split.has(key) else SPLIT
-	if key.y < depth_max and ground_near < factor * CubeSphere.edge_m(radius, key.y):
+	if key.y < depth_max and maxf(ground.distance_to(local) - float(cached[2]), 0.0) < factor * CubeSphere.edge_m(radius, key.y):
 		split[key] = true
-		for c in CubeSphere.children(key):
-			_walk(c, radius, relief, plan, depth_max, local, reach, was_split, bounds, leaves, split, height_at)
+		var y := key.y + 1
+		var z := key.z * 2
+		var w := key.w * 2
+		_walk(Vector4i(key.x, y, z, w), radius, relief, plan, depth_max, local, reach, was_split, bounds, leaves, split, height_at)
+		_walk(Vector4i(key.x, y, z + 1, w), radius, relief, plan, depth_max, local, reach, was_split, bounds, leaves, split, height_at)
+		_walk(Vector4i(key.x, y, z, w + 1), radius, relief, plan, depth_max, local, reach, was_split, bounds, leaves, split, height_at)
+		_walk(Vector4i(key.x, y, z + 1, w + 1), radius, relief, plan, depth_max, local, reach, was_split, bounds, leaves, split, height_at)
 	else:
 		leaves.append(key)
 
@@ -312,7 +319,9 @@ func update(focus: UniversePoint) -> void:
 	var mover := universe.focus
 	var velocity := _velocity_of(mover) if mover != null else Vector3.ZERO
 	_ahead = _local + (velocity * AHEAD_S).limit_length(AHEAD_MAX)
+	var selected := false
 	if _selected_at == null or focus.minus(_selected_at).length() >= RESELECT_AFTER:
+		selected = true
 		_selected_at = focus
 		var sel := select_for(terrain, _local, _split, _bounds, _node_height)
 		leaves.assign(sel[0])
@@ -329,7 +338,7 @@ func update(focus: UniversePoint) -> void:
 	_collect()
 	_request()
 	_apply(Time.get_ticks_usec() + APPLY_BUDGET_USEC)
-	_prune()
+	_prune(false, selected)
 	_keep_anchors_above_ground()
 	cover.update(focus)
 
@@ -447,7 +456,8 @@ func _job(key: Vector4i, recipe: WorldRecipe, solid_only: bool, solid: bool) -> 
 	_mutex.unlock()
 
 ## A terrain for one job: a spare one, else a new one (no more are ever made
-## than jobs run at once). The job gives it back with its result.
+## than jobs run at once). The job gives it back with its result. A surface has
+## one recipe, its body's, so every spare is that recipe's.
 func _take_terrain(recipe: WorldRecipe) -> WorldTerrain:
 	_mutex.lock()
 	var t: WorldTerrain = _spare_terrains.pop_back() if not _spare_terrains.is_empty() else null
@@ -516,11 +526,13 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 
 ## Lets go of every drawn chunk nothing needs, and shows each only while
 ## nothing drawn above it is shown (only when the leaves or the chunks have
-## changed, _prune_due, and at most once in PRUNE_TICKS ticks unless `now`);
-## and lets go of every solid chunk nothing needs.
-func _prune(now := false) -> void:
+## changed, _prune_due, and at most once in PRUNE_TICKS ticks unless `now`;
+## never on a tick that chose the leaves, `selected`, unless `now`: each costs
+## milliseconds, and together they made the worst frames, Task 19); and lets go
+## of every solid chunk nothing needs.
+func _prune(now := false, selected := false) -> void:
 	_since_prune += 1
-	if _prune_due and (now or _since_prune >= PRUNE_TICKS):
+	if _prune_due and (now or (_since_prune >= PRUNE_TICKS and not selected)):
 		_prune_due = false
 		_since_prune = 0
 		_prune_chunks()
@@ -529,11 +541,10 @@ func _prune(now := false) -> void:
 			_let_go_solid(k)
 
 func _prune_chunks() -> void:
-	var wanted := {}
+	var wanted := _leaf_set
 	var waiting := {}
 	var covering := {}
 	for k in leaves:
-		wanted[k] = true
 		if not _chunks.has(k):
 			waiting[k] = true
 			var p := k
@@ -557,8 +568,9 @@ func _prune_chunks() -> void:
 	_holding.clear()
 	for k: Vector4i in _fading:
 		_holding[_fading[k]] = true
+	var under_waiting := {}
 	for k: Vector4i in _chunks.keys():
-		if wanted.has(k) or covering.has(k) or (not waiting.is_empty() and _below_any(k, waiting)) \
+		if wanted.has(k) or covering.has(k) or (not waiting.is_empty() and _below_any(k, waiting, under_waiting)) \
 				or _fading.has(k) or _holding.has(k):
 			continue
 		var over := _leaf_above(k, wanted) if drawn.has(k) and not _faded.has(k) else Vector4i(-1, -1, -1, -1)
@@ -578,8 +590,10 @@ func _prune_chunks() -> void:
 	# cost a millisecond a tick in low flight, where a chunk is made nearly
 	# every tick). Only a change is set.
 	var above := {}
+	var held := {}
 	for k: Vector4i in _chunks:
-		var hide := not _fading.has(k) and not (drawn.has(k) and wanted.has(k) and _held_above(k)) \
+		var hide := not _fading.has(k) and not (drawn.has(k) and wanted.has(k) and not _holding.is_empty()
+				and _below_any(k, _holding, held)) \
 				and (_holding.has(k) or _drawn_above(k, above))
 		if hide != _hidden.has(k):
 			(_chunks[k] as MeshInstance3D).visible = not hide
@@ -627,17 +641,6 @@ func _leaf_above(key: Vector4i, wanted: Dictionary) -> Vector4i:
 		if wanted.has(p):
 			return p
 	return Vector4i(-1, -1, -1, -1)
-
-## Whether some ancestor of `key` is held hidden while chunks under it ease down.
-func _held_above(key: Vector4i) -> bool:
-	if _holding.is_empty():
-		return false
-	var p := key
-	while p.y > 0:
-		p = CubeSphere.parent(p)
-		if _holding.has(p):
-			return true
-	return false
 
 ## Whether some ancestor of `key` is in `drawn`: it replaces ground that was shown.
 func _drawn_over(key: Vector4i, drawn: Dictionary) -> bool:
@@ -1004,16 +1007,21 @@ static func _velocity_of(a: Node3D) -> Vector3:
 		return (a as CharacterBody3D).velocity
 	return Vector3.ZERO
 
-## True if an ancestor of `key` is in `set`. The parent is worked out here
-## rather than by CubeSphere.parent: _prune walks every chunk to the root, and
-## without the call that costs half as much.
-static func _below_any(key: Vector4i, set: Dictionary) -> bool:
-	var p := key
-	while p.y > 0:
-		p = Vector4i(p.x, p.y - 1, p.z >> 1, p.w >> 1)
-		if set.has(p):
-			return true
-	return false
+## True if an ancestor of `key` is in `set`. `memo` holds the answer for each
+## node already asked, so siblings share their ancestors' walk (Task 19: a
+## prune walked every chunk to the root; shared, a prune costs about 40% less).
+## The parent is worked out here rather than by CubeSphere.parent, which costs
+## more.
+static func _below_any(key: Vector4i, set: Dictionary, memo: Dictionary) -> bool:
+	if key.y == 0:
+		return false
+	var p := Vector4i(key.x, key.y - 1, key.z >> 1, key.w >> 1)
+	var known: Variant = memo.get(p)
+	if known != null:
+		return known
+	var out := set.has(p) or _below_any(p, set, memo)
+	memo[p] = out
+	return out
 
 ## Where `key` goes in the queue: an anchor's footprint near the ground first
 ## (_urgent, nearest the anchor first), then the rest nearest the focus first.
@@ -1028,3 +1036,4 @@ func _distance(key: Vector4i) -> float:
 	var b := bound_of(key, terrain.radius, terrain.relief, _bounds, Callable(), terrain.plan)
 	var centre := b[0] as Vector3
 	return maxf(minf(centre.distance_to(_local), centre.distance_to(_ahead)) - float(b[1]), 0.0)
+

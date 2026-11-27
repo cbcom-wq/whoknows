@@ -182,6 +182,7 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	if float(r.probe_ms) > PROBE_MOST:
 		var q := await _pass(route_name, assist_off, false)
 		r.fps_min = q.fps_min
+		r.worst_at = q.worst_at
 		r.fps_mean = q.fps_mean
 		r.hitch = q.hitch
 		note = " (fps and hitch from a second pass with the sampling off)"
@@ -189,8 +190,8 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
 		label, r.fps_min, r.fps_mean, r.share, r.lag_longest, r.pops, r.speed_mean, r.tick_mean, r.tick_p95, r.hitch,
 		r.probe_ms])
-	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the ground under the keel at the least (mean %.0f)" % [
-		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean])
+	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the ground under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
+		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
 	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
@@ -307,6 +308,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var second_frames := 0
 	var second_t0 := stamp
 	var worst_second := INF
+	# When the worst second began, s into the flight.
+	var worst_at := 0.0
 	while not st.done:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -323,7 +326,10 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		times.append(ms)
 		second_frames += 1
 		if now - second_t0 >= 1000000:
-			worst_second = minf(worst_second, second_frames / ((now - second_t0) / 1e6))
+			var rate := second_frames / ((now - second_t0) / 1e6)
+			if rate < worst_second:
+				worst_second = rate
+				worst_at = (second_t0 - t_start) / 1e6
 			second_frames = 0
 			second_t0 = now
 		if st.done:
@@ -381,7 +387,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var sorted := timed.duplicate()
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
-	return {"fps_min": worst_second, "fps_mean": fps_mean, "hitch": hitch,
+	return {"fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
 		"speed_mean": float(st.vsum) / maxf(float(st.ticks), 1.0), "tick_mean": tick_mean, "tick_p95": tick_p95,
 		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames,

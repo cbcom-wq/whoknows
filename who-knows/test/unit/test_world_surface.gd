@@ -1454,3 +1454,37 @@ func test_a_chunk_split_away_is_drawn_again_with_no_build():
 	s.finish()
 	for k: Vector4i in kept:
 		assert_false(s._kept.has(k) and not s._split.has(k), "%s is freed once no longer split" % k)
+
+## Choosing the leaves and sorting out the drawn chunks each cost milliseconds;
+## on one tick together they made the worst frames of a low flight (Task 19). A
+## tick that chose the leaves leaves the prune to the next.
+func test_a_tick_that_chose_the_leaves_does_not_prune():
+	var s := _surface(500.0)
+	s.finish()
+	s._prune_due = true
+	s._since_prune = WorldSurface.PRUNE_TICKS
+	s._prune(false, true)
+	assert_true(s._prune_due, "not on the tick that chose")
+	s._prune(false, false)
+	assert_false(s._prune_due, "on the next")
+	s._prune_due = true
+	s._prune(true, true)
+	assert_false(s._prune_due, "at once when asked to")
+
+## _below_any shares its walk through `memo`, and answers as a walk to the root.
+func test_below_any_with_a_shared_memo_answers_as_a_walk_does():
+	var s := _surface(30.0)
+	s.finish()
+	var set := {}
+	for k: Vector4i in s.leaves.slice(0, 8):
+		set[CubeSphere.parent(k)] = true
+	var memo := {}
+	for k: Vector4i in s._chunks:
+		var walked := false
+		var p := k
+		while p.y > 0:
+			p = CubeSphere.parent(p)
+			if set.has(p):
+				walked = true
+				break
+		assert_eq(WorldSurface._below_any(k, set, memo), walked, "%s" % k)
