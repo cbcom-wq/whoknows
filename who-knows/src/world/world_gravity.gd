@@ -123,6 +123,28 @@ const DRAG_K := 1.0 / 720.0
 static func drag(air: float, v: Vector3) -> Vector3:
 	return -DRAG_K * air * v.length() * v
 
-## The drag on a body at engine position `p` moving at `v`.
+## The air hold's constant (1/m): past the limit, thick air pushes back with
+## HOLD_K x air x (speed - limit)^2, so a hull with the assist off settles near
+## the limit instead of running on (desert-world spec §8.5).
+const HOLD_K := 1.0
+
+## m/s², against `v`, past `limit`, in air of thickness `air`; zero under the
+## limit. Never more than the excess speed per tick (`dt` seconds), so it can
+## slow a body to the limit but never push it back past it.
+static func hold(air: float, v: Vector3, limit: float, dt: float) -> Vector3:
+	var speed := v.length()
+	var excess := speed - limit
+	if air <= 0.0 or excess <= 0.0 or speed <= 0.0:
+		return Vector3.ZERO
+	var push := minf(HOLD_K * air * excess * excess, excess / dt)
+	return -v / speed * push
+
+## The drag on a body at engine position `p` moving at `v`, and the air hold
+## past the speed limit where there is air.
 func drag_at(p: Vector3, v: Vector3) -> Vector3:
-	return drag(air_at(p), v)
+	var air := air_at(p)
+	if air <= 0.0:
+		return Vector3.ZERO
+	var b := body_at(p)
+	var limit := FlightComputer.speed_limit(altitude_at(p), b.well_radius - b.radius)
+	return drag(air, v) + hold(air, v, limit, 1.0 / Engine.physics_ticks_per_second)

@@ -116,3 +116,20 @@ func test_a_gravity_with_no_universe_knows_no_world_and_no_air():
 	assert_null(g.body_at(Vector3(1, 2, 3)))
 	assert_eq(g.air_at(Vector3(1, 2, 3)), 0.0)
 	assert_eq(g.drag_at(Vector3(1, 2, 3), Vector3(100, 0, 0)), Vector3.ZERO)
+
+func test_full_thrust_settles_near_the_limit_in_thick_air():
+	var v := 70.0
+	for tick in 600:
+		v += (100.0 - WorldGravity.hold(1.0, Vector3(0, 0, v), 70.0, 1.0 / 60.0).length()) / 60.0
+	assert_between(v, 70.0, 70.0 * 1.15)
+
+func test_no_hold_without_air_or_under_the_limit():
+	assert_eq(WorldGravity.hold(0.0, Vector3(0, 0, 300), 70.0, 1.0 / 60.0), Vector3.ZERO)
+	assert_eq(WorldGravity.hold(1.0, Vector3(0, 0, 60), 70.0, 1.0 / 60.0), Vector3.ZERO)
+
+func test_the_hold_never_takes_more_than_the_excess_in_a_tick():   # Review Focus 3
+	var dt := 1.0 / 60.0
+	for speed in [80.0, 200.0, 600.0, 2000.0]:
+		var a := WorldGravity.hold(1.0, Vector3(0, 0, -speed), 70.0, dt)
+		assert_lte(a.length() * dt, speed - 70.0 + 1e-6)
+		assert_gt(a.z, 0.0)   # against the motion, never with it
