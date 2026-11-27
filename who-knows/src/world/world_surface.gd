@@ -63,7 +63,7 @@ const BOUNDS_KEPT := 20000
 ## drawn chunks show and go cost most of a millisecond each time (Task 7b): so
 ## it is done at most once in this many ticks. A chunk made in between waits
 ## hidden, the chunks it replaces still drawn, so nothing is a hole.
-const PRUNE_TICKS := 4
+const PRUNE_TICKS := 8
 
 ## How long a chunk takes to ease its vertices from its parent's drawn shape to
 ## its own (or back), seconds (the wadis land spec §8.2).
@@ -527,12 +527,14 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 ## Lets go of every drawn chunk nothing needs, and shows each only while
 ## nothing drawn above it is shown (only when the leaves or the chunks have
 ## changed, _prune_due, and at most once in PRUNE_TICKS ticks unless `now`;
-## never on a tick that chose the leaves, `selected`, unless `now`: each costs
-## milliseconds, and together they made the worst frames, Task 19); and lets go
-## of every solid chunk nothing needs.
+## not on a tick that chose the leaves, `selected`, unless `now` or it has waited
+## twice PRUNE_TICKS: each costs milliseconds, and together they made the worst
+## frames, Task 19, but flown fast every tick chooses); and lets go of every
+## solid chunk nothing needs.
 func _prune(now := false, selected := false) -> void:
 	_since_prune += 1
-	if _prune_due and (now or (_since_prune >= PRUNE_TICKS and not selected)):
+	if _prune_due and (now or (_since_prune >= PRUNE_TICKS
+			and (not selected or _since_prune >= 2 * PRUNE_TICKS))):
 		_prune_due = false
 		_since_prune = 0
 		_prune_chunks()

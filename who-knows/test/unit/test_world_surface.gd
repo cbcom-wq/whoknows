@@ -1470,6 +1470,43 @@ func test_a_tick_that_chose_the_leaves_does_not_prune():
 	s._prune_due = true
 	s._prune(true, true)
 	assert_false(s._prune_due, "at once when asked to")
+	s._prune_due = true
+	for i in 2 * WorldSurface.PRUNE_TICKS - 1:
+		s._prune(false, true)
+	assert_true(s._prune_due, "not while every tick chooses, for a while")
+	s._prune(false, true)
+	assert_false(s._prune_due, "but not for long")
+
+## Flown fast (the focus moving RESELECT_AFTER or more every tick, so every tick
+## chooses the leaves), the prune still runs: what is no longer wanted is let go
+## and every leaf is shown. Diving, each coarse chunk split away goes with no
+## ease, so only the prune lets it go (re-review 1 of Task 19).
+func test_a_fast_flight_still_prunes():
+	var s := _surface(3000.0)
+	s.finish()
+	var p := _planet()
+	var coarse: Array = s._chunks.keys()
+	var alt := 3000.0
+	var longest := 0
+	var ticks := 0
+	var settled := 0
+	while ticks < 2000 and settled < 3 * WorldSurface.PRUNE_TICKS:
+		ticks += 1
+		alt = maxf(alt - 15.0, 300.0)
+		if alt == 300.0:
+			alt = 300.0 + 15.0 * (ticks % 2)
+		s.update(_above(p, s, alt))
+		longest = maxi(longest, s._since_prune)
+		OS.delay_msec(2)
+		var built := s._jobs.is_empty() and s.leaves.all(func(k: Vector4i) -> bool: return s._chunks.has(k))
+		settled = settled + 1 if alt <= 315.0 and built else 0
+	assert_lt(ticks, 2000, "the ground caught up")
+	assert_lte(longest, 2 * WorldSurface.PRUNE_TICKS, "never long without a prune")
+	for k: Vector4i in coarse:
+		if not s._leaf_set.has(k) and not s._fading.has(k):
+			assert_false(s._chunks.has(k), "%s, split away, is let go" % k)
+	for k: Vector4i in s.leaves:
+		assert_false(s._hidden.has(k), "leaf %s is shown" % k)
 
 ## _below_any shares its walk through `memo`, and answers as a walk to the root.
 func test_below_any_with_a_shared_memo_answers_as_a_walk_does():
