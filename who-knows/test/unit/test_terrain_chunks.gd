@@ -73,11 +73,13 @@ func test_a_chunk_builds_in_time():
 
 ## Task 7b: a chunk built for collision alone (WorldSurface's for a finest
 ## chunk only an anchor wants solid) has the full build's grid and faces to
-## the bit, boulders and all, and nothing to draw.
+## the bit, boulders and all, and nothing to draw. Collision keeps full detail
+## at every depth (the wadis land spec §8.2): a coarser one built for it is the
+## full build of its key, not the drawn one, which leaves detail out.
 func test_a_chunk_built_for_collision_alone_is_as_solid():
 	var finest := CubeSphere.depth_for(_terrain.radius)
 	for key in [Vector4i(2, 5, 7, 11), Vector4i(4, finest, 2000, 1000), Vector4i(1, finest, 77, 4001)]:
-		var whole := TerrainChunkData.build(_terrain, key)
+		var whole := TerrainChunkData.build(_terrain, key, false, key.y < finest)
 		var solid := TerrainChunkData.build(_terrain, key, true)
 		assert_true(solid.solid_only)
 		assert_false(whole.solid_only)
@@ -91,3 +93,143 @@ func test_a_chunk_built_for_collision_alone_is_as_solid():
 	var shape := WorldSurface.shape_of(c)
 	assert_true(shape.backface_collision)
 	assert_eq(shape.get_faces(), c.faces)
+
+# --- detail by level (the wadis land spec §8.2) ---------------------------------
+
+## WADIS (1337's p3), its plan built once for all of these.
+var _wadis_recipe: WorldRecipe
+
+func _wadis() -> WorldRecipe:
+	if _wadis_recipe == null:
+		_wadis_recipe = SystemRecipe.from_seed(1337).body(&"p3").recipe
+	return _wadis_recipe
+
+## The first seed whose world is `archetype`.
+func _seed_of(archetype: WorldRecipe.Archetype) -> int:
+	var k := 0
+	while WorldRecipe.from_seed(k).archetype != archetype:
+		k += 1
+	return k
+
+func _dir() -> Vector3:
+	return Vector3(0.31, -0.52, 0.79).normalized()
+
+## Where _mean_error looks: on WADIS a canyon's wall, a range's spine, a butte
+## and the first shore site, from its plan, and a few seeded places; on any
+## other world the seeded places.
+func _spots(t: WorldTerrain) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	for k in 4:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		out.append(v.normalized())
+	if t.plan == null:
+		return out
+	var shapes := t.plan.shapes
+	var canyon: Dictionary = shapes.canyons[0]
+	var path: PackedVector3Array = canyon.path
+	var mid := path.size() / 2
+	# Half the floor and a third of the walls out from the centreline.
+	var side := path[mid].cross(path[mid + 1] - path[mid]).normalized()
+	var out_m := float(canyon.half_floor[mid]) + float(canyon.rim[mid]) * WorldPlan.CANYON_WALL_RUN * 0.3
+	out.append(path[mid].rotated(path[mid].cross(side).normalized(), out_m / t.radius))
+	var spine: PackedVector3Array = shapes.ranges[0].spine
+	out.append(spine[spine.size() / 2])
+	out.append(shapes.buttes[0].dir)
+	for s in t.plan.sites:
+		if s.kind == PlanSite.Kind.SHORE:
+			out.append(s.dir)
+			break
+	return out
+
+## The mean, over one chunk of `t` at `depth` round each of _spots, of each grid
+## point's distance from the full-detail ground's mean over the quad round it
+## (4 x 4 heights), the point drawn with detail by level (`detail`) or at full
+## detail, as every chunk was before it.
+func _mean_error(t: WorldTerrain, depth: int, detail: bool) -> float:
+	var q := TerrainChunkData.quad_m_of(t, depth) if detail else 0.0
+	var sum := 0.0
+	var count := 0
+	for spot in _spots(t):
+		var key := CubeSphere.key_for(spot, depth)
+		var rect := CubeSphere.node_rect(key)
+		var step := rect.z / N
+		for j in range(0, N + 1, 2):
+			for i in range(0, N + 1, 2):
+				var mean := 0.0
+				for b in 4:
+					for a in 4:
+						mean += t.height_at(CubeSphere.direction(key.x, rect.x + (i + (a + 0.5) / 4.0 - 0.5) * step,
+							rect.y + (j + (b + 0.5) / 4.0 - 0.5) * step))
+				mean /= 16.0
+				sum += absf(t.height_at(TerrainChunkData.corner_dir(key, i, j), q) - mean)
+				count += 1
+	var e := sum / count
+	gut.p("depth %d, %s: %.3f m from the quads' means" % [depth, "by level" if detail else "full detail", e])
+	return e
+
+## The least time, over three tries, that a dozen of WADIS's chunks at `depth`
+## take to build, microseconds: with detail by level (`detail`) or at full
+## detail.
+func _build_usec(r: WorldRecipe, depth: int, detail: bool) -> int:
+	var t := WorldTerrain.new(r)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 14
+	var keys: Array[Vector4i] = []
+	for k in 12:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		keys.append(CubeSphere.key_for(v.normalized(), depth))
+	var best := 1 << 62
+	for attempt in 3:
+		var t0 := Time.get_ticks_usec()
+		for key in keys:
+			TerrainChunkData.build(t, key, false, not detail)
+		best = mini(best, Time.get_ticks_usec() - t0)
+	gut.p("%d chunks at depth %d, %s: %.1f ms each" % [keys.size(), depth, "by level" if detail else "full detail",
+		best / 1000.0 / keys.size()])
+	return best
+
+func test_the_finest_chunks_are_full_detail_to_the_bit():
+	for r in [_wadis(), WorldRecipe.from_seed(_seed_of(WorldRecipe.Archetype.RIDGED))]:
+		var t := WorldTerrain.new(r)
+		var k := CubeSphere.key_for(_dir(), CubeSphere.depth_for(t.radius))
+		var c := TerrainChunkData.build(t, k)
+		for j in CubeSphere.QUADS + 1:
+			for i in CubeSphere.QUADS + 1:
+				assert_eq(c.grid[j * (CubeSphere.QUADS + 1) + i],
+					TerrainChunkData.ground_point(t, TerrainChunkData.corner_dir(k, i, j), c.centre))
+
+func test_coarse_chunks_sit_nearer_the_ground_they_stand_for():
+	# each grid point's error against the mean full-detail height over its quad is no worse than today's
+	for r in [_wadis(), WorldRecipe.from_seed(_seed_of(WorldRecipe.Archetype.ROLLING))]:
+		var t := WorldTerrain.new(r)
+		for depth in [6, 8, 10]:
+			var e_new := _mean_error(t, depth, true)
+			var e_old := _mean_error(t, depth, false)
+			assert_lte(e_new, e_old + 0.01)
+
+func test_a_coarse_chunk_builds_faster():
+	assert_lt(_build_usec(_wadis(), 8, true), _build_usec(_wadis(), 8, false))
+
+## A coarse chunk's grid points are the ground at its own detail, and so is
+## what drawn_altitude_of measures against at its depth; at the finest depth,
+## full detail, what solid_altitude_of measures against.
+func test_a_chunk_draws_the_detail_of_its_depth():
+	var t := WorldTerrain.new(_wadis())
+	var finest := CubeSphere.depth_for(t.radius)
+	assert_eq(TerrainChunkData.quad_m_of(t, finest), 0.0, "full detail at the finest depth")
+	for depth in [5, 8, finest - 1]:
+		var q := TerrainChunkData.quad_m_of(t, depth)
+		assert_almost_eq(q, CubeSphere.edge_m(t.radius, depth) / N, 1e-9, "depth %d: its quad's edge" % depth)
+		var k := CubeSphere.key_for(_dir(), depth)
+		var c := TerrainChunkData.build(t, k)
+		for j in N + 1:
+			for i in N + 1:
+				assert_eq(c.grid[j * (N + 1) + i], TerrainChunkData.ground_point(t, TerrainChunkData.corner_dir(k, i, j), c.centre, q))
+		# A point on one of its triangles (i00-i10-i11 of quad 7, 5) is on the
+		# ground drawn_altitude_of measures at that depth.
+		var i00 := 5 * (N + 1) + 7
+		var p := c.grid[i00] + (c.grid[i00 + 1] - c.grid[i00]) * 0.6 + (c.grid[i00 + N + 2] - c.grid[i00 + 1]) * 0.3
+		assert_almost_eq(TerrainChunkData.drawn_altitude_of(t, p + Vector3(c.centre), depth), 0.0, 0.05,
+			"depth %d: on the drawn ground" % depth)

@@ -615,3 +615,232 @@ func test_other_worlds_are_untouched():
 			colours.append(t.colour_at(d, rng.randf_range(0.0, 1.2), rng.randf_range(10.0, 50000.0)))
 		assert_eq(heights.to_byte_array().hex_encode().sha256_text(), row[2], "seed %d: main's heights" % seed)
 		assert_eq(colours.to_byte_array().hex_encode().sha256_text(), row[3], "seed %d: main's colours" % seed)
+
+# Detail by level (the wadis land spec §8.2): a coarse chunk asks for the ground
+# at the detail its quads can show (height_at's and colour_at's quad_m); at
+# quad_m 0, the default, it is today's to the bit (test_terrain_golden.gd).
+
+## WADIS (1337's p3), its plan built once for all of these.
+var _wadis_recipe: WorldRecipe
+
+func _wadis() -> WorldTerrain:
+	if _wadis_recipe == null:
+		_wadis_recipe = SystemRecipe.from_seed(1337).body(&"p3").recipe
+	return WorldTerrain.new(_wadis_recipe)
+
+## One octave of `noise`'s fBm or ridged sum, the `i`th, as the whole noise sums
+## it: a noise of its own on the octave's seed and frequency, weighted by the
+## whole noise's fractal bounding (FastNoiseLite, gain 0.5).
+static func _octave(noise: FastNoiseLite, i: int, p: Vector3) -> float:
+	var one := FastNoiseLite.new()
+	one.seed = noise.seed + i
+	one.noise_type = noise.noise_type
+	one.frequency = noise.frequency * pow(2.0, i)
+	one.fractal_type = FastNoiseLite.FRACTAL_NONE
+	var n := one.get_noise_3dv(p)
+	if noise.fractal_type == FastNoiseLite.FRACTAL_RIDGED:
+		n = 1.0 - 2.0 * absf(n)
+	return n * pow(0.5, i) / (2.0 - pow(0.5, noise.fractal_octaves - 1))
+
+func test_a_noise_with_fewer_octaves_is_the_whole_noise_s_first_octaves():
+	# Scaled by the two noises' fractal bounding, the first octaves are the whole
+	# noise's exactly, so the octaves left out are the only change; a ridged
+	# noise's left out stand at their mean (RIDGED_MEAN).
+	var rolling := WorldTerrain.new(_recipe(1, WorldRecipe.Archetype.ROLLING))
+	var ridged := WorldTerrain.new(_recipe(1, WorldRecipe.Archetype.RIDGED))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	for t: WorldTerrain in [rolling, ridged]:
+		var noise := t._hills
+		var all := noise.fractal_octaves
+		var is_ridged := noise.fractal_type == FastNoiseLite.FRACTAL_RIDGED
+		for k in 40:
+			var p := _dir(rng) * (t.radius / WorldTerrain.HILL_WAVE)
+			for keep in range(0, all + 1):
+				var rest := 0.0
+				var mean := 0.0
+				for i in range(keep, all):
+					rest += _octave(noise, i, p)
+					mean += WorldTerrain.RIDGED_MEAN * pow(0.5, i) / (2.0 - pow(0.5, all - 1))
+				var first := t._first_octaves(noise, t._hills_fewer, keep, p)
+				if is_ridged:
+					first -= mean
+				assert_almost_eq(first + rest, noise.get_noise_3dv(p), 2e-6,
+					"%s, %d of %d octaves" % ["ridged" if is_ridged else "fBm", keep, all])
+
+func test_octaves_are_left_out_only_where_a_quad_cannot_show_them():
+	# The hills' finest octave is HILL_WAVE / 64 across: every chunk whose quads
+	# are 1 / OCTAVE_KEEP of that or finer keeps all of them.
+	var finest := WorldTerrain.HILL_WAVE / 64.0
+	assert_eq(WorldTerrain._octaves_kept(WorldTerrain.HILL_WAVE, 7, finest / WorldTerrain.OCTAVE_KEEP, false), 7)
+	assert_eq(WorldTerrain._octaves_kept(WorldTerrain.HILL_WAVE, 7, finest / WorldTerrain.OCTAVE_KEEP + 0.01, false), 6)
+	assert_eq(WorldTerrain._octaves_kept(WorldTerrain.HILL_WAVE, 7, WorldTerrain.HILL_WAVE * 1.01 / WorldTerrain.OCTAVE_KEEP, false), 0)
+	# A ridged octave goes sooner, at RIDGED_KEEP.
+	assert_gt(WorldTerrain.RIDGED_KEEP, WorldTerrain.OCTAVE_KEEP)
+	assert_eq(WorldTerrain._octaves_kept(WorldTerrain.HILL_WAVE, 7, finest / WorldTerrain.RIDGED_KEEP, true), 7)
+	assert_eq(WorldTerrain._octaves_kept(WorldTerrain.HILL_WAVE, 7, finest / WorldTerrain.RIDGED_KEEP + 0.01, true), 6)
+
+## Every metre out from a canyon's floor's edge along its walls, to `metres`,
+## at path point `i` of WADIS's canyon `n`: [the direction there, metres past
+## the floor's edge] each.
+static func _across_walls(t: WorldTerrain, n: int, i: int, metres: float) -> Array:
+	var c: Dictionary = t.plan.shapes.canyons[n]
+	var path: PackedVector3Array = c.path
+	var side := path[i].cross(path[i + 1] - path[i]).normalized()
+	var axis := path[i].cross(side).normalized()
+	var out := []
+	for m in int(metres) + 1:
+		var d := path[i].rotated(axis, (float(c.half_floor[i]) + m) / t.radius)
+		out.append([d, float(m)])
+	return out
+
+func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
+	# At full detail the walls climb in steps, risers twice as steep as the
+	# straight wall; averaged over a step's run (a coarse chunk's quad) they are
+	# the straight wall, never steeper than it by much (the wadis land spec §8.2;
+	# Checkpoint 1's sawtooth risers from 300 m).
+	var t := _wadis()
+	var c: Dictionary = t.plan.shapes.canyons[0]
+	var i := 4
+	for k in range(4, (c.path as PackedVector3Array).size() - 4):
+		if float(c.rim[k]) > float(c.rim[i]):
+			i = k
+	var q := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN
+	# Two steps out, under the rim (CANYON_DEPTH.x or more), where the walls are the ground.
+	var walk := _across_walls(t, 0, i, minf(2.0 * q, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.8))
+	var steepest := 0.0
+	var steepest_q := 0.0
+	for k in range(1, walk.size()):
+		var a: Vector3 = walk[k - 1][0]
+		var b: Vector3 = walk[k][0]
+		steepest = maxf(steepest, t.height_at(b) - t.height_at(a))
+		steepest_q = maxf(steepest_q, t.height_at(b, q) - t.height_at(a, q))
+	gut.p("canyon 0 at point %d (rim %.0f m): steepest metre %.2f m at full detail, %.2f m on quads of %.0f m" % [
+		i, float(c.rim[i]), steepest, steepest_q, q])
+	var wall := 1.0 / WorldPlan.CANYON_WALL_RUN
+	assert_gt(steepest, wall * 1.8, "steps at full detail")
+	assert_lt(steepest_q, wall * 1.15, "their ramp on a coarse chunk")
+
+## A sea cliff's face this tall or more, for the test below.
+const FACE_TALL := 30.0
+
+## A point on one of WADIS's plateau sea cliffs whose face is FACE_TALL or more,
+## and the way inland from it: [direction, inland tangent], or [] if none is
+## found.
+func _sea_cliff(t: WorldTerrain) -> Array:
+	var p := t.plan
+	var f := PackedFloat64Array()
+	f.resize(WorldPlan.S_SIZE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for index in CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS:
+		var key := PlanShapes.cell_key(index)
+		var rr := CubeSphere.node_rect(key)
+		var mid := CubeSphere.direction(key.x, rr.x + 0.5 * rr.z, rr.y + 0.5 * rr.z)
+		p.sample(mid, f)
+		if absf(f[WorldPlan.S_SHORE]) > 1500.0 or f[WorldPlan.S_PLATEAU] < 1.0 or f[WorldPlan.S_CANYON] < INF:
+			continue
+		for k in 20:
+			var d := CubeSphere.direction(key.x, rr.x + rng.randf() * rr.z, rr.y + rng.randf() * rr.z)
+			p.sample(d, f)
+			var shore := f[WorldPlan.S_SHORE]
+			if shore < 30.0 or shore > 300.0 or f[WorldPlan.S_KEEP] > 0.0 or f[WorldPlan.S_CANYON] < INF \
+					or t._cliff_share(d, f) < 1.0:
+				continue
+			# Inland: up the shore's field, a metre either way.
+			var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+			var e2 := d.cross(e1)
+			var h := 1.0 / t.radius
+			var g := e1 * (p.map.at(WorldPlan.S_SHORE, (d + e1 * h).normalized()) - p.map.at(WorldPlan.S_SHORE, (d - e1 * h).normalized())) \
+				+ e2 * (p.map.at(WorldPlan.S_SHORE, (d + e2 * h).normalized()) - p.map.at(WorldPlan.S_SHORE, (d - e2 * h).normalized()))
+			var inland := g.normalized()
+			# Onto the line, then the face must be tall.
+			var on := _walk(t, d, inland, (t._cliff_line(d) - shore) / maxf(g.length() * 0.5, 0.2))
+			var top := t.height_at(_walk(t, on, inland, 20.0))
+			var foot := t.height_at(_walk(t, on, inland, -20.0))
+			if top - foot >= FACE_TALL:
+				return [on, inland]
+	return []
+
+func test_a_coarse_chunk_draws_a_sheer_face_as_a_slope_a_quad_wide():
+	# A sea cliff's face is CLIFF_RUN metres of S_SHORE at full detail: sheer.
+	# On a chunk whose quads are q across it slopes over about q, never much
+	# steeper than its height over a quad, so it is never slats point-sampled
+	# from a 4 m face (Checkpoint 1's cliff coast from 1.2 km).
+	var t := _wadis()
+	var at := _sea_cliff(t)
+	assert_false(at.is_empty(), "a sea cliff on WADIS")
+	if at.is_empty():
+		return
+	var d: Vector3 = at[0]
+	var inland: Vector3 = at[1]
+	for q: float in [20.0, 40.0, 80.0]:
+		var steepest := 0.0
+		var steepest_q := 0.0
+		var lo := INF
+		var hi := -INF
+		var m := -2.0 * q
+		while m < 2.0 * q:
+			var a := _walk(t, d, inland, m)
+			var b := _walk(t, d, inland, m + 0.5)
+			steepest = maxf(steepest, (t.height_at(b) - t.height_at(a)) / 0.5)
+			steepest_q = maxf(steepest_q, (t.height_at(b, q) - t.height_at(a, q)) / 0.5)
+			lo = minf(lo, t.height_at(a))
+			hi = maxf(hi, t.height_at(a))
+			m += 0.5
+		var face := hi - lo
+		gut.p("a %.0f m cliff: steepest %.1f at full detail, %.2f on quads of %.0f m (its height over a quad %.2f)" % [
+			face, steepest, steepest_q, q, face / q])
+		assert_gt(steepest, 4.0, "sheer at full detail")
+		assert_lt(steepest_q, face / q * 1.6, "a slope about a quad wide on quads of %.0f m" % q)
+
+func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
+	# A dune's lee face (DUNE_LEE of DUNE_WAVE) is dust at full detail; on quads
+	# over half its width it is left to the sand round it, ground_low.
+	var t := _wadis()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var lee := WorldTerrain.DUNE_LEE * WorldTerrain.DUNE_WAVE
+	var dust_full := 0
+	var dust_fine := 0
+	var dust_coarse := 0
+	var on_dunes := 0
+	while on_dunes < 600:
+		var d := _dir(rng)
+		if t.plan.land_at(d) != WorldPlan.Land.DUNES:
+			continue
+		on_dunes += 1
+		dust_full += 1 if t.ground_at(d, 0.0) == &"dust" else 0
+		dust_fine += 1 if t.ground_at(d, 0.0, lee / WorldTerrain.BAND_QUADS * 0.9) == &"dust" else 0
+		dust_coarse += 1 if t.ground_at(d, 0.0, lee / WorldTerrain.BAND_QUADS * 1.1) == &"dust" else 0
+	gut.p("of %d points on the dune seas, dust: %d at full detail, %d and %d on quads just under and over half a lee face" % [
+		on_dunes, dust_full, dust_fine, dust_coarse])
+	assert_gt(dust_full, 30, "lee faces at full detail")
+	assert_gt(float(dust_fine), dust_full * 0.8, "and on quads that can show them")
+	assert_eq(dust_coarse, 0, "none on quads that cannot")
+	# A canyon's walls: risers rock and ledges ground_high, each half a step's
+	# run; on quads over half that, all rock.
+	var c: Dictionary = t.plan.shapes.canyons[0]
+	var i := (c.path as PackedVector3Array).size() / 2
+	var band := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN * WorldPlan.CANYON_WALL_LEDGE
+	var kinds := {}
+	var kinds_q := {}
+	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+		var d: Vector3 = at[0]
+		kinds[t.ground_at(d, 0.0)] = true
+		kinds_q[t.ground_at(d, 0.0, band / WorldTerrain.BAND_QUADS * 1.1)] = true
+	gut.p("canyon walls: %s at full detail, %s on coarse quads" % [kinds.keys(), kinds_q.keys()])
+	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"), "risers and ledges at full detail")
+	assert_false(kinds_q.has(&"ground_high"), "no ledges on quads that cannot show them")
+
+func test_a_coarse_height_keeps_within_the_ground_s_range():
+	# What a coarse chunk draws is an average of the ground: never under its
+	# lowest or over its highest.
+	var t := _wadis()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	for k in 400:
+		var d := _dir(rng)
+		for q: float in [5.0, 40.0, 300.0, 3000.0]:
+			var h := t.height_at(d, q)
+			assert_true(h >= t.lowest - 0.01 and h <= t.highest + 0.01, "%.1f m at a quad of %.0f m" % [h, q])
