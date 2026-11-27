@@ -12,6 +12,11 @@ extends Node
 ## applies the result. It reads the hull and the flight computer, never the
 ## starter's numbers, so every ship can land.
 ##
+## The sea is never landed on (the wadis land spec §7.3): a hull on a water body
+## (WorldSurface.WATER_LAYER) rests on it, and touches nothing the table counts.
+## One with its feet on the beach and its stern in the water has ground under it
+## and lands.
+##
 ## Hard landings (over HARD_LANDING m/s closing) are a warning and a thud, with
 ## no damage yet (desert-world spec §5.2): Ship gives terrain its own crash
 ## threshold, TERRAIN_CRASH_FROM, above any landing.
@@ -80,6 +85,9 @@ var _s := {state = State.FLYING, held = 0.0, apart = 0.0}
 var _tilt := 0.0
 ## Whether the hull is in contact with terrain this tick.
 var _in_contact := false
+## Whether the hull rests on water and on no ground this tick: what refusal()
+## says "On water" for.
+var _on_water := false
 ## The hull's velocity at the previous tick: the contact is reported after the
 ## step that took the speed off, so the closing speed is read from before it.
 var _last_velocity := Vector3.ZERO
@@ -144,6 +152,8 @@ func tilt() -> float:
 func refusal() -> String:
 	if state == State.LANDED:
 		return ""
+	if _on_water:
+		return "On water"
 	if _uneven():
 		return "Uneven ground · tilt %d°" % _tilt_degrees()
 	return "Not landed"
@@ -181,6 +191,7 @@ func _physics_process(delta: float) -> void:
 		if flight.gravity != null:
 			_check_restore = false
 		_in_contact = false
+		_on_water = false
 		_publish()
 		return
 	if _check_restore:
@@ -192,6 +203,7 @@ func _physics_process(delta: float) -> void:
 	var velocity := hull.linear_velocity
 	_tilt = (hull.global_transform.basis * Vector3.UP).angle_to(up)
 	_in_contact = _touching_ground()
+	_on_water = not _in_contact and _touching_water()
 	var inputs := {
 		touching = _in_contact,
 		closing = -_last_velocity.dot(up),
@@ -240,14 +252,18 @@ func _set_down_again(up: Vector3) -> bool:
 		move = RESTORE_DROP - stance.y
 	else:
 		var gap := _gap_below(up, maxf(off, 0.0) + RESTORE_FALL + RESTORE_SLACK)
+		var water := false
 		if gap < 0.0:
 			# Nothing solid within reach, with the ground under it solid (or
-			# the wait over): go by the analytic ground.
+			# the wait over): go by the analytic ground, the water over a sea.
 			gap = off
-		if gap <= RESTORE_SLACK:
+			water = _water_under(up)
+		# Resting on the water is not resting: a sea is never landed on, so the
+		# hull is let go to float (and lifted out of it, if it is in it).
+		if gap <= RESTORE_SLACK and not water:
 			_check_restore = false
 			return false
-		if gap > RESTORE_FALL:
+		if gap > RESTORE_FALL or (water and gap < -RESTORE_SLACK):
 			move = RESTORE_DROP - gap
 	_check_restore = false
 	hull.global_position += up * move
@@ -256,6 +272,12 @@ func _set_down_again(up: Vector3) -> bool:
 	_dropping_for = 0.0
 	_set_state(State.FLYING)
 	return true
+
+## Whether the ground the collision has under the hull's origin is more than
+## RESTORE_SLACK under the surface there: water over it, `up` the local up.
+func _water_under(up: Vector3) -> bool:
+	var plane := hull.global_position - up * flight.keel_depth
+	return flight.gravity.solid_altitude_at(plane) - flight.gravity.altitude_at(plane) > RESTORE_SLACK
 
 ## How high the stance plane (FlightComputer.keel_depth under the origin)
 ## stands over the ground the collision has (WorldGravity.solid_altitude_at)
@@ -355,10 +377,27 @@ func _gap_below(up: Vector3, reach: float) -> float:
 
 ## Whether the hull reports a contact with the ground this tick.
 func _touching_ground() -> bool:
-	for body in hull.get_colliding_bodies():
+	for body in _bodies():
 		if is_ground(body):
 			return true
 	return false
+
+## Whether the hull reports a contact with a water body this tick.
+func _touching_water() -> bool:
+	for body in _bodies():
+		if is_water(body):
+			return true
+	return false
+
+## What the hull is in contact with this tick.
+func _bodies() -> Array[Node3D]:
+	var none: Array[Node3D] = []
+	return hull.get_colliding_bodies() if hull.contact_monitor else none
+
+## A body that is a sea's water: on WorldSurface.WATER_LAYER, which only hulls
+## mask. Never ground: a hull on it never lands. Pure.
+static func is_water(body: Object) -> bool:
+	return body is CollisionObject3D and ((body as CollisionObject3D).collision_layer & WorldSurface.WATER_LAYER) != 0
 
 ## A body that is a world's ground: on the terrain layer (not rocks, hulls or
 ## NPCs). Pure.

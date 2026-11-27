@@ -239,6 +239,14 @@ Do these in order. Each one names the check that proves it.
        so a world's `WorldSurface` keeps solid ground under it with no wiring. Anything else that
        flies near ground (a wingman, a pod) joins that group with its `ANCHOR_RADIUS` meta, or the
        ground under it is not built and the floor does not lift it;
+     - **the sea** (`docs/superpowers/specs/2026-11-19-wadis-land-design.md` §7.3): a hull never
+       lands on water. The hull's mask includes `WorldSurface.WATER_LAYER` (256, only hulls),
+       so it rests on the water; `LandingMonitor` counts ground alone as touching and says
+       "On water" while only water holds it; feet on the beach with the stern in the sea lands.
+       A hull restored landed over deep water floats. Anything that sets the hull's mask keeps
+       `WATER_LAYER`; nothing but a hull masks it. Stepping out over deep water (the airlock
+       refusing) is a later part of the wadis land plan, not built yet. The probe prints
+       `water   hull masks the sea yes; no one else does yes`;
      - **a ghosted hull** (mask 0, at warp) is never lifted by the floor: it passes through
        everything on purpose, so do not give it a mask to "protect" it. The probe prints
        `worlds  hull is a space anchor yes; speed limit knows where it is yes`;
@@ -369,7 +377,8 @@ thrust.
 | Airlock with 0 or 2+ faces onto space | Inert: dressed as a plain room, never cycles | Exactly one open face; open deck through the inner hatch |
 | Two ships sharing `interior_slot` | Their interiors overlap at y=−5000 | One slot each (2 km apart on x) |
 | A node outside not in `EXTERIOR_SPACE` | Left behind by the 2 km origin shift | Join the group, or listen to `Universe.shifted` |
-| A collision mask pinned as a number in a test (`1 \| 64 \| Npc.LAYER`) | Adding the `terrain` layer for worlds' shells broke five tests at once | Build expected masks from the named layers (`BodyProxy.LAYER`, `AsteroidBody.LAYER`, `Npc.LAYER`), and check the hull meets worlds: the probe's `bumps` line |
+| A collision mask pinned as a number in a test (`1 \| 64 \| Npc.LAYER`) | Adding the `terrain` layer for worlds' shells broke five tests at once; adding `WorldSurface.WATER_LAYER` broke `test_floating_origin_scene.gd`'s again (a test still said `64` where the name was `AsteroidBody.LAYER`) | Build expected masks from the named layers (`BodyProxy.LAYER`, `AsteroidBody.LAYER`, `Npc.LAYER`, `WorldSurface.WATER_LAYER`), and check the hull meets worlds: the probe's `bumps` line |
+| A hull's ground read to the seabed over a sea | A hull skimming open sea made `_solid_now` build seabed chunks on the main thread (about 2.5 ms each), far out of its reach, once Task 20 made it want solid chunks over water; and a hull restored "landed" on the sea read as resting (the analytic gap to the surface is 0) and stayed frozen on the water | A solid chunk wholly more than `SEABED_REACH` under the sea carries only its water body (`TerrainChunkData.seabed_left_out`); `LandingMonitor._set_down_again` lets a hull go when the ground under it is more than `RESTORE_SLACK` under the surface and nothing solid is in reach (`_water_under`). `test_a_ship_restored_landed_over_the_sea_floats_not_landed` |
 | A `#` comment in a `.tscn` | A silently dropped property or node, or a hung load | Comments in the `.gd`; read properties back at runtime |
 | "Tests pass, so it looks right" | Whiteout steam, a head in the lights, rocks for puffs | Render at eye height and send the owner the pictures |
 | RCS packed against other blocks | On the starter shuttle, 6 of 8 fire into a neighbour: yaw into pitch-down, pitch-up into the hull wedges, retros into pitch-up. Their puffs never show, and no validator rule catches it | Leave the face opposite each `rcs` block's push open to space; the probe flags `BLOCKED` |

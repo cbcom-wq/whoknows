@@ -1595,3 +1595,110 @@ func test_below_any_with_a_shared_memo_answers_as_a_walk_does():
 				walked = true
 				break
 		assert_eq(WorldSurface._below_any(k, set, memo), walked, "%s" % k)
+
+# --- hulls and the water (Task 22) ----------------------------------------------
+
+## A hull over deep sea has the water solid under it, on WATER_LAYER only, as a
+## child of the solid chunk (so a floating-origin shift moves it), and no seabed
+## the hull can't reach: the seabed 100 m down is not built into collision.
+func test_a_hull_over_deep_sea_has_the_water_body_and_no_seabed():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	assert_gt(s._solid.size(), 0, "the gate made the chunks under it solid")
+	for k: Vector4i in s._solid:
+		var b: StaticBody3D = s._solid[k]
+		var water := WorldSurface.water_body_of(b)
+		assert_eq(water.get_parent(), b, "the water is the solid's child")
+		assert_eq(water.collision_layer, WorldSurface.WATER_LAYER)
+		assert_eq(water.collision_mask, 0)
+		assert_eq(b.collision_layer & WorldSurface.WATER_LAYER, 0, "the ground is not on the water's layer")
+		assert_not_null((water.get_child(0) as CollisionShape3D).shape, "%s: water" % k)
+		assert_null((b.get_child(0) as CollisionShape3D).shape, "%s: no seabed" % k)
+	s.finish()
+
+## A solid body let go of keeps neither shape, and is used again with the next's.
+func test_a_solid_let_go_keeps_no_water_either():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	var k: Vector4i = s._solid.keys()[0]
+	var b: StaticBody3D = s._solid[k]
+	s._let_go_solid(k)
+	assert_null((WorldSurface.water_body_of(b).get_child(0) as CollisionShape3D).shape)
+	assert_eq(s.spare_solids(), 1)
+	s.finish()
+
+## The hull's analytic floor is the sea's: a hull under the water is lifted out
+## of it, over the surface, and an avatar (no WATER_LAYER in its mask) is not.
+func test_a_hull_under_the_water_is_lifted_over_it():
+	WorldSurface.warn_on_floor = false
+	var s := _surface_with_hull_over_sea(-20.0)
+	var a: RigidBody3D = get_tree().get_nodes_in_group(AsteroidStream.SPACE_ANCHOR)[0]
+	a.collision_mask = BodyProxy.LAYER | WorldSurface.WATER_LAYER
+	a.freeze = false
+	s._keep_anchors_above_ground()
+	WorldSurface.warn_on_floor = true
+	assert_eq(s.floor_fired, 1)
+	var local := _universe.to_universe(a.global_position).minus(s.body.point)
+	assert_gte(s.terrain.surface_altitude_of(local), 0.0, "over the water")
+	s.finish()
+
+func test_a_body_that_only_masks_the_ground_is_left_in_the_water():
+	WorldSurface.warn_on_floor = false
+	var s := _surface_with_hull_over_sea(-20.0)
+	var a: RigidBody3D = get_tree().get_nodes_in_group(AsteroidStream.SPACE_ANCHOR)[0]
+	s._keep_anchors_above_ground()
+	WorldSurface.warn_on_floor = true
+	assert_eq(s.floor_fired, 0, "the seabed is 100 m under it, and the sea is not its floor")
+	assert_eq(a.collision_mask, BodyProxy.LAYER)
+	s.finish()
+
+## Only hulls mask the water (the wadis land spec §7.3): the avatar, items, NPCs
+## and strays (items) go through it.
+func test_only_hulls_mask_the_water():
+	assert_eq(WorldSurface.WATER_LAYER, 256, "physics layer 9")
+	var layers := [BodyProxy.LAYER, AsteroidBody.LAYER, Npc.LAYER, 1, 2, 4, 16, 32, 64]
+	for l: int in layers:
+		assert_eq(l & WorldSurface.WATER_LAYER, 0, "layer bit %d is not the water's" % l)
+	for mask: int in [Avatar.COLLISION_MASK, Avatar.SUIT_MASK, Item.MASK, Item.SPACE_MASK, Npc.MASK_INSIDE, Npc.MASK_OUTSIDE]:
+		assert_eq(mask & WorldSurface.WATER_LAYER, 0, "mask %d leaves the water to hulls" % mask)
+
+## What WATER_FRICTION must do: a hull lying on a water body with nothing to
+## drive it drifts to a stop. A box on a sheet, pulled down at WADIS's 5.28 m/s2, set
+## moving at 20 m/s.
+func test_a_hull_lying_on_the_water_drifts_to_a_stop():
+	var sheet := StaticBody3D.new()
+	sheet.collision_layer = WorldSurface.WATER_LAYER
+	var slick := PhysicsMaterial.new()
+	slick.friction = WorldSurface.WATER_FRICTION
+	sheet.physics_material_override = slick
+	var floor_shape := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(4000, 1, 4000)
+	floor_shape.shape = slab
+	sheet.add_child(floor_shape)
+	sheet.position = Vector3(0, -0.5, 0)
+	add_child_autofree(sheet)
+	var hull := RigidBody3D.new()
+	hull.collision_mask = 1 | WorldSurface.WATER_LAYER
+	hull.can_sleep = false
+	hull.gravity_scale = 0.0
+	hull.constant_force = Vector3(0, -5.28, 0)   # mass 1: WADIS's pull (5.28 m/s2) on a kilo
+	var box := CollisionShape3D.new()
+	var hull_box := BoxShape3D.new()
+	hull_box.size = Vector3(10, 2, 10)
+	box.shape = hull_box
+	hull.add_child(box)
+	hull.position = Vector3(0, 1.0, 0)
+	add_child_autofree(hull)
+	await wait_physics_frames(5)
+	hull.linear_velocity = Vector3(20, 0, 0)
+	var stopped := -1.0
+	for i in 60 * 40:
+		await wait_physics_frames(1)
+		if hull.linear_velocity.length() < 0.1:
+			stopped = i / 60.0
+			break
+	gut.p("drifted to a stop in %.1f s from 20 m/s" % stopped)
+	assert_gt(stopped, 0.0, "it stops")
+	assert_lt(stopped, 30.0, "in a reasonable time")
+	assert_gt(stopped, 8.0, "but not at once")

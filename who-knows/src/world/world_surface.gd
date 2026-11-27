@@ -153,6 +153,18 @@ var _urgent := {}
 var _spare: Array[StaticBody3D] = []
 var _solids_made := 0
 const SPARE_SOLIDS := 64
+## The physics layer (9) of a solid chunk's water body, which only hulls mask
+## (Ship's exterior): the sea is solid to a hull and to nothing else, so the
+## avatar, items, NPCs and strays go through it to the seabed or, on foot,
+## wade and tread it by their own rules (the wadis land spec §7.3).
+const WATER_LAYER := 256
+## The friction of a water body: what slows a hull lying on the sea with its
+## assist off (Godot combines it with the hull's own). Measured on a box pulled
+## down at WADIS's 5.28 m/s^2 (test_world_surface.gd), set sliding at 20 m/s it
+## stops in about 7.5 s at 0.25 and 12.5 s at 0.15 (3 m/s^2 and 0.5: 6.6 s). 0.15:
+## it drifts on a good way, as a hull does on water, and does stop (0 would slide
+## on for ever).
+const WATER_FRICTION := 0.15
 ## An anchor whose lowest point is this close over the ground has the ground
 ## under its footprint made solid at once (see _touching_soon, _gate_keys).
 const ARRIVE := 10.0
@@ -450,6 +462,7 @@ func _job(key: Vector4i, recipe: WorldRecipe, solid_only: bool, solid: bool) -> 
 	var data := TerrainChunkData.build(t, key, solid_only)
 	if solid:
 		data.shape = shape_of(data)
+		data.water_shape = water_shape_of(data)
 	_mutex.lock()
 	_done[key] = data
 	_spare_terrains.append(t)
@@ -924,9 +937,20 @@ static func mesh_of(data: TerrainChunkData) -> ArrayMesh:
 ## with the look the same, costs ~0.02 ms). Done here, it is off the main
 ## thread (Task 7b fix round 2, measured in a scratch bench).
 static func shape_of(data: TerrainChunkData) -> ConcavePolygonShape3D:
+	return _concave(data.faces)
+
+## The chunk's water body: its water_faces as shape_of makes them, or null for
+## a chunk with no water.
+static func water_shape_of(data: TerrainChunkData) -> ConcavePolygonShape3D:
+	return _concave(data.water_faces)
+
+## `faces` as a two-sided concave shape (see shape_of), or null for none.
+static func _concave(faces: PackedVector3Array) -> ConcavePolygonShape3D:
+	if faces.is_empty():
+		return null
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
-	shape.set_faces(data.faces)
+	shape.set_faces(faces)
 	var holder := CollisionShape3D.new()
 	holder.shape = shape
 	holder.shape = null
@@ -939,6 +963,7 @@ func _make_solid(data: TerrainChunkData) -> void:
 	var b: StaticBody3D = _spare.pop_back() if not _spare.is_empty() else _new_solid()
 	b.global_position = universe.to_engine(body.point.plus(Vector3(data.centre)))
 	(b.get_child(0) as CollisionShape3D).shape = data.shape if data.shape != null else shape_of(data)
+	(water_body_of(b).get_child(0) as CollisionShape3D).shape = 		data.water_shape if data.water_shape != null else water_shape_of(data)
 	_solid[data.key] = b
 
 ## A solid body with no shape yet, in the tree and the exterior's group.
@@ -949,9 +974,25 @@ func _new_solid() -> StaticBody3D:
 	b.collision_layer = BodyProxy.LAYER
 	b.collision_mask = 0
 	b.add_child(CollisionShape3D.new())
+	# The water body is the solid's child, so it moves with it (a shift moves
+	# the solid, a member of the exterior's group).
+	var water := StaticBody3D.new()
+	water.name = "Water"
+	water.collision_layer = WATER_LAYER
+	water.collision_mask = 0
+	var slick := PhysicsMaterial.new()
+	slick.friction = WATER_FRICTION
+	water.physics_material_override = slick
+	water.add_child(CollisionShape3D.new())
+	b.add_child(water)
 	b.add_to_group(Universe.EXTERIOR_SPACE)
 	add_child(b)
 	return b
+
+## The water body of solid body `b` (see _new_solid): on WATER_LAYER, with the
+## water's shape if its chunk has any.
+static func water_body_of(b: StaticBody3D) -> StaticBody3D:
+	return b.get_child(1) as StaticBody3D
 
 ## Chunk `key` no longer solid: its body keeps no shape and is kept for the
 ## next, or freed if SPARE_SOLIDS are kept already.
@@ -959,6 +1000,7 @@ func _let_go_solid(key: Vector4i) -> void:
 	var b: StaticBody3D = _solid[key]
 	_solid.erase(key)
 	(b.get_child(0) as CollisionShape3D).shape = null
+	(water_body_of(b).get_child(0) as CollisionShape3D).shape = null
 	if _spare.size() < SPARE_SOLIDS:
 		_spare.append(b)
 	else:
@@ -976,7 +1018,8 @@ func spare_solids() -> int:
 ## height_at alone the suit standing there was lifted, fell back and was
 ## lifted again (final review I1). The triangle is worked out only when the
 ## analytic ground says under, so open ground costs what it did. Lifted, it
-## goes clear of the higher of the two.
+## goes clear of the higher of the two. A hull (its mask has WATER_LAYER) is kept
+## over the sea as over the ground: under the water it is lifted over the surface.
 ## Not a ghosted hull at warp: it passes through everything on purpose.
 func _keep_anchors_above_ground() -> void:
 	for node in get_tree().get_nodes_in_group(AsteroidStream.SPACE_ANCHOR):
@@ -984,14 +1027,24 @@ func _keep_anchors_above_ground() -> void:
 		if a == null or not a.is_inside_tree() or a.collision_mask & BodyProxy.LAYER == 0:
 			continue
 		var local := universe.to_universe(a.global_position).minus(body.point)
-		if local.is_zero_approx() or terrain.altitude_of(local) >= -FLOOR_SLACK:
+		if local.is_zero_approx():
 			continue
-		var solid := TerrainChunkData.solid_altitude_of(terrain, local)
-		if solid >= -FLOOR_SLACK:
-			continue
+		# A hull (it masks WATER_LAYER) is kept over the water as over the
+		# ground: the sea is its floor. Everyone else's is the ground's.
+		var hull := a.collision_mask & WATER_LAYER != 0
+		var under_water := hull and terrain.surface_altitude_of(local) < -FLOOR_SLACK
+		var solid := INF
+		if not under_water:
+			if terrain.altitude_of(local) >= -FLOOR_SLACK:
+				continue
+			solid = TerrainChunkData.solid_altitude_of(terrain, local)
+			if solid >= -FLOOR_SLACK:
+				continue
 		var up := local.normalized()
 		var clear := float(a.get_meta(AsteroidStream.ANCHOR_RADIUS, 1.0))
-		var ground := maxf(terrain.radius + terrain.height_at(up), local.length() - solid)
+		var ground := terrain.radius + (terrain.surface_at(up) if hull else terrain.height_at(up))
+		if solid < INF:
+			ground = maxf(ground, local.length() - solid)
 		a.global_position = universe.to_engine(body.point.plus(up * (ground + clear)))
 		if a is RigidBody3D:
 			var v := (a as RigidBody3D).linear_velocity

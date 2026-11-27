@@ -469,3 +469,50 @@ func test_water_covers_where_the_parent_shape_was_under_the_sea():
 				surely += 1
 	assert_gt(surely, 0)
 	assert_gte(c.water_faces.size(), surely * 6, "water on every quad with a corner under the sea, in the true ground or the parent's shape")
+
+## Task 22: a chunk built for collision wholly more than SEABED_REACH under the
+## sea carries its water and leaves its seabed out: nothing that collides with
+## the ground can come near it, a hull being stopped by the water first. The
+## same chunk built to be drawn keeps its seabed (the drawn chunk is not the
+## solid one).
+func _left_out_key(t: WorldTerrain) -> Vector4i:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var depth := CubeSphere.depth_for(t.radius)
+	for i in 4000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() < 0.1 or d.length() > 1.0:
+			continue
+		if t.height_at(d.normalized()) < t.sea_level - 150.0:
+			var key := CubeSphere.key_for(d.normalized(), depth)
+			if TerrainChunkData.build(t, key, true).seabed_left_out:
+				return key
+	fail_test("no chunk wholly more than SEABED_REACH under the sea")
+	return Vector4i.ZERO
+
+func test_a_collision_chunk_over_deep_water_has_its_water_and_no_seabed():
+	var t := WorldTerrain.new(_wadis())
+	var key := _left_out_key(t)
+	var solid := TerrainChunkData.build(t, key, true)
+	var n := CubeSphere.QUADS
+	assert_true(solid.seabed_left_out)
+	assert_eq(solid.faces.size(), 0, "no seabed collision")
+	assert_eq(solid.water_faces.size(), n * n * 6, "the whole sheet")
+	assert_null(WorldSurface.shape_of(solid), "so no shape for it")
+	assert_not_null(WorldSurface.water_shape_of(solid))
+	var drawn := TerrainChunkData.build(t, key)
+	assert_false(drawn.seabed_left_out)
+	assert_gt(drawn.faces.size(), 0, "the drawn chunk keeps its seabed")
+
+func test_a_collision_chunk_by_the_shore_keeps_its_seabed():
+	var t := WorldTerrain.new(_wadis())
+	var solid := TerrainChunkData.build(t, _shore_key(t, CubeSphere.depth_for(t.radius)), true)
+	assert_false(solid.seabed_left_out)
+	assert_gt(solid.faces.size(), 0)
+	assert_gt(solid.water_faces.size(), 0)
+
+func test_a_world_with_no_sea_leaves_no_seabed_out():
+	var dry := WorldTerrain.new(WorldRecipe.from_seed(_seed_of(WorldRecipe.Archetype.ROLLING)))
+	var c := TerrainChunkData.build(dry, CubeSphere.key_for(_dir(), CubeSphere.depth_for(dry.radius)), true)
+	assert_false(c.seabed_left_out)
+	assert_gt(c.faces.size(), 0)

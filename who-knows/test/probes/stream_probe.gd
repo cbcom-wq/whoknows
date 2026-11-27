@@ -2,7 +2,7 @@ extends "res://test/probes/desert_render.gd"
 
 # How well WADIS's ground streams under low, fast flight (docs/superpowers/
 # specs/2026-11-19-wadis-land-design.md §8.1). The starter is seated, flown
-# along a fixed great circle FLY_OVER m over the ground, and every frame the
+# along a fixed great circle FLY_OVER m over the ground (the water, over a sea), and every frame the
 # probe takes three readings; then one line is printed per route:
 #
 #   route fps_min fps_mean lag_share lag_longest_s pops_within_300
@@ -210,7 +210,9 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var total := ROUTE_M
 	var ground := PackedFloat32Array()
 	for q in dirs:
-		ground.append(_terrain.height_at(q))
+		# The surface: over the sea the water, which a hull cannot go under
+		# (Task 22); the ground everywhere else.
+		ground.append(_terrain.surface_at(q))
 	var height := PackedFloat32Array()
 	for i in n:
 		var hi := -INF

@@ -461,3 +461,100 @@ func test_a_hull_sunk_on_a_slope_is_lifted_over_its_highest_ground():
 	assert_eq(m.state, LandingMonitor.State.FLYING, "let fall")
 	var stance := (r[0] as RigidBody3D).global_position.y - KEEL
 	assert_almost_eq(stance, 1.5 + LandingMonitor.RESTORE_DROP, 0.001, "RESTORE_DROP over the highest ground under it")
+
+# --- the sea (Task 22) ---------------------------------------------------------
+
+## A monitor whose hull is in contact with `bodies`, whatever they are.
+class StubBodies extends LandingMonitor:
+	var bodies: Array[Node3D] = []
+	func _bodies() -> Array[Node3D]:
+		return bodies
+
+func _body_on(layer: int) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = layer
+	add_child_autofree(b)
+	return b
+
+func _monitor_touching(layers: Array[int]) -> StubBodies:
+	var hull := RigidBody3D.new()
+	add_child_autofree(hull)
+	var fc := FlightComputer.new()
+	fc.hull_path = NodePath("../" + hull.name)
+	hull.get_parent().add_child(fc)
+	autofree(fc)
+	fc.gravity = Pull.new()
+	var m := StubBodies.new()
+	m.hull = hull
+	m.flight = fc
+	for l in layers:
+		m.bodies.append(_body_on(l))
+	add_child_autofree(m)
+	m.set_physics_process(false)
+	return m
+
+func _settle(m: LandingMonitor, seconds: float) -> void:
+	for i in roundi(seconds * 60.0):
+		m._physics_process(1.0 / 60.0)
+
+func test_only_a_water_body_is_water():
+	assert_true(LandingMonitor.is_water(_body_on(WorldSurface.WATER_LAYER)))
+	assert_false(LandingMonitor.is_water(_body_on(BodyProxy.LAYER)), "ground is not water")
+	assert_false(LandingMonitor.is_water(_body_on(AsteroidBody.LAYER)))
+	assert_false(LandingMonitor.is_water(null))
+	assert_false(LandingMonitor.is_ground(_body_on(WorldSurface.WATER_LAYER)), "and water is not ground")
+
+func test_a_hull_on_the_water_never_lands():
+	var m := _monitor_touching([WorldSurface.WATER_LAYER])
+	_settle(m, 3.0)
+	assert_false(m.is_landed())
+	assert_eq(m.state, LandingMonitor.State.FLYING, "never even touching")
+	assert_eq(m.refusal(), "On water")
+
+## Review Focus 2: feet on the beach, stern in the water: the ground is under it.
+func test_a_hull_with_its_feet_on_the_beach_lands():
+	var m := _monitor_touching([BodyProxy.LAYER, WorldSurface.WATER_LAYER])
+	_settle(m, 3.0)
+	assert_true(m.is_landed())
+	assert_eq(m.refusal(), "")
+
+func test_a_hull_that_leaves_the_water_is_no_longer_on_it():
+	var m := _monitor_touching([WorldSurface.WATER_LAYER])
+	_settle(m, 0.5)
+	assert_eq(m.refusal(), "On water")
+	m.bodies.clear()
+	_settle(m, 0.1)
+	assert_eq(m.refusal(), "Not landed")
+
+## What a restored landed hull over deep water reads: the ground 50 m under the
+## surface, the water at the origin's plane.
+class Sea extends WorldGravity:
+	func at(_p: Vector3) -> Vector3:
+		return Vector3(0, -3.0, 0)
+	func up_at(_p: Vector3) -> Vector3:
+		return Vector3.UP
+	func altitude_at(p: Vector3) -> float:
+		return p.y
+	func solid_altitude_at(p: Vector3) -> float:
+		return p.y + 50.0
+
+func test_a_hull_restored_landed_on_the_sea_is_let_go_to_float():
+	var r := _restore_rig_on(Sea.new())
+	var m: StubRestore = r[2]
+	m.gap = -1.0   # no ground within reach
+	m.restore_landed()
+	for i in 5:
+		m._physics_process(1.0 / 60.0)
+	assert_eq(m.state, LandingMonitor.State.FLYING, "not landed on water")
+	assert_false((r[0] as RigidBody3D).freeze, "and let go")
+
+func test_a_hull_restored_landed_in_the_sea_is_lifted_out_of_it():
+	var r := _restore_rig_on(Sea.new())
+	var m: StubRestore = r[2]
+	m.gap = -1.0
+	(r[0] as RigidBody3D).global_position = Vector3(0, -5.0, 0)
+	m.restore_landed()
+	for i in 5:
+		m._physics_process(1.0 / 60.0)
+	assert_eq(m.state, LandingMonitor.State.FLYING)
+	assert_almost_eq((r[0] as RigidBody3D).global_position.y, LandingMonitor.RESTORE_DROP, 0.001, "RESTORE_DROP over the water")

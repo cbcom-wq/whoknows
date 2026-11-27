@@ -536,7 +536,21 @@ ships*. The exterior hull body is already in `Universe.EXTERIOR_SPACE` and
 
 **What the hull bumps into** (`Ship.exterior.collision_mask`): other hulls (1), worlds' shells
 (`BodyProxy.LAYER`, 8, layer 4 `terrain`), rocks (`AsteroidBody.LAYER`, 64) and NPCs
-(`Npc.LAYER`, 128): 201. A spacewalker's `Avatar.SUIT_MASK` and loose items outside
+(`Npc.LAYER`, 128) and a sea's water (`WorldSurface.WATER_LAYER`, 256, layer 9): 457. Only hulls
+mask the water; the avatar's, items', NPCs' and strays' masks leave it out
+(`test_only_hulls_mask_the_water`, the probe's `water` line). The water is a second
+`StaticBody3D`, `Water`, child of each solid chunk that has water (`WorldSurface.water_body_of`),
+with a `PhysicsMaterial` of friction `WorldSurface.WATER_FRICTION` (0.15: a hull set sliding at
+20 m/s with the assist off stops in about 12.5 s on WADIS (g 5.28; 0.25 took 7.5 s)). It is on no
+ground layer, so `LandingMonitor.is_ground` is false for it and `is_water` true: a hull touching only
+water never lands (`refusal()` says "On water"), one with feet on sand and stern in the sea does,
+and a hull restored landed over deep water is let go to float (`LandingMonitor._water_under`).
+`Ship._crash` uses `TERRAIN_CRASH_FROM` on water as on ground, and `WorldSurface`'s analytic floor
+lifts a hull (an anchor whose mask has `WATER_LAYER`) out from under the water's surface, not the
+seabed. A solid chunk built for collision wholly more than `TerrainChunkData.SEABED_REACH` (64 m,
+`TerrainCollider.REACH`) under the sea has no seabed in `faces` (`seabed_left_out`): over deep
+water only the sheet is collision, so a hull skimming open sea builds no seabed it cannot
+reach. A spacewalker's `Avatar.SUIT_MASK` and loose items outside
 (`Item.SPACE_MASK`) include the shells too (the system skeleton spec §7.3). A second ship's hull
 takes the same mask.
 

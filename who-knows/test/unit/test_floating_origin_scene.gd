@@ -288,7 +288,7 @@ func test_the_readout_starts_hidden():
 
 func test_the_hull_and_a_spacewalker_touch_rocks():
 	assert_true(_ship.exterior.is_in_group(AsteroidStream.SPACE_ANCHOR))
-	assert_eq(_ship.exterior.collision_mask, 1 | BodyProxy.LAYER | 64 | Npc.LAYER)
+	assert_eq(_ship.exterior.collision_mask, 1 | BodyProxy.LAYER | AsteroidBody.LAYER | Npc.LAYER | WorldSurface.WATER_LAYER)
 	assert_true(_ship.exterior.continuous_cd)
 	assert_gt(float(_ship.exterior.get_meta(AsteroidStream.ANCHOR_RADIUS)), 7.0)
 	_out(Vector3(0, 0, 12))

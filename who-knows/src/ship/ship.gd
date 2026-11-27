@@ -149,7 +149,8 @@ func _ready() -> void:
 	exterior.angular_damp = 0.0
 	exterior.can_sleep = false
 	exterior.collision_layer = 1   # exterior_hull
-	exterior.collision_mask = 1 | BodyProxy.LAYER | AsteroidBody.LAYER | Npc.LAYER   # other hulls, worlds, rocks, NPCs
+	# other hulls, worlds, rocks, NPCs, and the sea (only hulls mask it)
+	exterior.collision_mask = 1 | BodyProxy.LAYER | AsteroidBody.LAYER | Npc.LAYER | WorldSurface.WATER_LAYER
 	# At boost the hull moves 5 m a tick: without this it passes through rubble.
 	exterior.continuous_cd = true
 	# Outside, so the floating origin moves it (asteroids spec §4.2).
@@ -283,7 +284,7 @@ func _on_hull_struck(body: Node) -> void:
 ## while the contact is reported, and dealt after the physics step: a removal
 ## rebuilds the hull's colliders, which can't change while it is flushing.
 func _crash(body: Node, knock: float) -> void:
-	var amount := crash_damage(knock, TERRAIN_CRASH_FROM if LandingMonitor.is_ground(body) else CRASH_FROM)
+	var amount := crash_damage(knock, TERRAIN_CRASH_FROM if LandingMonitor.is_ground(body) or LandingMonitor.is_water(body) else CRASH_FROM)
 	if amount <= 0.0:
 		return
 	var state := PhysicsServer3D.body_get_direct_state(exterior.get_rid())
@@ -311,7 +312,7 @@ func _deal_crash(cell: Vector3i, amount: float, side_x := 0.0) -> void:
 
 ## hp a crash with this knock (the hull's change of speed, m/s) deals to the
 ## cell it lands on.
-## Nothing at or below `from`, m/s: CRASH_FROM, or TERRAIN_CRASH_FROM on ground.
+## Nothing at or below `from`, m/s: CRASH_FROM, or TERRAIN_CRASH_FROM on ground or water.
 static func crash_damage(knock: float, from := CRASH_FROM) -> float:
 	if knock <= from:
 		return 0.0

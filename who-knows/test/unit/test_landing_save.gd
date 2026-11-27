@@ -626,3 +626,50 @@ const RESTORE_SLACK_PLUS := LandingMonitor.RESTORE_SLACK + 0.2
 
 func _world_gravity() -> WorldGravity:
 	return _root.world_gravity
+
+# --- the sea (Task 22) ---------------------------------------------------------
+
+## A unit direction over sea at least `deep` m deep on `t`, or Vector3.ZERO.
+func _deep_sea(t: WorldTerrain, deep: float) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in 20000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() < 0.1 or d.length() > 1.0:
+			continue
+		d = d.normalized()
+		if t.height_at(d) < t.sea_level - deep:
+			return d
+	return Vector3.ZERO
+
+func test_a_hull_masks_the_water():
+	assert_ne(_starter.exterior.collision_mask & WorldSurface.WATER_LAYER, 0, "the exterior masks the water")
+	assert_eq(_starter.exterior.collision_layer & WorldSurface.WATER_LAYER, 0, "and is not on its layer")
+
+## Review Focus 1: saved landed on the sea (as a save from before the sea reads),
+## a hull loads floating: not landed, and nowhere under the water.
+func test_a_ship_restored_landed_over_the_sea_floats_not_landed():
+	await _to_a_world()
+	var surface: WorldSurface = (_root.star_system.proxy(_planet.id) as BodyProxy).surface()
+	var t := surface.terrain
+	assert_gt(t.sea_level, -INF, "%s has a sea" % _planet.id)
+	var sea := _deep_sea(t, 100.0)
+	assert_ne(sea, Vector3.ZERO, "found deep sea")
+	await _starter_over(sea)
+	var saved := _starter.to_dict(_universe)
+	saved["hull"]["landed"] = true
+	var at := _centre() + sea * (_planet.radius + t.sea_level + _starter.stance_depth() + 0.1)
+	_starter.exterior.global_transform = Transform3D(_basis_over(sea), at)
+	saved = _starter.to_dict(_universe)
+	saved["hull"]["landed"] = true
+	_fleet.restore_hull(_starter, saved)
+	assert_true(_starter.landing.is_landed(), "loads landed")
+	await wait_physics_frames(300)
+	assert_false(_starter.landing.is_landed(), "floating, not landed")
+	var local := _universe.to_universe(_starter.exterior.global_position).minus(_planet.point)
+	gut.p("stance plane %.2f m over the water" % (t.surface_altitude_of(local) - _starter.stance_depth()))
+	assert_gt(t.surface_altitude_of(local), -0.5, "not in the water")
+
+func _basis_over(dir: Vector3) -> Basis:
+	var along := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
+	return Basis(along, dir, along.cross(dir).normalized())

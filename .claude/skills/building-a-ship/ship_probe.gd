@@ -473,6 +473,13 @@ func _run(scene: Node) -> void:
 	var mask := ship.exterior.collision_mask
 	var wants := 1 | BodyProxy.LAYER | AsteroidBody.LAYER | Npc.LAYER
 	print("bumps   hull mask %d: hulls, worlds, rocks, NPCs %s" % [mask, "yes" if (mask & wants) == wants else "MISSING"])
+	# Only hulls mask a sea's water body (WorldSurface.WATER_LAYER): the avatar,
+	# items and NPCs go through it by their own rules.
+	var water := WorldSurface.WATER_LAYER
+	var others := (Avatar.COLLISION_MASK | Avatar.SUIT_MASK | Item.MASK | Item.SPACE_MASK | Npc.MASK_INSIDE | Npc.MASK_OUTSIDE) & water
+	print("water   hull masks the sea %s; no one else does %s" % [
+		"yes" if mask & water != 0 else "MISSING (it would fly through the sea)",
+		"yes" if others == 0 else "NO (a body that is not a hull masks it)"])
 	var anchored := ship.exterior.is_in_group(AsteroidStream.SPACE_ANCHOR)
 	var placed := ship.flight_computer != null and ship.flight_computer.whereabouts != null
 	print("worlds  hull is a space anchor %s; speed limit knows where it is %s" % [

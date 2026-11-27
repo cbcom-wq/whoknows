@@ -54,6 +54,13 @@ var water_faces := PackedVector3Array()
 ## A chunk wholly more than WorldTerrain.SEA_COLOUR_DEEP metres under the sea
 ## draws its sheet and no seabed (the seabed is still in `faces`: it is solid).
 var water_only := false
+## A collision build of a chunk wholly more than SEABED_REACH under the sea
+## leaves its seabed out (`faces` is empty): nothing that collides with the
+## ground can come within reach of it, a hull being stopped by the water body
+## (`water_faces`) first. The same chunk built to be drawn keeps its seabed.
+var seabed_left_out := false
+## `water_faces` as a ConcavePolygonShape3D, when the builder made it; else null.
+var water_shape: ConcavePolygonShape3D
 ## Its faces as a ConcavePolygonShape3D, when the builder made it (WorldSurface
 ## does on its worker, off the main thread); else null.
 var shape: ConcavePolygonShape3D
@@ -62,6 +69,11 @@ var shape: ConcavePolygonShape3D
 var quad_m := 0.0
 ## Each grid point where the parent's drawn surface has it (see `coarse`).
 var _coarse_grid := PackedVector3Array()
+
+## How far under the sea a collision chunk's whole seabed must lie for it to be
+## left out (seabed_left_out): the reach the ground is looked for within round
+## a hull (TerrainCollider.REACH).
+const SEABED_REACH := TerrainCollider.REACH
 
 ## `p_key`'s chunk, at the detail its quads can show (quad_m_of; the wadis land
 ## spec §8.2); for collision alone (`p_solid_only`) or with `p_full` at full
@@ -96,16 +108,20 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	var wet := false
 	if terrain.sea_level > -INF:
 		var deep := terrain.sea_level - WorldTerrain.SEA_COLOUR_DEEP
+		var out_of_reach := terrain.sea_level - SEABED_REACH
 		var all_deep := true
+		var all_out := true
 		for h in heights:
 			wet = wet or h < terrain.sea_level
 			all_deep = all_deep and h < deep
+			all_out = all_out and h < out_of_reach
 		c.water_only = all_deep and not p_solid_only
+		c.seabed_left_out = all_out and p_solid_only
 	c._coarse_grid = _parent_grid(terrain, p_key, c.centre, c.grid) \
 		if p_key.y > 0 and not p_solid_only and not p_full and not c.water_only else c.grid
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
-	for j in n:
+	for j in (0 if c.seabed_left_out else n):
 		for i in n:
 			var i00 := j * (n + 1) + i
 			var i10 := i00 + 1
@@ -119,7 +135,7 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		c._skirt(terrain, dirs, heights, n * (n + 1) + k, n * (n + 1) + k + 1, drop, patch)       # v = end
 		c._skirt(terrain, dirs, heights, k * (n + 1), (k + 1) * (n + 1), drop, patch)             # u = start
 		c._skirt(terrain, dirs, heights, k * (n + 1) + n, (k + 1) * (n + 1) + n, drop, patch)     # u = end
-	if p_key.y == CubeSphere.depth_for(terrain.radius):
+	if p_key.y == CubeSphere.depth_for(terrain.radius) and not c.seabed_left_out:
 		# The finest chunks are what is solid: their boulders are too.
 		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid).boulder_faces())
 	if terrain.sea_level > -INF:
