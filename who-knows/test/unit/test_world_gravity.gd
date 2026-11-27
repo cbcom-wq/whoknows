@@ -133,3 +133,44 @@ func test_the_hold_never_takes_more_than_the_excess_in_a_tick():   # Review Focu
 		var a := WorldGravity.hold(1.0, Vector3(0, 0, -speed), 70.0, dt)
 		assert_lte(a.length() * dt, speed - 70.0 + 1e-6)
 		assert_gt(a.z, 0.0)   # against the motion, never with it
+
+## drag_at itself, with air over the limit: the hold is in the sum, not only in
+## hold() on its own (the wiring the settle test above does not reach).
+func test_drag_at_adds_the_hold_past_the_limit_in_thick_air():
+	var was := b.recipe.atmosphere
+	b.recipe.atmosphere = WorldRecipe.Atmosphere.THICK
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	universe.origin = b.point
+	var w := WorldGravity.new()
+	w.setup(sys, universe, null)
+	var p := Vector3.UP * (b.radius + 10.0)
+	var v := Vector3(0, 0, -300.0)
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	var air := b.recipe.air_at(w.altitude_at(p))
+	var limit := FlightComputer.speed_limit(w.altitude_at(p), b.well_radius - b.radius)
+	var held := WorldGravity.hold(air, v, limit, dt)
+	assert_gt(held.length(), 0.0)
+	assert_almost_eq(w.drag_at(p, v), WorldGravity.drag(air, v) + held, Vector3.ONE * 1e-4)
+	b.recipe.atmosphere = was   # the system is shared by the file's other tests
+
+## Far from every well there is no body: no hold, and no error (Task 18 fix I2).
+func test_drag_at_far_from_every_well_is_nothing():
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	universe.origin = b.point
+	var w := WorldGravity.new()
+	w.setup(sys, universe, null)
+	assert_eq(w.drag_at(Vector3.UP * (b.well_radius + 1000.0), Vector3(0, 0, -300.0)), Vector3.ZERO)
+
+## A gravity with air but no body: drag_at returns today's drag and no hold.
+class NoBodyAir extends WorldGravity:
+	func air_at(_p: Vector3) -> float:
+		return 0.5
+	func body_at(_p: Vector3) -> SystemBody:
+		return null
+
+func test_drag_at_with_no_body_is_todays_drag_and_no_hold():
+	var g := NoBodyAir.new()
+	var v := Vector3(0, 0, -300.0)
+	assert_eq(g.drag_at(Vector3.ZERO, v), WorldGravity.drag(0.5, v))
