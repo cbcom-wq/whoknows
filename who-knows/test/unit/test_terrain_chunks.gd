@@ -233,3 +233,54 @@ func test_a_chunk_draws_the_detail_of_its_depth():
 		var p := c.grid[i00] + (c.grid[i00 + 1] - c.grid[i00]) * 0.6 + (c.grid[i00 + N + 2] - c.grid[i00 + 1]) * 0.3
 		assert_almost_eq(TerrainChunkData.drawn_altitude_of(t, p + Vector3(c.centre), depth), 0.0, 0.05,
 			"depth %d: on the drawn ground" % depth)
+
+## How far `p` is from the nearest of `c`'s drawn triangles (their corners and
+## `p` in the same frame), by the plane when it lands inside the triangle and the
+## edges when it does not; `only_near` skips triangles whose plane is further.
+func _distance_to_surface(c: TerrainChunkData, p: Vector3) -> float:
+	var best := INF
+	for t in c.faces.size() / 3:
+		var a := c.faces[t * 3]
+		var b := c.faces[t * 3 + 1]
+		var d := c.faces[t * 3 + 2]
+		var n := (b - a).cross(d - a).normalized()
+		if absf(n.dot(p - a)) >= minf(best, 1.0):
+			continue
+		var inside := (b - a).cross(p - a).dot(n) >= -1e-3 and (d - b).cross(p - b).dot(n) >= -1e-3 \
+			and (a - d).cross(p - d).dot(n) >= -1e-3
+		var dist := absf(n.dot(p - a)) if inside else minf(minf(
+			Geometry3D.get_closest_point_to_segment(p, a, b).distance_to(p),
+			Geometry3D.get_closest_point_to_segment(p, b, d).distance_to(p)),
+			Geometry3D.get_closest_point_to_segment(p, d, a).distance_to(p))
+		best = minf(best, dist)
+	return best
+
+func test_a_childs_coarse_shape_is_its_parents_drawn_surface():
+	var t := WorldTerrain.new(_wadis())
+	var parent_key := CubeSphere.key_for(_dir(), 9)
+	var parent := TerrainChunkData.build(t, parent_key)
+	for child_key in CubeSphere.children(parent_key):
+		var c := TerrainChunkData.build(t, child_key)
+		assert_eq(c.coarse.size(), c.positions.size())
+		for v in range(0, N * N * 6, 37):
+			# In the parent's frame; the whole-metre difference is exact, a world-sized sum is not.
+			var in_parent := c.coarse[v] + Vector3(c.centre - parent.centre)
+			assert_lt(_distance_to_surface(parent, in_parent), 0.001)
+
+func test_a_root_chunk_and_a_full_one_have_nothing_to_ease():
+	var t := WorldTerrain.new(_wadis())
+	var root := TerrainChunkData.build(t, Vector4i(2, 0, 0, 0))
+	assert_eq(root.coarse, root.positions)
+	var full := TerrainChunkData.build(t, CubeSphere.key_for(_dir(), 9), false, true)
+	assert_eq(full.coarse, full.positions)
+	var solid := TerrainChunkData.build(t, CubeSphere.key_for(_dir(), 9), true)
+	assert_eq(solid.coarse.size(), 0)
+
+func test_a_skirt_eases_with_its_edge_vertex():
+	var t := WorldTerrain.new(_wadis())
+	var c := TerrainChunkData.build(t, CubeSphere.key_for(_dir(), 9))
+	var ground := N * N * 6
+	# The first skirt: p, q, q2, p, q2, p2 ..: q2 and q (and p2 and p) move together.
+	var from_q := c.coarse[ground + 1] - c.positions[ground + 1]
+	var from_q2 := c.coarse[ground + 2] - c.positions[ground + 2]
+	assert_almost_eq(from_q2, from_q, Vector3.ONE * 1e-4)

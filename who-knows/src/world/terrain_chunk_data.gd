@@ -21,6 +21,15 @@ var centre: Vector3i
 ## The (QUADS + 1)^2 ground points, relative to centre, row by row in v.
 var grid := PackedVector3Array()
 var positions := PackedVector3Array()
+## Parallel to `positions`: where each vertex is on the drawn surface of this
+## chunk's parent (the parent's own detail, its triangles), relative to this
+## chunk's centre. The ground's easing shader blends from it to `positions`
+## (WorldSurface.ground_material); equal to `positions` at depth 0, and for a
+## chunk drawn at full detail whatever its depth. Empty for collision.
+var coarse := PackedVector3Array()
+## `coarse - positions`, three floats a vertex: what the easing shader reads
+## (Mesh.ARRAY_CUSTOM0).
+var ease_by := PackedFloat32Array()
 var normals := PackedVector3Array()
 var colours := PackedColorArray()
 ## For collision: the ground's triangles, relative to centre, and at the
@@ -36,6 +45,8 @@ var shape: ConcavePolygonShape3D
 ## The detail its ground is drawn at (quad_m_of): its quads' edge in metres on a
 ## coarse chunk, 0 (full detail) at the finest depth and for collision.
 var quad_m := 0.0
+## Each grid point where the parent's drawn surface has it (see `coarse`).
+var _coarse_grid := PackedVector3Array()
 
 ## `p_key`'s chunk, at the detail its quads can show (quad_m_of; the wadis land
 ## spec §8.2); for collision alone (`p_solid_only`) or with `p_full` at full
@@ -67,6 +78,8 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 			dirs[j * (n + 1) + i] = d
 			heights[j * (n + 1) + i] = h
 			c.grid[j * (n + 1) + i] = Vector3(d.x * r - cx, d.y * r - cy, d.z * r - cz)
+	c._coarse_grid = _parent_grid(terrain, p_key, c.centre, c.grid) \
+		if p_key.y > 0 and not p_solid_only and not p_full else c.grid
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
 	for j in n:
@@ -86,6 +99,12 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	if p_key.y == CubeSphere.depth_for(terrain.radius):
 		# The finest chunks are what is solid: their boulders are too.
 		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid).boulder_faces())
+	c.ease_by.resize(c.positions.size() * 3)
+	for v in c.positions.size():
+		var by := c.coarse[v] - c.positions[v]
+		c.ease_by[v * 3] = by.x
+		c.ease_by[v * 3 + 1] = by.y
+		c.ease_by[v * 3 + 2] = by.z
 	return c
 
 ## The middle of `key`'s ground, body-local, rounded to whole metres: what a
@@ -95,6 +114,56 @@ static func centre_of(terrain: WorldTerrain, key: Vector4i) -> Vector3i:
 	var mid := CubeSphere.direction(key.x, rect.x + rect.z * 0.5, rect.y + rect.z * 0.5)
 	var mid_r := terrain.radius + terrain.height_at(mid)
 	return Vector3i(roundi(mid.x * mid_r), roundi(mid.y * mid_r), roundi(mid.z * mid_r))
+
+## Where `key`'s parent's drawn surface has each of `key`'s grid points: the
+## parent's own grid, at the parent's detail, only the quarter `key` lies in,
+## and the triangle each point falls in, split as build() splits a quad. Relative
+## to `centre`; `grid` is `key`'s own, used only for its size. A point of the
+## parent's lattice (an even one) is the parent's corner; one between is on its
+## edge or its diagonal, and the middle of the quad on its diagonal.
+static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i, grid: PackedVector3Array) -> PackedVector3Array:
+	var n := CubeSphere.QUADS
+	var half := n / 2
+	var parent := CubeSphere.parent(key)
+	var pq := quad_m_of(terrain, parent.y)
+	var rect := CubeSphere.node_rect(parent)
+	var step := rect.z / n
+	var ox := (key.z & 1) * half
+	var oy := (key.w & 1) * half
+	# In 64-bit till the end: a mix of float32 corners strays a millimetre or
+	# two, and the child's own corners are exact.
+	var block := PackedFloat64Array()
+	block.resize((half + 1) * (half + 1) * 3)
+	for j in half + 1:
+		for i in half + 1:
+			var d := CubeSphere.direction(parent.x, rect.x + (ox + i) * step, rect.y + (oy + j) * step)
+			var r := terrain.radius + terrain.height_at(d, pq)
+			var at := (j * (half + 1) + i) * 3
+			block[at] = d.x * r - centre.x
+			block[at + 1] = d.y * r - centre.y
+			block[at + 2] = d.z * r - centre.z
+	var out := PackedVector3Array()
+	out.resize(grid.size())
+	for j in n + 1:
+		var bj := j >> 1
+		var b := (j & 1) * 0.5
+		var j1 := mini(bj + 1, half)
+		for i in n + 1:
+			var bi := i >> 1
+			var a := (i & 1) * 0.5
+			var i1 := mini(bi + 1, half)
+			var p00 := (bj * (half + 1) + bi) * 3
+			var p10 := (bj * (half + 1) + i1) * 3
+			var p01 := (j1 * (half + 1) + bi) * 3
+			var p11 := (j1 * (half + 1) + i1) * 3
+			var v := [0.0, 0.0, 0.0]
+			for k in 3:
+				if a >= b:
+					v[k] = block[p00 + k] + (block[p10 + k] - block[p00 + k]) * a + (block[p11 + k] - block[p10 + k]) * b
+				else:
+					v[k] = block[p00 + k] + (block[p11 + k] - block[p01 + k]) * a + (block[p01 + k] - block[p00 + k]) * b
+			out[j * (n + 1) + i] = Vector3(v[0], v[1], v[2])
+	return out
 
 ## The unit direction of grid point (i, j) of `key`, each 0 to QUADS.
 static func corner_dir(key: Vector4i, i: int, j: int) -> Vector3:
@@ -177,6 +246,9 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 	var a := grid[ia]
 	var b := grid[ib]
 	var c := grid[ic]
+	var ca := _coarse_grid[ia]
+	var cb := _coarse_grid[ib]
+	var cc := _coarse_grid[ic]
 	var out := (dirs[ia] + dirs[ib] + dirs[ic]).normalized()
 	var cross := (b - a).cross(c - a)
 	if cross.dot(out) > 0.0:
@@ -184,6 +256,9 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 		var swap := b
 		b = c
 		c = swap
+		swap = cb
+		cb = cc
+		cc = swap
 		cross = -cross
 	faces.append_array(PackedVector3Array([a, b, c]))
 	if solid_only:
@@ -192,6 +267,7 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 	var colour := terrain.colour_at(out, normal.angle_to(out), patch, quad_m,
 		(heights[ia] + heights[ib] + heights[ic]) / 3.0 if quad_m > 0.0 else NAN)
 	positions.append_array(PackedVector3Array([a, b, c]))
+	coarse.append_array(PackedVector3Array([ca, cb, cc]))
 	normals.append_array(PackedVector3Array([normal, normal, normal]))
 	colours.append_array(PackedColorArray([colour, colour, colour]))
 
@@ -207,6 +283,12 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	var colour := terrain.colour_at(normal, 0.0, patch, quad_m,
 		(heights[ip] + heights[iq]) * 0.5 if quad_m > 0.0 else NAN)
 	positions.append_array(PackedVector3Array([p, q, q2, p, q2, p2, p, q2, q, p, p2, q2]))
+	# A skirt vertex eases with its edge vertex: the same way, the same far.
+	var cp := _coarse_grid[ip]
+	var cq := _coarse_grid[iq]
+	var cp2 := p2 + (cp - p)
+	var cq2 := q2 + (cq - q)
+	coarse.append_array(PackedVector3Array([cp, cq, cq2, cp, cq2, cp2, cp, cq2, cq, cp, cp2, cq2]))
 	for k in 12:
 		normals.append(normal)
 		colours.append(colour)

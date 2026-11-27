@@ -60,11 +60,17 @@ const BOUNDS_KEPT := 20000
 ## hidden, the chunks it replaces still drawn, so nothing is a hole.
 const PRUNE_TICKS := 4
 
+## How long a chunk takes to ease its vertices from its parent's drawn shape to
+## its own (or back), seconds (the wadis land spec §8.2).
+const EASE_TIME := 0.5
+
 ## Tests quieten the floor's warning when they set it off on purpose.
 static var warn_on_floor := true
 
 var body: SystemBody
 var universe: Universe
+## The one material every chunk is drawn with (ground_material).
+static var _ground_material: ShaderMaterial
 ## The main thread's own; each job makes another.
 var terrain: WorldTerrain
 var depth_max := 0
@@ -80,6 +86,17 @@ var _bounds := {}
 var _chunks := {}
 ## The drawn chunks _prune hid (a drawn chunk above them): key -> true.
 var _hidden := {}
+## Chunks whose ease is running: key -> how far, 0 (the parent's shape) to 1.
+var _easing := {}
+## key -> 1.0 rising (a chunk shown over its parent), -1.0 falling (a merge).
+var _ease_dir := {}
+## Chunks drawn that a built parent is about to replace, easing down to its
+## shape: key -> true. They stay shown till every one has got there.
+var _fading := {}
+## Those fading chunks' parents, hidden meanwhile: key -> true.
+var _holding := {}
+## Chunks that have eased all the way down and are let go at the next prune.
+var _faded := {}
 ## key -> task id
 var _jobs := {}
 ## key -> TerrainChunkData, written by the jobs under _mutex.
@@ -246,6 +263,15 @@ func setup(p_body: SystemBody, p_universe: Universe) -> void:
 	cover.setup(body, universe, terrain)
 	add_child(cover)
 
+## The chunks' material: BodyLook.material(false)'s look, drawn by the one
+## exterior shader there is, whose only job is easing (ground_ease.gdshader). The
+## far mesh keeps BodyLook's.
+static func ground_material() -> ShaderMaterial:
+	if _ground_material == null:
+		_ground_material = ShaderMaterial.new()
+		_ground_material.shader = load("res://data/materials/exterior/ground_ease.gdshader")
+	return _ground_material
+
 ## The six coarsest chunks, built now: whole on the first frame.
 func build_roots() -> void:
 	for f in CubeSphere.FACES:
@@ -301,6 +327,7 @@ func finish() -> void:
 		_jobs.clear()
 		_apply(INF)
 	_prune(true)
+	_settle_eases()
 	cover.finish()
 
 func chunk_count() -> int:
@@ -426,7 +453,7 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 	var m := MeshInstance3D.new()
 	m.name = "C%d_%d_%d_%d" % [data.key.x, data.key.y, data.key.z, data.key.w]
 	m.mesh = mesh_of(data)
-	m.material_override = BodyLook.material(false)
+	m.material_override = ground_material()
 	m.layers = 1
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
 		if CubeSphere.edge_m(body.radius, data.key.y) <= SHADOW_EDGE \
@@ -469,25 +496,115 @@ func _prune_chunks() -> void:
 					# And so are all of its own.
 					break
 				covering[p] = true
+	# What is drawn now, before this pass changes it: a chunk shown where one of
+	# these was eases in from its shape.
+	var drawn := {}
+	for k: Vector4i in _chunks:
+		if not _hidden.has(k):
+			drawn[k] = true
+	# A chunk easing down that is wanted again rises from where it is.
+	for k: Vector4i in _fading.keys():
+		if wanted.has(k):
+			_fading.erase(k)
+			_ease_dir[k] = 1.0
+	_holding.clear()
+	for k: Vector4i in _fading:
+		_holding[CubeSphere.parent(k)] = true
 	for k: Vector4i in _chunks.keys():
-		if wanted.has(k) or covering.has(k) or (not waiting.is_empty() and _below_any(k, waiting)):
+		if wanted.has(k) or covering.has(k) or (not waiting.is_empty() and _below_any(k, waiting)) \
+				or _fading.has(k) or _holding.has(k):
+			continue
+		if drawn.has(k) and not _faded.has(k) and k.y > 0 and wanted.has(CubeSphere.parent(k)):
+			# Its parent is built and to be drawn: it stays, easing down to the
+			# parent's shape, and the parent shows when every sibling has.
+			_fading[k] = true
+			_holding[CubeSphere.parent(k)] = true
+			_easing[k] = _easing.get(k, 1.0)
+			_ease_dir[k] = -1.0
 			continue
 		(_chunks[k] as Node).queue_free()
 		_chunks.erase(k)
 		_hidden.erase(k)
+		_easing.erase(k)
+		_ease_dir.erase(k)
+	_faded.clear()
 	# Whether some ancestor is drawn, each ancestor worked out once (Task 7b:
 	# walking every chunk to the root, and setting every chunk's `visible`,
 	# cost a millisecond a tick in low flight, where a chunk is made nearly
 	# every tick). Only a change is set.
 	var above := {}
 	for k: Vector4i in _chunks:
-		var hide := _drawn_above(k, above)
+		var hide := not _fading.has(k) and (_holding.has(k) or _drawn_above(k, above))
 		if hide != _hidden.has(k):
 			(_chunks[k] as MeshInstance3D).visible = not hide
 			if hide:
 				_hidden[k] = true
 			else:
 				_hidden.erase(k)
+				if k.y > 0 and drawn.has(CubeSphere.parent(k)):
+					_start_ease(k)
+
+## A chunk just shown over where its parent was drawn: from the parent's shape.
+func _start_ease(key: Vector4i) -> void:
+	_easing[key] = 0.0
+	_ease_dir[key] = 1.0
+	(_chunks[key] as MeshInstance3D).set_instance_shader_parameter("ease", 0.0)
+
+## Whether an ease is running on the drawn chunk `key`.
+func is_easing(key: Vector4i) -> bool:
+	return _easing.has(key)
+
+## How far `key`'s chunk is eased: 0 its parent's drawn shape, 1 its own.
+func ease_of(key: Vector4i) -> float:
+	return _easing.get(key, 1.0)
+
+func _process(delta: float) -> void:
+	_ease(delta)
+
+## Advances every running ease by `delta` seconds. A rising chunk that gets to 1
+## is done; once every chunk easing down toward one parent has got to 0, they go
+## and the parent shows, at once.
+func _ease(delta: float) -> void:
+	if _easing.is_empty():
+		return
+	var step := delta / EASE_TIME
+	for k: Vector4i in _easing.keys():
+		var m := _chunks.get(k) as MeshInstance3D
+		if m == null:
+			_easing.erase(k)
+			_ease_dir.erase(k)
+			continue
+		var v := clampf(float(_easing[k]) + float(_ease_dir[k]) * step, 0.0, 1.0)
+		if v >= 1.0 and float(_ease_dir[k]) > 0.0:
+			_easing.erase(k)
+			_ease_dir.erase(k)
+			m.set_instance_shader_parameter("ease", 1.0)
+		else:
+			_easing[k] = v
+			m.set_instance_shader_parameter("ease", v)
+	var waiting := {}
+	for k: Vector4i in _fading:
+		if float(_easing.get(k, 0.0)) > 0.0:
+			waiting[CubeSphere.parent(k)] = true
+	var done := false
+	for k: Vector4i in _fading.keys():
+		if not waiting.has(CubeSphere.parent(k)):
+			_fading.erase(k)
+			_easing.erase(k)
+			_ease_dir.erase(k)
+			_faded[k] = true
+			done = true
+	if done:
+		_since_prune = 0
+		_prune_due = false
+		_prune_chunks()
+
+## Every ease run out at once: a world caught up for tests and probes.
+func _settle_eases() -> void:
+	for pass_ in 4:
+		if _easing.is_empty():
+			return
+		_ease(EASE_TIME * 2.0)
 
 ## True if a drawn chunk lies above `key`; `memo` holds the answer for each
 ## node already asked, so siblings share their ancestors' walk.
@@ -658,15 +775,18 @@ func _near_soon(local: Vector3, soon: Vector3, within: float) -> bool:
 static func _soon(local: Vector3, velocity: Vector3) -> Vector3:
 	return local + velocity * 2.0 / Engine.physics_ticks_per_second
 
-## A chunk's look: its triangles, normals and colours. Pure.
+## A chunk's look: its triangles, normals and colours, and what the easing
+## shader moves each vertex by (CUSTOM0). Pure.
 static func mesh_of(data: TerrainChunkData) -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = data.positions
 	arrays[Mesh.ARRAY_NORMAL] = data.normals
 	arrays[Mesh.ARRAY_COLOR] = data.colours
+	arrays[Mesh.ARRAY_CUSTOM0] = data.ease_by
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+		Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return mesh
 
 ## A chunk's collision: its faces, solid from both sides. Pure; a worker

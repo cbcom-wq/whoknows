@@ -5,6 +5,7 @@ extends GutTest
 ## in the guide and here together.
 
 const SHADER_DIR := "res://data/materials/interior/"
+const EXTERIOR_SHADER_DIR := "res://data/materials/exterior/"
 
 ## Code that paints: every colour must come from a palette -- InteriorPalette
 ## inside, HullPalette for the hull's outside (the airlock's hatch face),
@@ -181,3 +182,11 @@ func test_the_interior_shader_budget_is_three():
 	shaders.sort()
 	assert_eq(shaders, ["canopy_window.gdshader", "glow.gdshader", "screen.gdshader"],
 		"a new interior shader needs a reason no geometry can meet and the owner's approval -- docs/design/visual-style.md §2.5")
+
+func test_the_grounds_easing_shader_is_the_only_exterior_shader():
+	var shaders: Array = []
+	for file in DirAccess.get_files_at(EXTERIOR_SHADER_DIR):
+		if file.ends_with(".gdshader"):
+			shaders.append(file)
+	assert_eq(shaders, ["ground_ease.gdshader"],
+		"an exterior shader needs the owner's approval -- docs/design/visual-style.md §3.9")

@@ -25,8 +25,8 @@ extends "res://test/probes/desert_render.gd"
 #                       lagging sample, if it leaves the 500 m ahead first)
 #   pops_within_300     chunk swaps, each chunk shown, hidden or freed (one split
 #                       is five), within POP_WITHIN m of the eye, in its view,
-#                       with no ease running on it (_easing: none yet, so every
-#                       swap is a pop). A chunk is near and in view when one of
+#                       with no ease running on it (_easing: the ground shader's,
+#                       on the chunk or on the chunks it swaps with; Task 15). A chunk is near and in view when one of
 #                       its grid points (about 100 m apart) is.
 #   speed_mean          the ground speed flown, m/s
 #   surface_ms_*        StarSystem.place_all (the surface's update, on the main
@@ -328,6 +328,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		var ahead: Vector3 = st.ahead
 		var changed := _rescan()
 		pops += _pops(changed, eye, ahead)
+		_was_easing = _surface._easing.duplicate()
 		var seen := _lag_sample(eye, ahead)
 		var t := (now - t_start) / 1e6
 		samples += LAG_POINTS
@@ -451,9 +452,19 @@ func _lag_sample(eye: Vector3, ahead: Vector3) -> Dictionary:
 			leaves[wanted] = bool(leaves.get(wanted, false)) or lags
 	return {"points": lagging, "leaves": leaves}
 
-## Whether an ease is running on the chunk `key` (Task 15's ground shader);
-## until then none is, and every swap is a pop.
-func _easing(_key: Vector4i) -> bool:
+## The chunks whose ease was running at the last sample: one that has just
+## finished easing down is gone by the next.
+var _was_easing := {}
+
+## Whether a swap of the chunk `key` is eased: an ease runs, or ran at the last
+## sample, on it or on a chunk it swaps with (a split's parent goes as its
+## children ease in; a merge's parent shows as its children, easing down, go).
+func _easing(key: Vector4i) -> bool:
+	if _surface.is_easing(key) or _was_easing.has(key):
+		return true
+	for k in CubeSphere.children(key):
+		if _surface.is_easing(k) or _was_easing.has(k):
+			return true
 	return false
 
 ## How many of the `changed` chunks (shown, hidden or freed) are pops: within

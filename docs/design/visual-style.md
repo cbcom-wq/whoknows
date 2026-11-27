@@ -94,6 +94,10 @@ shaders. `canopy_window.gdshader` is every window's glass (§2.7). **Reach for g
 colour first.** A fourth shader needs a reason no geometry
 can meet, and the owner's approval. A test pins the list (§5).
 
+The one custom shader outside is `data/materials/exterior/ground_ease.gdshader`, which the owner
+allowed on 2026-11-20 and which is not part of the interior's budget (§3.9): it only eases the
+ground's detail in, and once eased draws exactly what `BodyLook.material(false)` does.
+
 The engine's own materials are not custom shaders and are fine: `StandardMaterial3D`, the
 built-in particle process material, `Label3D`'s text. The airlock's steam and its panels'
 readouts are built from them.
@@ -591,9 +595,17 @@ section and §3.8's exception are rules. *The desert* and *Ground cover* below a
 *Palms and the oasis* and *Brick* are phase 3's, Parts A and B (the outside; Part C's interiors
 will add to them).
 
-- **No exterior shader: engine materials only.** `Environment`, `ProceduralSkyMaterial`,
-  `StandardMaterial3D` and particles. The interior's three shaders stay the budget (§2.5); a
-  fourth, of either kind, needs the owner first.
+- **No exterior shader: engine materials only**, with one exception. `Environment`,
+  `ProceduralSkyMaterial`, `StandardMaterial3D` and particles. The interior's three shaders stay
+  the budget (§2.5); a fourth, of either kind, needs the owner first. The exception, which the
+  owner allowed on 2026-11-20, is `ground_ease.gdshader` (`WorldSurface.ground_material()`, the
+  ground chunks' material): when finer chunks replace a coarser one, or the other way round, their
+  vertices blend from the parent's drawn shape to their own over `WorldSurface.EASE_TIME` (half a
+  second), so nothing pops. **Easing is all it may do:** it moves vertices and paints nothing, and
+  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
+  flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
+  checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior
+  shader (§5).
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the
@@ -868,7 +880,7 @@ shader.
   `npc_looks.gd`, `droid_look.gd`, `holo_volume.gd`, `ship_computer.gd`, `hull_props.gd` or
   `hull_materials.gd` reference the grid, the layout, the builder or the dressing (the bridge
   computer's `map_page.gd` is held to the palette too);
-- the set of interior shaders changes.
+- the set of interior shaders changes, or the exterior one (`ground_ease.gdshader`) is joined by another.
 
 Other interior tests pin the rest: render layer 2 and cull mask 2, no interior shadows, colliders
 on protruding props, one light per cell, the doorway clearance, window glass in the `PORTAL`

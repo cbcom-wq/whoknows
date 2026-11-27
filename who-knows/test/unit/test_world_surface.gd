@@ -1230,3 +1230,74 @@ func test_the_physics_engine_allows_shapes_built_on_workers():
 	var engine := str(ProjectSettings.get_setting("physics/3d/physics_engine", "DEFAULT"))
 	assert_true(engine in ["DEFAULT", "GodotPhysics3D"],
 		"physics/3d/physics_engine is %s: WorldSurface builds and assigns collision shapes on worker threads, which relies on GodotPhysics3D" % engine)
+
+# --- easing detail in (the wadis land spec §8.2) -------------------------------
+
+func test_chunks_draw_with_the_easing_material_and_the_far_mesh_does_not():
+	var m := WorldSurface.ground_material()
+	assert_is(m, ShaderMaterial)
+	assert_eq(WorldSurface.ground_material(), m, "one material for every chunk")
+	assert_is(BodyLook.material(false), StandardMaterial3D)
+	var s := _surface(500.0)
+	s.finish()
+	for c: Node in s.get_children():
+		if c is MeshInstance3D:
+			assert_eq((c as MeshInstance3D).material_override, m)
+
+## Updates toward `focus` until `done` says so (at most `ticks`), the jobs waited
+## for and the prune let run each tick; true if it did.
+func _run_until(s: WorldSurface, focus: UniversePoint, ticks: int, done: Callable) -> bool:
+	for tick in ticks:
+		s.update(focus)
+		for id: int in s._jobs.values():
+			WorkerThreadPool.wait_for_task_completion(id)
+		s._jobs.clear()
+		s._prune_due = true
+		s._since_prune = WorldSurface.PRUNE_TICKS
+		if done.call():
+			return true
+	return false
+
+func test_a_chunk_shown_where_its_parent_was_drawn_eases_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var low := _above(_planet(), s, 400.0)
+	_universe.origin = low
+	var found: Array[Vector4i] = []
+	var easing := func() -> bool:
+		for k in s.visible_chunks():
+			if s.is_easing(k):
+				found.append(k)
+		return found.size() > 0
+	assert_true(_run_until(s, low, 400, easing), "some chunk eased in")
+	var k := found[0]
+	assert_eq(s.ease_of(k), 0.0, "from its parent's shape")
+	s._ease(WorldSurface.EASE_TIME * 0.5)
+	assert_almost_eq(s.ease_of(k), 0.5, 0.01)
+	s._ease(WorldSurface.EASE_TIME)
+	assert_eq(s.ease_of(k), 1.0)
+	assert_false(s.is_easing(k))
+
+func test_a_merge_keeps_the_children_easing_down_then_shows_the_parent():
+	var s := _surface(300.0)
+	s.finish()
+	var high := _above(_planet(), s, 4000.0)
+	_universe.origin = high
+	var fading: Array[Vector4i] = []
+	var easing := func() -> bool:
+		for k in s.visible_chunks():
+			if s.is_easing(k) and not s.leaves.has(k):
+				fading.append(k)
+		return fading.size() > 0
+	assert_true(_run_until(s, high, 600, easing), "children kept drawing, easing down")
+	var k := fading[0]
+	var parent := CubeSphere.parent(k)
+	assert_true(s._chunks.has(parent), "the parent is built")
+	assert_false(s.visible_chunks().has(parent), "and waits while they ease")
+	s._ease(WorldSurface.EASE_TIME + 0.1)
+	assert_false(s._chunks.has(k), "the child is gone")
+	assert_true(s.visible_chunks().has(parent), "the parent shows")
+	s.finish()
+	assert_eq(s.visible_chunks().size(), s.leaves.size())
+	for key in s.leaves:
+		assert_eq(s.ease_of(key), 1.0)
