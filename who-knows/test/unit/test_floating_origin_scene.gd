@@ -373,6 +373,36 @@ func test_everything_outside_is_covered_at_the_oasis():
 		surface.finish()
 	assert_eq(_uncovered(), [], "the place, its pieces and the ground all shift")
 
+## The sea drawn (wadis land spec §7.2): the water is part of each chunk's mesh,
+## so a chunk over the sea, its sheet and skirts in it, shifts with the ground.
+func test_everything_outside_is_covered_over_the_sea():
+	var system: SystemRecipe = _root.system
+	var body := system.body(system.places()[0].body_id)
+	var terrain: WorldTerrain = _root.star_system.whereabouts.terrain_of(body)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var d := Vector3.ZERO
+	for i in 20000:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if v.length() > 0.1 and v.length() <= 1.0 and terrain.height_at(v.normalized()) < terrain.sea_level - 100.0:
+			d = v.normalized()
+			break
+	assert_ne(d, Vector3.ZERO, "open sea found")
+	_ship.exterior.freeze = true
+	_ship.exterior.linear_velocity = Vector3.ZERO
+	_ship.exterior.global_position = _universe.to_engine(body.point.plus(d * (body.radius + terrain.sea_level + 150.0)))
+	await wait_physics_frames(3)
+	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
+	assert_not_null(surface, "the sea's world is drawn by its surface")
+	if surface != null:
+		surface.finish()
+		var sheets := 0
+		for m in surface.get_children():
+			if m is MeshInstance3D and m.visible:
+				sheets += 1
+		assert_gt(sheets, 0, "chunks over the sea are loaded")
+	assert_eq(_uncovered(), [], "the water's chunks shift too")
+
 ## Wadoo's people awake (Wadoo spec §12): each joins the exterior itself, their
 ## looks are its children, and a shift leaves them where they were in the town.
 func test_everything_outside_is_covered_with_wadoo_awake():

@@ -42,6 +42,18 @@ var faces := PackedVector3Array()
 ## 7b: a finest chunk only an anchor wants solid skips the colours, about
 ## half a build). Its grid and faces are the full build's to the bit.
 var solid_only := false
+## The sea over this chunk (the wadis land spec §7.2), where a quad has a corner
+## under WorldTerrain.sea_level: two triangles a quad at sea level, in the same
+## arrays and so the same surface as the ground, coloured by the depth under
+## them (WorldTerrain.sea_colour), with a skirt on the chunk's edge. Their
+## vertices never ease (their `coarse` is where they are), so the water neither
+## rises from the seabed nor sinks to a coarse parent's height.
+## `water_faces` is those triangles alone, relative to centre, for collision.
+## Built for collision alone too: the water's collision wants them and nothing else.
+var water_faces := PackedVector3Array()
+## A chunk wholly more than WorldTerrain.SEA_COLOUR_DEEP metres under the sea
+## draws its sheet and no seabed (the seabed is still in `faces`: it is solid).
+var water_only := false
 ## Its faces as a ConcavePolygonShape3D, when the builder made it (WorldSurface
 ## does on its worker, off the main thread); else null.
 var shape: ConcavePolygonShape3D
@@ -81,8 +93,16 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 			dirs[j * (n + 1) + i] = d
 			heights[j * (n + 1) + i] = h
 			c.grid[j * (n + 1) + i] = Vector3(d.x * r - cx, d.y * r - cy, d.z * r - cz)
+	var wet := false
+	if terrain.sea_level > -INF:
+		var deep := terrain.sea_level - WorldTerrain.SEA_COLOUR_DEEP
+		var all_deep := true
+		for h in heights:
+			wet = wet or h < terrain.sea_level
+			all_deep = all_deep and h < deep
+		c.water_only = all_deep and not p_solid_only
 	c._coarse_grid = _parent_grid(terrain, p_key, c.centre, c.grid) \
-		if p_key.y > 0 and not p_solid_only and not p_full else c.grid
+		if p_key.y > 0 and not p_solid_only and not p_full and not c.water_only else c.grid
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
 	for j in n:
@@ -94,7 +114,7 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 			c._ground(terrain, dirs, heights, i00, i10, i11, patch)
 			c._ground(terrain, dirs, heights, i00, i11, i01, patch)
 	var drop := quad * SKIRT_QUADS
-	for k in (0 if p_solid_only else n):
+	for k in (0 if p_solid_only or c.water_only else n):
 		c._skirt(terrain, dirs, heights, k, k + 1, drop, patch)                                   # v = start
 		c._skirt(terrain, dirs, heights, n * (n + 1) + k, n * (n + 1) + k + 1, drop, patch)       # v = end
 		c._skirt(terrain, dirs, heights, k * (n + 1), (k + 1) * (n + 1), drop, patch)             # u = start
@@ -102,6 +122,8 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	if p_key.y == CubeSphere.depth_for(terrain.radius):
 		# The finest chunks are what is solid: their boulders are too.
 		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid).boulder_faces())
+	if wet:
+		c._water(terrain, dirs, heights, drop)
 	c.ease_by.resize(c.positions.size() * 3)
 	for v in c.positions.size():
 		var by := c.coarse[v] - c.positions[v]
@@ -270,7 +292,7 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 		cc = swap
 		cross = -cross
 	faces.append_array(PackedVector3Array([a, b, c]))
-	if solid_only:
+	if solid_only or water_only:
 		return
 	var normal := -cross.normalized()
 	var colour := terrain.colour_at(out, normal.angle_to(out), patch, quad_m,
@@ -298,6 +320,84 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	var cp2 := p2 + (cp - p)
 	var cq2 := q2 + (cq - q)
 	coarse.append_array(PackedVector3Array([cp, cq, cq2, cp, cq2, cp2, cp, cq2, cq, cp, cp2, cq2]))
+	for k in 12:
+		normals.append(normal)
+		colours.append(colour)
+
+## The water over every quad of the chunk with a corner under sea level, `drop`
+## metres of skirt down its edge where such a quad is on it. Corners are at
+## radius + sea level along their directions, in 64-bit till the subtraction like
+## the grid's.
+func _water(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array, drop: float) -> void:
+	var n := CubeSphere.QUADS
+	var r := terrain.radius + terrain.sea_level
+	var cx := float(centre.x)
+	var cy := float(centre.y)
+	var cz := float(centre.z)
+	var sheet := PackedVector3Array()
+	sheet.resize(dirs.size())
+	for k in dirs.size():
+		var d := dirs[k]
+		sheet[k] = Vector3(d.x * r - cx, d.y * r - cy, d.z * r - cz)
+	for j in n:
+		for i in n:
+			var i00 := j * (n + 1) + i
+			var i10 := i00 + 1
+			var i01 := i00 + n + 1
+			var i11 := i01 + 1
+			if minf(minf(heights[i00], heights[i10]), minf(heights[i01], heights[i11])) >= terrain.sea_level:
+				continue
+			_water_tri(terrain, sheet, dirs, heights, i00, i10, i11)
+			_water_tri(terrain, sheet, dirs, heights, i00, i11, i01)
+			if solid_only:
+				continue
+			if j == 0:
+				_water_skirt(terrain, sheet, dirs, heights, i00, i10, drop)
+			if j == n - 1:
+				_water_skirt(terrain, sheet, dirs, heights, i01, i11, drop)
+			if i == 0:
+				_water_skirt(terrain, sheet, dirs, heights, i00, i01, drop)
+			if i == n - 1:
+				_water_skirt(terrain, sheet, dirs, heights, i10, i11, drop)
+
+## One water triangle, wound as _ground winds, in water_faces and (but for
+## collision alone) the drawn arrays, in the colour of its depth.
+func _water_tri(terrain: WorldTerrain, sheet: PackedVector3Array, dirs: PackedVector3Array,
+		heights: PackedFloat64Array, ia: int, ib: int, ic: int) -> void:
+	var a := sheet[ia]
+	var b := sheet[ib]
+	var c := sheet[ic]
+	var out := (dirs[ia] + dirs[ib] + dirs[ic]).normalized()
+	var cross := (b - a).cross(c - a)
+	if cross.dot(out) > 0.0:
+		var swap := b
+		b = c
+		c = swap
+		cross = -cross
+	water_faces.append_array(PackedVector3Array([a, b, c]))
+	if solid_only:
+		return
+	var normal := -cross.normalized()
+	var depth := terrain.sea_level - (heights[ia] + heights[ib] + heights[ic]) / 3.0
+	var colour := terrain.sea_colour_at_depth(depth)
+	positions.append_array(PackedVector3Array([a, b, c]))
+	coarse.append_array(PackedVector3Array([a, b, c]))
+	normals.append_array(PackedVector3Array([normal, normal, normal]))
+	colours.append_array(PackedColorArray([colour, colour, colour]))
+
+## A skirt below the water's edge from sheet point `ip` to `iq`, both ways round
+## (see _skirt); it stays put as the chunk eases.
+func _water_skirt(terrain: WorldTerrain, sheet: PackedVector3Array, dirs: PackedVector3Array,
+		heights: PackedFloat64Array, ip: int, iq: int, drop: float) -> void:
+	var p := sheet[ip]
+	var q := sheet[iq]
+	var p2 := p - dirs[ip] * drop
+	var q2 := q - dirs[iq] * drop
+	var normal := (dirs[ip] + dirs[iq]).normalized()
+	var colour := terrain.sea_colour_at_depth(terrain.sea_level - (heights[ip] + heights[iq]) * 0.5)
+	var skirt := PackedVector3Array([p, q, q2, p, q2, p2, p, q2, q, p, p2, q2])
+	positions.append_array(skirt)
+	coarse.append_array(skirt)
 	for k in 12:
 		normals.append(normal)
 		colours.append(colour)

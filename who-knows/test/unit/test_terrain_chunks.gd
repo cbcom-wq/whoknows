@@ -284,3 +284,110 @@ func test_a_skirt_eases_with_its_edge_vertex():
 	var from_q := c.coarse[ground + 1] - c.positions[ground + 1]
 	var from_q2 := c.coarse[ground + 2] - c.positions[ground + 2]
 	assert_almost_eq(from_q2, from_q, Vector3.ONE * 1e-4)
+
+# --- the sea (the wadis land spec §7.2) ------------------------------------------
+
+## The chunk at `depth` where the first shore site's land meets the water: the
+## first place within 3 km of the site, walking out from it every 45 degrees in
+## 25 m steps, whose ground is under the sea.
+func _shore_key(t: WorldTerrain, depth: int) -> Vector4i:
+	for s in t.plan.sites:
+		if s.kind != PlanSite.Kind.SHORE:
+			continue
+		var a := s.dir.cross(Vector3.UP if absf(s.dir.y) < 0.9 else Vector3.RIGHT).normalized()
+		var b := s.dir.cross(a)
+		for m in range(0, 3000, 25):
+			for k in 8:
+				var way := a * cos(k * PI / 4.0) + b * sin(k * PI / 4.0)
+				var d := (s.dir + way * (m / t.radius)).normalized()
+				if t.height_at(d) < t.sea_level - 0.5:
+					return CubeSphere.key_for(d, depth)
+	fail_test("no shore found")
+	return Vector4i.ZERO
+
+## The first chunk at `depth`, found along a seeded walk of directions, whose
+## ground is all more than `under` m under the sea.
+func _deep_key(t: WorldTerrain, depth: int) -> Vector4i:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 4000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() < 0.1 or d.length() > 1.0:
+			continue
+		if t.height_at(d.normalized()) < t.sea_level - 100.0:
+			var key := CubeSphere.key_for(d.normalized(), depth)
+			if TerrainChunkData.build(t, key).water_only:
+				return key
+	fail_test("no chunk wholly under deep water")
+	return Vector4i.ZERO
+
+func test_a_chunk_by_the_shore_draws_its_water_at_sea_level():
+	var t := WorldTerrain.new(_wadis())
+	var c := TerrainChunkData.build(t, _shore_key(t, CubeSphere.depth_for(t.radius)))
+	assert_gt(c.water_faces.size(), 0)
+	for p in c.water_faces:
+		assert_almost_eq((p + Vector3(c.centre)).length(), t.radius + t.sea_level, 0.01)
+
+func test_the_water_is_drawn_with_the_ground_in_palette_colours_by_depth():
+	var t := WorldTerrain.new(_wadis())
+	var c := TerrainChunkData.build(t, _shore_key(t, CubeSphere.depth_for(t.radius)))
+	var steps := {}
+	for k in SpacePalette.SHADES.size():
+		steps[t.sea_colour_at_depth((k + 0.5) / SpacePalette.SHADES.size() * WorldTerrain.SEA_COLOUR_DEEP)] = true
+	var water := 0
+	for v in c.positions.size():
+		if absf((c.positions[v] + Vector3(c.centre)).length() - (t.radius + t.sea_level)) < 0.01:
+			water += 1
+			assert_true(steps.has(c.colours[v]), "a water vertex is one of the palette's steps")
+	assert_gt(water, 0, "the water is in the drawn arrays")
+	assert_gt(c.positions.size(), water, "and so is the ground")
+
+func test_water_colours_come_from_the_palette():
+	var desert: Dictionary = SpacePalette.WORLDS[SpacePalette.DESERT_PALETTE]
+	assert_true(desert.has(&"sea_shallow") and desert.has(&"sea_deep"))
+	var t := WorldTerrain.new(_wadis())
+	assert_eq(t.sea_colour_at_depth(0.0), desert[&"sea_shallow"])
+	assert_eq(t.sea_colour_at_depth(WorldTerrain.SEA_COLOUR_DEEP * 5.0), desert[&"sea_deep"])
+	assert_eq(t.sea_colour_at_depth(-30.0), desert[&"sea_shallow"], "ground over the water counts as shallow")
+
+func test_the_water_never_eases():
+	var t := WorldTerrain.new(_wadis())
+	var depth := CubeSphere.depth_for(t.radius) - 1
+	var c := TerrainChunkData.build(t, _shore_key(t, depth))
+	var level := t.radius + t.sea_level
+	var held := 0
+	for v in c.positions.size():
+		if absf((c.positions[v] + Vector3(c.centre)).length() - level) < 0.001:
+			held += 1
+			assert_eq(c.coarse[v], c.positions[v], "a water vertex stays at sea level")
+	assert_gt(held, 0)
+
+func test_a_chunk_wholly_under_deep_water_draws_only_its_sheet():
+	var t := WorldTerrain.new(_wadis())
+	var key := _deep_key(t, CubeSphere.depth_for(t.radius))
+	var c := TerrainChunkData.build(t, key)
+	assert_true(c.water_only)
+	var level := t.radius + t.sea_level
+	assert_gt(c.positions.size(), 0)
+	var n := CubeSphere.QUADS
+	for p in c.positions:
+		# The sheet, or its skirt below it.
+		assert_lt((p + Vector3(c.centre)).length(), level + 0.01)
+	assert_eq(c.water_faces.size(), n * n * 6, "two triangles a quad")
+	assert_gt(c.faces.size(), 0, "the seabed is still solid")
+	var shallow := TerrainChunkData.build(t, _shore_key(t, CubeSphere.depth_for(t.radius)))
+	assert_false(shallow.water_only)
+
+func test_a_world_with_no_sea_draws_no_water():
+	var dry := WorldTerrain.new(WorldRecipe.from_seed(_seed_of(WorldRecipe.Archetype.ROLLING)))
+	var c := TerrainChunkData.build(dry, CubeSphere.key_for(_dir(), CubeSphere.depth_for(dry.radius)))
+	assert_eq(c.water_faces.size(), 0)
+	assert_false(c.water_only)
+
+func test_a_collision_chunk_carries_its_water_faces_and_no_drawing():
+	var t := WorldTerrain.new(_wadis())
+	var key := _shore_key(t, CubeSphere.depth_for(t.radius))
+	var full := TerrainChunkData.build(t, key)
+	var solid := TerrainChunkData.build(t, key, true)
+	assert_eq(solid.water_faces, full.water_faces)
+	assert_eq(solid.positions.size(), 0)

@@ -129,7 +129,6 @@ func test_the_far_mesh_shows_the_sea_flat_and_the_ranges():
 	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var flat := 1.0 + t.sea_level / t.radius
-	var water: Color = t.palette[&"ground_low"]
 	var sea_faces := 0
 	var highest := -INF
 	for f in range(0, positions.size(), 3):
@@ -145,7 +144,8 @@ func test_the_far_mesh_shows_the_sea_flat_and_the_ranges():
 		var mid := (positions[f] + positions[f + 1] + positions[f + 2]).normalized()
 		if wet == 3 and t.height_at(mid) < t.sea_level:
 			sea_faces += 1
-			assert_almost_eq(colours[f].r, water.r, 0.004, "a sea face is the sea's colour")
+			var water := t.sea_colour(mid)
+			assert_almost_eq(colours[f].r, water.r, 0.004, "a sea face is the sea's colour by its depth")
 			assert_almost_eq(colours[f].g, water.g, 0.004)
 			assert_almost_eq(colours[f].b, water.b, 0.004)
 	gut.p("WADIS from afar: %d faces of sea; the highest point %.0f m" % [sea_faces, highest])

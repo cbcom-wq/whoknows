@@ -53,10 +53,11 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 		var n := -cross.normalized()
 		var mid := (a + b + c).normalized()
 		var colour: Color
+		var under := terrain.sea_level - terrain.height_at(mid) if terrain != null and terrain.sea_level > -INF else -INF
 		if terrain == null:
 			colour = _star_colour(body, shades, mid)
-		elif terrain.sea_level > -INF and terrain.height_at(mid) < terrain.sea_level:
-			colour = _sea_colour(terrain)
+		elif under > 0.0:
+			colour = terrain.sea_colour_at_depth(under)
 		else:
 			colour = terrain.colour_at(mid, n.angle_to(mid), patch)
 		positions.append_array(PackedVector3Array([a, b, c]))
@@ -84,12 +85,6 @@ static func material(star: bool) -> StandardMaterial3D:
 			m.disable_fog = true
 		_materials[star] = m
 	return _materials[star]
-
-## A face over the sea: opaque, one flat colour, never shade patches (the wadis
-## land spec §7.2). Its own colours by depth, sea_shallow to sea_deep, come
-## with the desert palette's sea keys; until then its ground_low.
-static func _sea_colour(terrain: WorldTerrain) -> Color:
-	return terrain.palette[&"ground_low"]
 
 static func _star_shades(body: SystemBody) -> FastNoiseLite:
 	var shades := FastNoiseLite.new()

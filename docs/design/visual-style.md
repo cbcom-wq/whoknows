@@ -651,7 +651,7 @@ the builder's, tuned from renders.
   (`DESERT_PALETTE` 8), which only the desert roll gives (`DRAWN_PALETTES` 8): warm orange sand,
   `ground_low` a14a1c; the dunes' lee faces `dust`, a little darker and redder; the mesa tops
   `ground_high`; risers, towers and steep ground `rock`; a peach horizon `sky_low` and a dusty
-  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below). The `sand`
+  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below), `pad` and `damp` (the oasis), and `sea_shallow` and `sea_deep` (the sea, below). The `sand`
   palette is untouched, so worlds that already rolled it keep their look. The hex looks deep
   because the ground's vertex colours are linear albedo: a14a1c renders as about c88050 in the
   sun.
@@ -675,6 +675,30 @@ the builder's, tuned from renders.
   (`DESERT_PATCH`): on smooth sand narrower ones read as blotches.
 - **The ground is one ground.** Dunes, mesas and towers live only in `WorldTerrain.height_at` and
   `ground_at`. Nothing else shapes it. The far mesh shows them, so a desert is orange from orbit.
+
+#### The sea
+
+WADIS's sea (the wadis land spec §7, as built; Task 21). The owner chose opaque water and "more
+green-blue, not icy" (2026-11-19). The numbers are the builder's, tuned from renders.
+
+- **The sea is drawn by the ground's chunks** (`TerrainChunkData`): every quad with a corner under
+  `WorldTerrain.sea_level` also gets two water triangles at sea level, in the same arrays and so
+  the same surface, the same material and the same easing shader as the ground. One draw, no sorting,
+  no seeing the seabed. Water vertices never ease (they stay at sea level while the ground eases
+  up or down), and a skirt hangs from the sheet's edge where the chunk ends, as the ground's does.
+  A chunk wholly more than `SEA_COLOUR_DEEP` under the sea draws its sheet and no seabed
+  (`water_only`). The water's triangles are also `water_faces`, for collision.
+- **Flat colour by depth, from the palette.** The desert palette carries `sea_shallow` (`2a7a66`, a
+  warm green-blue) and `sea_deep` (`163f5c`, a blue-teal), terrain-family colours (§2.2: used raw as
+  linear, so they render lighter than their hex; the orange light greys a duller one). A triangle takes
+  one of `SpacePalette.SHADES`' three steps from `sea_shallow` to `sea_deep` over
+  `WorldTerrain.SEA_COLOUR_DEEP` 40 m of water over the seabed (`WorldTerrain.sea_colour`): bands at
+  the shore, never a gradient. The far mesh uses the same colours, by the depth under each face's
+  middle.
+- **No waves, no transparency, no specular, no shader of its own** (§3.9): the sheet is a flat
+  facet of a sphere, so it is one colour wherever it is not changing depth.
+- **No blowing sand over open water.** `BlowingSand` stays off while the ground under the focus is
+  under the sea (altitude there is to the water): sand blows over land and beach alone.
 
 #### Ground cover
 

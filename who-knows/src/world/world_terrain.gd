@@ -340,6 +340,9 @@ var highest: float
 ## -INF on every world with no sea. Under it, the ground is seabed, and the
 ## surface (surface_at) is the water.
 var sea_level := -INF
+## The water goes from the palette's sea_shallow at the shore to its sea_deep
+## this many metres under sea level (sea_colour).
+const SEA_COLOUR_DEEP := 40.0
 var archetype: WorldRecipe.Archetype
 var palette: Dictionary
 ## [centre direction, angular radius] per crater; empty unless CRATERED.
@@ -678,6 +681,20 @@ func altitude_of(local: Vector3) -> float:
 ## world with no sea.
 func surface_at(dir: Vector3) -> float:
 	return maxf(height_at(dir), sea_level)
+
+## The colour of the water over the ground at unit direction `dir` (the wadis
+## land spec §7.2): the desert palette's sea_shallow where the seabed is at sea
+## level, sea_deep SEA_COLOUR_DEEP metres under it, in SpacePalette.SHADES steps
+## between (flat colour, no gradient). Ground over the water counts as shallow.
+func sea_colour(dir: Vector3) -> Color:
+	return sea_colour_at_depth(sea_level - height_at(dir))
+
+## sea_colour for water `depth` metres over its seabed.
+func sea_colour_at_depth(depth: float) -> Color:
+	var steps := SpacePalette.SHADES.size()
+	var k := clampi(floori(clampf(depth / SEA_COLOUR_DEEP, 0.0, 1.0) * steps), 0, steps - 1)
+	var shallow: Color = palette[&"sea_shallow"]
+	return shallow.lerp(palette[&"sea_deep"], float(k) / float(steps - 1))
 
 ## How far `local` (from the world's centre) is above the surface under it: the
 ## water where there is sea, the ground elsewhere (and on a world with no sea,

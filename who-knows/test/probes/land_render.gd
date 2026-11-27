@@ -9,7 +9,8 @@ extends "res://test/probes/desert_render.gd"
 #   10 km      over the land behind a shore site, looking out over the sea
 #              (shore_10km)
 #   2 km       over a range's flank (range_2km), and over the dry sea basin
-#              (sea_2km)
+#              (sea_2km); 200 m over the shallows (shallows_200m) and 300 m
+#              over the deep water (deep_300m)
 #   300 m      along a canyon (canyon_300m)
 #   eye 1.6 m  on a canyon floor (canyon_floor_1.6m), at a range's foot
 #              (range_foot_1.6m), on a beach looking out (beach_1.6m) and from
@@ -241,6 +242,13 @@ func _shore_views() -> void:
 	var mid := _off(d, fall, 6000.0)
 	var far := _off(d, fall, 16000.0)
 	await _view("sea_2km", mid, _h(mid) + 2000.0, far, _terrain.height_at(far), 40.0, relit)
+	# The water close up (the sea, Task 21): 200 m over the shallows looking back at
+	# the shore, and 300 m over open water looking out over its depth.
+	var shallows := _off(d, fall, 1500.0)
+	await _view("shallows_200m", shallows, _terrain.plan.sea_level + 200.0, d, _h(d), 50.0, relit)
+	var deep := _off(d, fall, 7000.0)
+	var deep_far := _off(d, fall, 9000.0)
+	await _view("deep_300m", deep, _terrain.plan.sea_level + 300.0, deep_far, _terrain.plan.sea_level - 20.0, 50.0, relit)
 	# On the beach, eye height, looking out.
 	var stand := _off(d, fall, 80.0)
 	var seaward := _off(d, fall, 3000.0)
