@@ -107,11 +107,25 @@ var _holding := {}
 var _ease_done: Array[Vector4i] = []
 ## Chunks that have eased all the way down and are let go at the next prune.
 var _faded := {}
+## Drawn chunks let go of while split (their ground drawn finer now), kept
+## hidden and out of _chunks to be drawn again once they are leaves again: flown
+## on, every level splits ahead and merges behind, and each merge rebuilt the
+## chunk its split had let go of (Task 19: on the canyon route about one drawn
+## build in six, 1,338 of 7,435). Freed
+## once no longer split, so never more than the split nodes. key ->
+## MeshInstance3D, a member of the exterior as every chunk is.
+var _kept := {}
 ## key -> task id
 var _jobs := {}
 ## key -> TerrainChunkData, written by the jobs under _mutex.
 var _done := {}
 var _mutex := Mutex.new()
+## Terrains no job is using, for the next job to take (under _mutex): making
+## one cost about 8 ms on WADIS, a third of a chunk's build (Task 19). Each is
+## used by one job at a time, so no noise is ever read by two threads at once.
+var _spare_terrains: Array[WorldTerrain] = []
+## How many terrains the jobs have made: at most MAX_JOBS.
+var terrains_made := 0
 var _selected_at: UniversePoint
 var _local := Vector3.ZERO
 ## Where the focus will be AHEAD_S seconds on, from the centre (_local while it
@@ -307,6 +321,7 @@ func update(focus: UniversePoint) -> void:
 			_leaf_set[k] = true
 		_split = sel[1]
 		_prune_due = true
+		_take_back_kept()
 		if _bounds.size() > BOUNDS_KEPT:
 			_bounds = _bounds_of_selection()
 			_heights.clear()
@@ -414,19 +429,32 @@ func _request() -> void:
 			_wanted_solid.has(k) and not _solid.has(k)),
 			false, "world chunk")
 
-## On a worker: its own terrain, one chunk; for collision alone if
-## `solid_only` (no colours). Its collision shape, if an anchor wants it
-## solid (`solid`), is made here too, off the main thread (Task 7b: in low
-## flight its tree was half a solid chunk's main-thread time). A shape no
-## node holds yet is the worker's own, as a threaded load's are. Not its
-## mesh: a mesh made on a worker clashed with the main thread's RIDs.
+## On a worker: a terrain no other job is using (_take_terrain), one chunk;
+## for collision alone if `solid_only` (no colours). Its collision shape, if
+## an anchor wants it solid (`solid`), is made here too, off the main thread
+## (Task 7b: in low flight its tree was half a solid chunk's main-thread
+## time). A shape no node holds yet is the worker's own, as a threaded load's
+## are. Not its mesh: a mesh made on a worker clashed with the main thread's
+## RIDs.
 func _job(key: Vector4i, recipe: WorldRecipe, solid_only: bool, solid: bool) -> void:
-	var data := TerrainChunkData.build(WorldTerrain.new(recipe), key, solid_only)
+	var t := _take_terrain(recipe)
+	var data := TerrainChunkData.build(t, key, solid_only)
 	if solid:
 		data.shape = shape_of(data)
 	_mutex.lock()
 	_done[key] = data
+	_spare_terrains.append(t)
 	_mutex.unlock()
+
+## A terrain for one job: a spare one, else a new one (no more are ever made
+## than jobs run at once). The job gives it back with its result.
+func _take_terrain(recipe: WorldRecipe) -> WorldTerrain:
+	_mutex.lock()
+	var t: WorldTerrain = _spare_terrains.pop_back() if not _spare_terrains.is_empty() else null
+	if t == null:
+		terrains_made += 1
+	_mutex.unlock()
+	return t if t != null else WorldTerrain.new(recipe)
 
 ## Turns finished chunks into nodes, nearest first, until `deadline`, and at
 ## least one a call so the ground always catches up. Results the focus has
@@ -543,11 +571,7 @@ func _prune_chunks() -> void:
 			_easing[k] = _easing.get(k, 1.0)
 			_ease_dir[k] = -1.0
 			continue
-		(_chunks[k] as Node).queue_free()
-		_chunks.erase(k)
-		_hidden.erase(k)
-		_easing.erase(k)
-		_ease_dir.erase(k)
+		_let_go_chunk(k)
 	_faded.clear()
 	# Whether some ancestor is drawn, each ancestor worked out once (Task 7b:
 	# walking every chunk to the root, and setting every chunk's `visible`,
@@ -565,6 +589,35 @@ func _prune_chunks() -> void:
 				_hidden.erase(k)
 				if _drawn_over(k, drawn):
 					_start_ease(k)
+
+## Lets go of the drawn chunk `key`: kept hidden (in _kept) while it is split,
+## its ground drawn finer now, else freed.
+func _let_go_chunk(key: Vector4i) -> void:
+	var m := _chunks[key] as MeshInstance3D
+	_chunks.erase(key)
+	_hidden.erase(key)
+	_easing.erase(key)
+	_ease_dir.erase(key)
+	if not _split.has(key):
+		m.queue_free()
+		return
+	m.visible = false
+	m.set_instance_shader_parameter(EASE_PARAM, 1.0)
+	_kept[key] = m
+
+## After a selection: each kept chunk that is a leaf again is drawn again (hidden
+## till the next prune shows it, as a chunk just made is), with no build; each
+## no longer split is freed.
+func _take_back_kept() -> void:
+	for k: Vector4i in _kept.keys():
+		if _leaf_set.has(k):
+			_chunks[k] = _kept[k]
+			_hidden[k] = true
+			_prune_due = true
+			_kept.erase(k)
+		elif not _split.has(k):
+			(_kept[k] as Node).queue_free()
+			_kept.erase(k)
 
 ## The nearest ancestor of `key` that is a leaf (in `wanted`), or (-1, -1, -1, -1).
 func _leaf_above(key: Vector4i, wanted: Dictionary) -> Vector4i:

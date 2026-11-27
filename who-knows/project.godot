@@ -179,3 +179,7 @@ jump={
 3d/default_gravity=0.0
 3d/default_linear_damp=0.0
 3d/default_angular_damp=0.0
+
+[threading]
+
+worker_pool/low_priority_thread_ratio=0.42

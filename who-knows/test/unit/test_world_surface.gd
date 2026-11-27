@@ -1385,3 +1385,72 @@ func test_a_still_focus_asks_for_the_nearest_first():
 	var near := _leaf_toward(s, Vector3(0, 0, -1), 100.0)
 	var far := _leaf_toward(s, Vector3(0, 0, -1), 600.0)
 	assert_lt(s._rank(near), s._rank(far))
+
+# --- build cost (the wadis land spec §8.4, Task 19) -------------------------------
+
+## A job takes a terrain no other job is using and gives it back with its
+## result: making one cost ~8 ms on WADIS, a third of a chunk's build, and
+## every chunk made one. So a world's jobs make no more terrains than run at
+## once, however many chunks they build.
+func test_the_jobs_use_their_terrains_again():
+	var s := _surface_on(_wadis(), 30.0, Vector3.ZERO)
+	s.finish()
+	assert_gt(s.chunk_count(), WorldSurface.MAX_JOBS * 4, "many chunks built")
+	assert_between(s.terrains_made, 1, WorldSurface.MAX_JOBS)
+
+## A terrain that has built other chunks (coarse and fine, here and far off)
+## builds the same chunk to the bit as a new one: nothing a build leaves in it
+## (its lazy noises, its plan's scratch fields) changes the ground.
+func test_a_used_terrain_builds_what_a_new_one_does():
+	var used := WorldTerrain.new(_wadis())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 19
+	var depth := CubeSphere.depth_for(used.radius)
+	var keys: Array[Vector4i] = []
+	for i in 6:
+		keys.append(CubeSphere.key_for(_random_dir(rng), [depth, depth - 3, depth - 6][i % 3]))
+	for k in keys:
+		var again := TerrainChunkData.build(used, k)
+		var fresh := TerrainChunkData.build(WorldTerrain.new(_wadis()), k)
+		assert_eq(again.positions, fresh.positions, "%s positions" % k)
+		assert_eq(again.colours, fresh.colours, "%s colours" % k)
+		assert_eq(again.ease_by, fresh.ease_by, "%s ease" % k)
+		assert_eq(again.faces, fresh.faces, "%s faces" % k)
+
+## Flown on, every level splits ahead and merges behind. A drawn chunk let go
+## of because it is split is kept hidden, out of the drawn chunks, and drawn
+## again with no build once it is a leaf again; once it is no longer split
+## either, it is freed (Task 19: those merges were about one drawn build in six).
+func test_a_chunk_split_away_is_drawn_again_with_no_build():
+	var s := _surface(300.0)
+	s.finish()
+	var p := _planet()
+	s.update(_above(p, s, 20.0))
+	s.finish()
+	var kept: Array = s._kept.keys()
+	assert_gt(kept.size(), 0, "chunks split away are kept")
+	for k: Vector4i in kept:
+		assert_true(s._split.has(k), "%s is split" % k)
+		assert_false(s._chunks.has(k), "%s is not among the drawn chunks" % k)
+		assert_false((s._kept[k] as MeshInstance3D).visible, "%s is hidden" % k)
+		assert_true((s._kept[k] as Node).is_in_group(Universe.EXTERIOR_SPACE), "%s shifts" % k)
+	# Climbing back: each kept chunk is drawn again the moment it is a leaf.
+	var back := {}
+	var alt := 20.0
+	while alt < 3000.0:
+		alt += 40.0
+		s.update(_above(p, s, alt))
+		for k: Vector4i in kept:
+			if s._leaf_set.has(k) and not back.has(k):
+				back[k] = true
+				assert_true(s._chunks.has(k), "%s is drawn again" % k)
+				assert_false(s._jobs.has(k), "%s is not built again" % k)
+	assert_gt(back.size(), 0, "some are leaves again")
+	s.finish()
+	assert_eq(s.visible_chunks().size(), s.leaves.size(), "every leaf drawn once")
+	for k: Vector4i in s._kept:
+		assert_true(s._split.has(k), "only split chunks stay kept")
+	s.update(_above(p, s, 80000.0))
+	s.finish()
+	for k: Vector4i in kept:
+		assert_false(s._kept.has(k) and not s._split.has(k), "%s is freed once no longer split" % k)
