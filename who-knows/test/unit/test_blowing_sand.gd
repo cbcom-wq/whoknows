@@ -175,6 +175,49 @@ func test_it_stops_when_you_leave_the_desert():
 	assert_false(_sand.emitting, "no sand by a world that is not a desert")
 	assert_eq(_sand.amount_ratio, 0.0)
 
+## Altitude is to the water over the sea (Task 20), so 5 m over open sea would
+## read as low: the sand stays on land and beach.
+func test_none_blows_over_open_sea():
+	var p3 := _body(&"p3")
+	await _set_down(&"p3")
+	assert_true(_sand.emitting, "sand on the land first")
+	var t := _where().terrain_of(p3)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var sea := Vector3.ZERO
+	for i in 20000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() > 0.1 and d.length() <= 1.0 and t.height_at(d.normalized()) < t.sea_level - 100.0:
+			sea = d.normalized()
+			break
+	assert_ne(sea, Vector3.ZERO, "open sea found")
+	var centre := _universe.to_engine(p3.point)
+	var along := sea.cross(Vector3.UP if absf(sea.y) < 0.9 else Vector3.RIGHT).normalized()
+	_ship.exterior.global_transform = Transform3D(Basis(along, sea, along.cross(sea).normalized()),
+		centre + sea * (p3.radius + t.sea_level + 5.0))
+	var p := _ship.exterior.global_position
+	_universe.shift(Vector3(snappedf(p.x, Universe.STEP), snappedf(p.y, Universe.STEP), snappedf(p.z, Universe.STEP)))
+	_root.star_system.place_all()
+	_where().look()
+	await wait_physics_frames(2)
+	assert_lt(_where().altitude(), BlowingSand.SAND_LOW, "low over the water, by the water's altitude")
+	assert_false(_sand.emitting, "no sand over open sea")
+	assert_eq(_sand.amount_ratio, 0.0)
+	assert_true(BlowingSand.over_water(t, sea))
+	await _move_over(p3, _dir_on_land(t), 2.0)
+	assert_true(_sand.emitting, "it blows again over land")
+
+## A unit direction whose ground is well above sea level.
+func _dir_on_land(t: WorldTerrain) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	for i in 20000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() > 0.1 and d.length() <= 1.0 and t.height_at(d.normalized()) > t.sea_level + 20.0 				and absf(d.normalized().dot(t.wind_axis)) < 0.5:
+			return d.normalized()
+	fail_test("no land found")
+	return Vector3.UP
+
 ## Wadoo spec §10: no sand blows under a roof; the streaks went through the
 ## queen's hall's walls. The flight scene says where a roof is (`sheltered`).
 func test_none_blows_under_a_roof():

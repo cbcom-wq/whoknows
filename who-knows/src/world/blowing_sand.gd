@@ -5,7 +5,9 @@ extends GPUParticles3D
 ## streaks of sand close to you, on foot and flying low, over a desert's
 ## ground, blowing along the world's wind (WorldTerrain.wind_at). Full in
 ## thick air below SAND_LOW over the ground, thinning to nothing by SAND_TOP,
-## never off a desert or in air under SAND_AIR (strength()).
+## never off a desert or in air under SAND_AIR (strength()), and never over
+## open water: altitude is to the water there (Whereabouts.over), so the ground
+## under the focus must stand above sea level (over_water()).
 ##
 ## One emitter for the whole system, made by StarSystem beside SpaceDust and
 ## fed by Whereabouts. Each physics tick it sets how many streaks blow
@@ -104,6 +106,11 @@ static func strength(desert: bool, air: float, altitude: float) -> float:
 	var low := 1.0 - smoothstep(SAND_LOW, SAND_TOP, altitude)
 	return low * lerpf(SAND_AIR_LEAST, 1.0, clampf(inverse_lerp(SAND_AIR, 1.0, air), 0.0, 1.0))
 
+## Whether the ground under unit direction `up` is under `terrain`'s sea: open
+## water, or a seabed, where no sand blows (beach and land are above it).
+static func over_water(terrain: WorldTerrain, up: Vector3) -> bool:
+	return terrain.sea_level > -INF and terrain.height_at(up) < terrain.sea_level
+
 func _physics_process(_delta: float) -> void:
 	tick()
 
@@ -120,6 +127,8 @@ func tick() -> void:
 			terrain = whereabouts.terrain_of(body)
 		if terrain != null and terrain.archetype == WorldRecipe.Archetype.DUNES:
 			over = whereabouts.over(body)
+		if over != null and over_water(terrain, over.up):
+			over = null
 		if over != null:
 			# Faded out with the dunes toward the wind axis's poles, where the
 			# wind's way spins round the pole (WorldTerrain.pole_fade).
