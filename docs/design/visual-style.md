@@ -651,10 +651,10 @@ the builder's, tuned from renders.
   (`DESERT_PALETTE` 8), which only the desert roll gives (`DRAWN_PALETTES` 8): warm orange sand,
   `ground_low` a14a1c; the dunes' lee faces `dust`, a little darker and redder; the mesa tops
   `ground_high`; risers, towers and steep ground `rock`; a peach horizon `sky_low` and a dusty
-  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below), `pad` and `damp` (the oasis), and `sea_shallow` and `sea_deep` (the sea, below). The `sand`
-  palette is untouched, so worlds that already rolled it keep their look. The hex looks deep
-  because the ground's vertex colours are linear albedo: a14a1c renders as about c88050 in the
-  sun.
+  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below), `pad` and
+  `damp` (the oasis), and `sea_shallow` and `sea_deep` (the sea, below). The `sand` palette is
+  untouched, so worlds that already rolled it keep their look. The hex looks deep because the
+  ground's vertex colours are linear albedo: a14a1c renders as about c88050 in the sun.
 - **Dunes:** long parallel ridges, crests `WorldTerrain.DUNE_WAVE` 600 m apart, up to
   `DUNE_HEIGHT` 40 m, a soft windward side (about 5°) and a steep lee (about 20°,
   `DUNE_LEE` 0.18 of each wave), the crest eased over only about 7 m either side

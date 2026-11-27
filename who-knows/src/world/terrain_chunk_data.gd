@@ -122,8 +122,24 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	if p_key.y == CubeSphere.depth_for(terrain.radius):
 		# The finest chunks are what is solid: their boulders are too.
 		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid).boulder_faces())
-	if wet:
-		c._water(terrain, dirs, heights, drop)
+	if terrain.sea_level > -INF:
+		# Wet where the true ground is under the sea, or where the shape this
+		# chunk eases from is (_coarse_grid): the parent drew water there, and the
+		# ground rising through it must not leave a pit. Water over dry ground sits
+		# hidden under it.
+		var under := PackedByteArray()
+		under.resize(heights.size())
+		var sea_r := terrain.radius + terrain.sea_level
+		for k in heights.size():
+			var g := c._coarse_grid[k]
+			var gx := g.x + float(c.centre.x)
+			var gy := g.y + float(c.centre.y)
+			var gz := g.z + float(c.centre.z)
+			if heights[k] < terrain.sea_level or sqrt(gx * gx + gy * gy + gz * gz) < sea_r:
+				under[k] = 1
+				wet = true
+		if wet:
+			c._water(terrain, dirs, heights, under, drop)
 	c.ease_by.resize(c.positions.size() * 3)
 	for v in c.positions.size():
 		var by := c.coarse[v] - c.positions[v]
@@ -328,7 +344,8 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 ## metres of skirt down its edge where such a quad is on it. Corners are at
 ## radius + sea level along their directions, in 64-bit till the subtraction like
 ## the grid's.
-func _water(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array, drop: float) -> void:
+func _water(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array,
+		under: PackedByteArray, drop: float) -> void:
 	var n := CubeSphere.QUADS
 	var r := terrain.radius + terrain.sea_level
 	var cx := float(centre.x)
@@ -345,7 +362,7 @@ func _water(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 			var i10 := i00 + 1
 			var i01 := i00 + n + 1
 			var i11 := i01 + 1
-			if minf(minf(heights[i00], heights[i10]), minf(heights[i01], heights[i11])) >= terrain.sea_level:
+			if under[i00] + under[i10] + under[i01] + under[i11] == 0:
 				continue
 			_water_tri(terrain, sheet, dirs, heights, i00, i10, i11)
 			_water_tri(terrain, sheet, dirs, heights, i00, i11, i01)

@@ -305,6 +305,29 @@ func _shore_key(t: WorldTerrain, depth: int) -> Vector4i:
 	fail_test("no shore found")
 	return Vector4i.ZERO
 
+## Up to `count` chunks at `depth` on the shoreline: from each shore site that
+## stands on dry ground, out every 5 degrees in 10 m steps to the first ground
+## under the sea (6 km at most), each chunk once.
+func _shore_keys(t: WorldTerrain, depth: int, count: int) -> Array[Vector4i]:
+	var out: Array[Vector4i] = []
+	for s in t.plan.sites:
+		if s.kind != PlanSite.Kind.SHORE or t.height_at(s.dir) < t.sea_level:
+			continue
+		var a := s.dir.cross(Vector3.UP if absf(s.dir.y) < 0.9 else Vector3.RIGHT).normalized()
+		var b := s.dir.cross(a)
+		for k in 72:
+			var way := a * cos(k * PI / 36.0) + b * sin(k * PI / 36.0)
+			for m in range(10, 6000, 10):
+				var d := (s.dir + way * (m / t.radius)).normalized()
+				if t.height_at(d) < t.sea_level:
+					var key := CubeSphere.key_for(d, depth)
+					if not out.has(key):
+						out.append(key)
+					break
+			if out.size() >= count:
+				return out
+	return out
+
 ## The first chunk at `depth`, found along a seeded walk of directions, whose
 ## ground is all more than `under` m under the sea.
 func _deep_key(t: WorldTerrain, depth: int) -> Vector4i:
@@ -391,3 +414,58 @@ func test_a_collision_chunk_carries_its_water_faces_and_no_drawing():
 	var solid := TerrainChunkData.build(t, key, true)
 	assert_eq(solid.water_faces, full.water_faces)
 	assert_eq(solid.positions.size(), 0)
+
+## A quad of `c` whose lowest corner of the parent's shape (_coarse_grid) is at
+## least `by` metres under its lowest true corner: [quad index, the two radii].
+func _quad_under_in_the_parent(c: TerrainChunkData, by: float) -> Array:
+	var n := CubeSphere.QUADS
+	for j in n:
+		for i in n:
+			var low := INF
+			var true_low := INF
+			for o: int in [0, 1, n + 1, n + 2]:
+				var k := j * (n + 1) + i + o
+				low = minf(low, (c._coarse_grid[k] + Vector3(c.centre)).length())
+				true_low = minf(true_low, (c.grid[k] + Vector3(c.centre)).length())
+			if true_low - low > by:
+				return [j * n + i, low, true_low]
+	return []
+
+## Where a chunk eases up from its parent's shape the water must already be
+## there: a quad whose true corners are all over the sea but whose parent's
+## shape was under it draws water (it sits hidden under the ground that rises
+## through it), or the swap pops a pit. WADIS's own coasts have none of these to
+## the centimetre, so the sea is lowered onto a quad of dry, rolling ground.
+func test_water_covers_where_the_parent_shape_was_under_the_sea():
+	var t := WorldTerrain.new(_wadis())
+	var n := CubeSphere.QUADS
+	var depth := CubeSphere.depth_for(t.radius) - 2
+	var found := []
+	var key := Vector4i.ZERO
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for tries in 60:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+		if t.height_at(d) < t.sea_level + 50.0:
+			continue
+		key = CubeSphere.key_for(d, depth)
+		found = _quad_under_in_the_parent(TerrainChunkData.build(t, key), 0.5)
+		if not found.is_empty():
+			break
+	assert_false(found.is_empty(), "a quad whose parent's shape is under its ground")
+	if found.is_empty():
+		return
+	t.sea_level = (float(found[1]) + float(found[2])) * 0.5 - t.radius
+	var c := TerrainChunkData.build(t, key)
+	var level := t.radius + t.sea_level
+	var surely := 0
+	for j in n:
+		for i in n:
+			var low := INF
+			for o: int in [0, 1, n + 1, n + 2]:
+				low = minf(low, (c._coarse_grid[j * (n + 1) + i + o] + Vector3(c.centre)).length())
+				low = minf(low, (c.grid[j * (n + 1) + i + o] + Vector3(c.centre)).length())
+			if low < level - 0.1:
+				surely += 1
+	assert_gt(surely, 0)
+	assert_gte(c.water_faces.size(), surely * 6, "water on every quad with a corner under the sea, in the true ground or the parent's shape")

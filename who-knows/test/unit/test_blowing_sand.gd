@@ -213,7 +213,8 @@ func _dir_on_land(t: WorldTerrain) -> Vector3:
 	rng.seed = 9
 	for i in 20000:
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
-		if d.length() > 0.1 and d.length() <= 1.0 and t.height_at(d.normalized()) > t.sea_level + 20.0 				and absf(d.normalized().dot(t.wind_axis)) < 0.5:
+		if d.length() > 0.1 and d.length() <= 1.0 and t.height_at(d.normalized()) > t.sea_level + 20.0 \
+				and absf(d.normalized().dot(t.wind_axis)) < 0.5:
 			return d.normalized()
 	fail_test("no land found")
 	return Vector3.UP
