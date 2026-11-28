@@ -93,6 +93,27 @@ func ground_altitude_at(p: Vector3) -> float:
 	var t := whereabouts.terrain_of(b) if whereabouts != null else null
 	return t.altitude_of(local) if t != null else local.length() - b.radius
 
+## The sea at `p` (the wadis land spec §7.3), in one lookup of the ground:
+## x is the depth of the water over the ground under it, m (0 where there is no
+## sea, on a world with none and outside every well), y how far `p` is over the
+## water's surface, m (negative under it; 0 where there is no sea). What stands
+## in the sea asks this (SeaWater).
+func sea_at(p: Vector3) -> Vector2:
+	if system == null or universe == null:
+		return Vector2.ZERO
+	var u := universe.to_universe(p)
+	var b := _world_at(system, u)
+	if b == null:
+		return Vector2.ZERO
+	var t := whereabouts.terrain_of(b) if whereabouts != null else null
+	if t == null or t.sea_level == -INF:
+		return Vector2.ZERO
+	var local := u.minus(b.point)
+	if local.is_zero_approx():
+		return Vector2.ZERO
+	var ground := t.height_at(local)
+	return Vector2(maxf(t.sea_level - ground, 0.0), local.length() - (t.radius + maxf(ground, t.sea_level)))
+
 ## Over the ground the collision has (TerrainChunkData.solid_altitude_of: the
 ## finest chunk's triangle under `p`), which at a mesa's or a tower's lip sits
 ## metres under the analytic ground altitude_at reads (final review I1); INF

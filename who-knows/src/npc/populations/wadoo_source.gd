@@ -57,8 +57,11 @@ func _make_site(node: Node3D) -> WadooSite:
 	if design == null or terrain == null:
 		return null
 	_records.clear()
-	return WadooSite.new(node, design.layout(), float(node.get_meta(&"water_radius", 0.0)),
+	var site := WadooSite.new(node, design.layout(), float(node.get_meta(&"water_radius", 0.0)),
 		PlaceField.ground_fn(design, terrain), design.frame().inverse() * -PlaceField.origin_of(design, terrain), PLACE)
+	# The people keep out of water over their knees (WorldTerrain.KNEE).
+	site.dry = func(at: Vector2) -> bool: return terrain.dry_enough(design.local_dir(at.x, at.y, terrain.radius))
+	return site
 
 func _near(director: NpcDirector, node: Node3D) -> bool:
 	for a: Node3D in director.anchors():

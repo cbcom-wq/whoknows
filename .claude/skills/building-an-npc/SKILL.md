@@ -97,6 +97,11 @@ Do these in order. Each names the check that proves it.
    ledger's dead records. Turn a site-local point into a direction with `RockDetail.dir_of`, never
    `normalized()` (the rock is stretched). Proof: `test_rock_life.gd` (and its golden file for the
    skitters), a recipe test as `test_limpet_beds.gd`.
+   **On a world with a sea, keep people out of water over their knees.** `WorldTerrain.KNEE` (0.5 m)
+   and `dry_enough(dir)` say where; a site's `open(p)` must be false there (`WadooSite.dry`, a
+   `Callable(Vector2) -> bool` that `WadooSource` sets from the terrain, cached on the 1 m ground
+   grid). Wadoo has no water near it, so nothing changes there. Proof: a test that `open` is false
+   with a wet `dry` (`test_wadoo_site.gd`), and `test_npc_catalog.gd` still green.
 3. **Wire a source into the right director** (`sources`), or make a director for a new space
    (holder that never moves, `catalog`, `bus`, `rule`, `max_live`, `cameras` outside). Proof: a
    director test with a fake source and site (as `test_npc_director.gd`), then the real scene.

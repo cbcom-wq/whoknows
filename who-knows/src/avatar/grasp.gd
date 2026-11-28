@@ -265,9 +265,10 @@ func throw(amount: float) -> void:
 	changed.emit()
 	_report_if_outside(thrown)
 
-## Lets go, or stows the item if you are aiming at a fitting stow point.
+## Lets go, or stows the item if you are aiming at a fitting stow point. Not
+## while treading water: what you let go of would sink out of reach.
 func drop() -> void:
-	if mode == Mode.EMPTY:
+	if mode == Mode.EMPTY or (_body is Avatar and (_body as Avatar).treading):
 		return
 	var point := stow_target()
 	var dropped := item

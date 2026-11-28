@@ -78,6 +78,18 @@ func test_homes_are_houses():
 		assert_true(_reaches(door["at"]), "%s can walk home" % p["name"])
 		assert_ne(WadooCast.record(n, _layout).home, Vector3.ZERO)
 
+## Water over their knees is no place to walk (Task 23): open ground stays open
+## where the terrain says it is dry enough, and shuts where it does not.
+func test_open_is_false_where_the_water_is_over_the_knee():
+	var hub := _hub()
+	assert_true(_site.open(hub), "open with no water to ask")
+	_site.dry = func(_at: Vector2) -> bool: return true
+	assert_true(_site.open(hub), "and where it is dry")
+	var wet := WadooSite.new(_node, _layout, POOL_RADIUS,
+		func(e: float, n: float) -> Vector3: return Vector3(e, SLOPE * e, -n))
+	wet.dry = func(_at: Vector2) -> bool: return false
+	assert_false(wet.open(hub), "shut where it is wet")
+
 func test_spots_open():
 	for kind: StringName in WadooSite.SPOT_KINDS:
 		assert_gt(_site.spots(kind).size(), 0, "there is somewhere to %s" % kind)

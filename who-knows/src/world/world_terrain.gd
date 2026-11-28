@@ -682,6 +682,15 @@ func altitude_of(local: Vector3) -> float:
 func surface_at(dir: Vector3) -> float:
 	return maxf(height_at(dir), sea_level)
 
+## How deep the water may be over the ground and still be somewhere to walk for
+## the people of a world (knee height, m).
+const KNEE := 0.5
+
+## True where there is no water over KNEE at `dir`: a world site's `open(p)` is
+## false where it is not. Always true on a world with no sea.
+func dry_enough(dir: Vector3) -> bool:
+	return sea_level == -INF or sea_level - height_at(dir) <= KNEE
+
 ## The colour of the water over the ground at unit direction `dir` (the wadis
 ## land spec §7.2): the desert palette's sea_shallow where the seabed is at sea
 ## level, sea_deep SEA_COLOUR_DEEP metres under it, in SpacePalette.SHADES steps
