@@ -1369,6 +1369,159 @@ func test_a_merge_over_two_levels_eases_down_and_the_ancestor_fades_in():
 	assert_false(s._chunks.has(lg[1]), "the grandchild is gone")
 	assert_true(s.visible_chunks().has(lg[0]), "the ancestor shows")
 
+# --- coming into focus by distance (the wadis land spec §8.6) -------------------
+
+## The directions to the middles of the plan's cells (its nodes at
+## PlanMap.PLAN_DEPTH) with the most height under them and the least: its
+## steepest node, and its flattest.
+func _steepest_and_flattest(plan: WorldPlan) -> Array[Vector3]:
+	var depth := PlanMap.PLAN_DEPTH
+	var n := 1 << depth
+	var most := -INF
+	var least := INF
+	var steep := Vector3.UP
+	var flat := Vector3.UP
+	for f in CubeSphere.FACES:
+		for y in n:
+			for x in n:
+				var key := Vector4i(f, depth, x, y)
+				var b := plan.bounds_of(key)
+				var span := b.y - b.x
+				if span > most:
+					most = span
+					steep = (CubeSphere.node_bound(key, 1.0, 0.0)[0] as Vector3).normalized()
+				if span < least:
+					least = span
+					flat = (CubeSphere.node_bound(key, 1.0, 0.0)[0] as Vector3).normalized()
+	gut.p("the plan's steepest cell has %.0f m of height under it, its flattest %.1f m" % [most, least])
+	return [steep, flat]
+
+## The furthest `key` is ever split at: from fresh at its split factor, and kept
+## split by its hysteresis till its merge factor (WorldSurface.split_factor).
+func _splits_at(s: WorldSurface, key: Vector4i) -> float:
+	var r := s.terrain.radius
+	return maxf(WorldSurface.split_factor(key, r, s.terrain.plan, false),
+		WorldSurface.split_factor(key, r, s.terrain.plan, true)) * CubeSphere.edge_m(r, key.y)
+
+## The nearest a split of `key` happens: from fresh, at its split factor.
+func _splits_from(s: WorldSurface, key: Vector4i) -> float:
+	var r := s.terrain.radius
+	return WorldSurface.split_factor(key, r, s.terrain.plan, false) * CubeSphere.edge_m(r, key.y)
+
+func test_a_chunk_at_its_band_far_end_draws_its_parents_shape():
+	var s := _surface_on(_wadis(), 300.0, Vector3.ZERO)
+	s.finish()
+	var k := Vector4i(-1, -1, -1, -1)
+	for leaf in s.leaves:
+		if leaf.y > 0:
+			k = leaf
+			break
+	var band := s.morph_band(k)
+	assert_lt(band.x, band.y, "near before far")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.y), 0.0, "at the far end: the parent's shape")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.y + 100.0), 0.0, "and beyond it")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.x), 1.0, "at the near end: its own")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.x * 0.5), 1.0, "and nearer")
+	var mid := WorldSurface.drawn_ease(1.0, band, (band.x + band.y) * 0.5)
+	assert_almost_eq(mid, 0.5, 1e-6, "halfway, half")
+	assert_eq(WorldSurface.drawn_ease(0.25, band, band.x), 0.25, "the timer's ease when it is the lesser")
+	# The chunk carries its band, and what the shader moves its vertices by.
+	var m := s._chunks[k] as MeshInstance3D
+	assert_almost_eq(float(m.get_instance_shader_parameter(WorldSurface.BAND_NEAR_PARAM)), band.x, 1e-3)
+	assert_almost_eq(float(m.get_instance_shader_parameter(WorldSurface.BAND_FAR_PARAM)), band.y, 1e-3)
+	var data := TerrainChunkData.build(s.terrain, k)
+	var arrays := WorldSurface.mesh_of(data).surface_get_arrays(0)
+	assert_eq(arrays[Mesh.ARRAY_CUSTOM0], data.ease_by)
+	assert_eq(arrays[Mesh.ARRAY_CUSTOM1], data.ease_normal)
+	# At ease 0 a vertex is drawn where its parent's surface has it.
+	for v in range(0, data.positions.size(), 97):
+		var by := Vector3(data.ease_by[v * 3], data.ease_by[v * 3 + 1], data.ease_by[v * 3 + 2])
+		assert_almost_eq(data.positions[v] + by, data.coarse[v], Vector3.ONE * 1e-3)
+
+## A surface on WADIS set up and nothing built: its rules, to ask.
+func _wadis_rules() -> WorldSurface:
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	autofree(s)
+	return s
+
+func test_a_chunk_is_its_own_shape_before_it_splits():
+	var s := _wadis_rules()
+	for d in _steepest_and_flattest(s.terrain.plan):
+		for depth in s.depth_max + 1:
+			var k := CubeSphere.key_for(d, depth)
+			assert_gt(s.morph_band(k).x, _splits_at(s, k), "%s: its own shape out past where it splits" % k)
+
+func test_the_band_ends_inside_the_parents_split():
+	var s := _wadis_rules()
+	for d in _steepest_and_flattest(s.terrain.plan):
+		for depth in range(1, s.depth_max + 1):
+			var k := CubeSphere.key_for(d, depth)
+			var band := s.morph_band(k)
+			assert_lte(band.y, _splits_from(s, CubeSphere.parent(k)), "%s: its parent's shape where its parent splits" % k)
+			assert_lt(band.x, band.y, "%s: near before far" % k)
+
+## The ease the ground draws at a sample of every shown chunk's vertices (the
+## shader's CPU twin, by the eye on the shared material), and the eye: [eye, eases].
+func _drawn_eases(s: WorldSurface) -> Array:
+	var eye: Vector3 = WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM)
+	var eases := PackedFloat32Array()
+	for k in s.visible_chunks():
+		var m := s._chunks[k] as MeshInstance3D
+		var positions: PackedVector3Array = m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var band := s.morph_band(k)
+		for v in range(0, positions.size(), 61):
+			eases.append(WorldSurface.drawn_ease(s.ease_of(k), band, eye.distance_to(m.global_position + positions[v])))
+	return [eye, eases]
+
+func test_hovering_still_nothing_eases():
+	var s := _surface_on(_wadis(), 200.0, Vector3.ZERO)
+	s.finish()
+	var focus := _universe.to_universe(_universe.focus.global_position)
+	s._process(1.0 / 60.0)
+	var before := _drawn_eases(s)
+	assert_almost_eq(before[0] as Vector3, _universe.focus.global_position, Vector3.ONE * 1e-3,
+		"with no camera, the eye is the focus")
+	var shown := s.visible_chunks()
+	for tick in 180:
+		s.update(focus)
+		s._process(1.0 / 60.0)
+		assert_true(s._easing.is_empty(), "tick %d: no timer ease runs" % tick)
+	assert_eq(s.visible_chunks(), shown, "the same chunks shown")
+	var after := _drawn_eases(s)
+	assert_eq(after[0], before[0], "the eye has not moved")
+	assert_eq(after[1], before[1], "no vertex's ease has changed")
+
+## Aboard, you see the outside through the canopy (CanopyPortal): the camera
+## under the interior stands where the interior never moves, so the eye is the
+## ship's canopy camera; outside it (the chase camera) the eye is the camera.
+func test_the_eye_aboard_is_the_canopy_camera():
+	var holder := Node3D.new()
+	add_child_autofree(holder)
+	var ship: Ship = load("res://scenes/ship.tscn").instantiate()
+	ship.interior_slot = 3
+	holder.add_child(ship)
+	var inside := Camera3D.new()
+	ship.interior.add_child(inside)
+	inside.make_current()
+	assert_eq(WorldSurface.outside_camera(get_viewport()), ship.canopy_camera, "aboard: the canopy's")
+	ship.chase_camera.make_current()
+	assert_eq(WorldSurface.outside_camera(get_viewport()), ship.chase_camera, "outside: its own")
+	ship.chase_camera.clear_current()
+
+func test_the_eye_follows_a_shift():
+	var s := _surface_on(_wadis(), 200.0, Vector3.ZERO)
+	s.finish()
+	s._process(1.0 / 60.0)
+	var eye: Vector3 = WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM)
+	_universe.shift(Vector3(2000, 0, -1000))
+	assert_almost_eq(WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM) as Vector3,
+		eye - Vector3(2000, 0, -1000), Vector3.ONE * 1e-3, "moved with everything outside")
+
 # --- asking ahead (the wadis land spec §8.4) ------------------------------------
 
 ## A surface on WADIS with the focus `altitude` m over its ground, moving at

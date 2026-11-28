@@ -34,6 +34,14 @@ var ease_by := PackedFloat32Array()
 ## much more room while it eases.
 var ease_reach := 0.0
 var normals := PackedVector3Array()
+## Parallel to `normals`, three floats a vertex: the normal of the parent's
+## drawn triangle each vertex lies on in `coarse` (every one of this chunk's
+## triangles lies in one of its parent's), which the easing shader blends from
+## to `normals` by the same amount as the shape (Mesh.ARRAY_CUSTOM1; the wadis
+## land spec §8.6). A skirt's and the water's are their own. Empty for collision.
+var ease_normal := PackedFloat32Array()
+## The same, as vectors, while the chunk is built.
+var _coarse_normals := PackedVector3Array()
 var colours := PackedColorArray()
 ## For collision: the ground's triangles, relative to centre, and at the
 ## world's finest depth its boulders' after them (GroundCover).
@@ -157,12 +165,18 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		if wet:
 			c._water(terrain, dirs, heights, under, drop)
 	c.ease_by.resize(c.positions.size() * 3)
+	c.ease_normal.resize(c.positions.size() * 3)
 	for v in c.positions.size():
 		var by := c.coarse[v] - c.positions[v]
 		c.ease_by[v * 3] = by.x
 		c.ease_by[v * 3 + 1] = by.y
 		c.ease_by[v * 3 + 2] = by.z
 		c.ease_reach = maxf(c.ease_reach, by.length())
+		var was := c._coarse_normals[v]
+		c.ease_normal[v * 3] = was.x
+		c.ease_normal[v * 3 + 1] = was.y
+		c.ease_normal[v * 3 + 2] = was.z
+	c._coarse_normals = PackedVector3Array()
 	return c
 
 ## The middle of `key`'s ground, body-local, rounded to whole metres: what a
@@ -333,6 +347,16 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 	coarse.append_array(PackedVector3Array([ca, cb, cc]))
 	normals.append_array(PackedVector3Array([normal, normal, normal]))
 	colours.append_array(PackedColorArray([colour, colour, colour]))
+	# The parent's triangle this one lies in has the coarse corners on it: its
+	# normal, wound as this one is (and outward, should the ease fold it).
+	var was := normal
+	if ca != a or cb != b or cc != c:
+		var coarse_cross := (cb - ca).cross(cc - ca)
+		if coarse_cross.length_squared() > 0.0:
+			was = -coarse_cross.normalized()
+			if was.dot(out) < 0.0:
+				was = -was
+	_coarse_normals.append_array(PackedVector3Array([was, was, was]))
 
 ## A skirt below the edge from grid point `ip` to `iq`, both ways round so
 ## it hides a crack whichever side it is seen from.
@@ -354,6 +378,7 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	coarse.append_array(PackedVector3Array([cp, cq, cq2, cp, cq2, cp2, cp, cq2, cq, cp, cp2, cq2]))
 	for k in 12:
 		normals.append(normal)
+		_coarse_normals.append(normal)
 		colours.append(colour)
 
 ## The water over every quad of the chunk with a corner under sea level, `drop`
@@ -416,6 +441,7 @@ func _water_tri(terrain: WorldTerrain, sheet: PackedVector3Array, dirs: PackedVe
 	positions.append_array(PackedVector3Array([a, b, c]))
 	coarse.append_array(PackedVector3Array([a, b, c]))
 	normals.append_array(PackedVector3Array([normal, normal, normal]))
+	_coarse_normals.append_array(PackedVector3Array([normal, normal, normal]))
 	colours.append_array(PackedColorArray([colour, colour, colour]))
 
 ## A skirt below the water's edge from sheet point `ip` to `iq`, both ways round
@@ -433,4 +459,5 @@ func _water_skirt(terrain: WorldTerrain, sheet: PackedVector3Array, dirs: Packed
 	coarse.append_array(skirt)
 	for k in 12:
 		normals.append(normal)
+		_coarse_normals.append(normal)
 		colours.append(colour)

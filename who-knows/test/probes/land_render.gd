@@ -23,6 +23,14 @@ extends "res://test/probes/desert_render.gd"
 #              the water (canyon_beach); the starter let go over the sea with
 #              assist off, resting on the water (hull_on_water); and you on foot
 #              wading out to the chest (wade_chest)
+#   a butte    (set `butte`, alone: not in `all`; Task 24a, spec §8.6) flown
+#              toward from BUTTE_FROM to BUTTE_TO m off at the speed limit,
+#              BUTTE_OVER m up, looking at it, a frame every BUTTE_EVERY s saved
+#              as land_butte_approach_<nnn>.png; and every frame the height the
+#              ground is drawn at, at points on its top, edge and face, so a jump
+#              or a slide of the drawn butte is a number (the drawn ease is the
+#              timer's, and on a tree with WorldSurface.morph_band the lesser of
+#              it and the distance's, as the shader draws it)
 #
 # Each view is held by the starter 120 m behind the camera with the hull's layer
 # culled, the frame rate is read seated there, and the render is the probe's own
@@ -62,6 +70,18 @@ const SKIM_OVER := 30.0
 const FLOAT_SECONDS := 25.0
 const AT_REST := 0.3
 const CHEST_DEEP := 1.15
+## The butte approach: from and to how far off its middle, m; how high over the
+## highest ground within FLIGHT_WINDOW samples either side, m; a frame every this
+## many seconds of flight; the sun at least this high over it, deg (else the
+## highest there is); a drawn height's change within one frame over this many
+## metres, the eye moving less than BUTTE_JUMP_FLOWN m, counts as a jump.
+const BUTTE_FROM := 4000.0
+const BUTTE_TO := 200.0
+const BUTTE_OVER := 60.0
+const BUTTE_EVERY := 0.25
+const BUTTE_SUN := 30.0
+const BUTTE_JUMP := 0.5
+const BUTTE_JUMP_FLOWN := 3.0
 ## The sheet: tiles 3 across, each this many pixels.
 const SHEET_COLUMNS := 3
 const SHEET_TILE := Vector2i(640, 360)
@@ -85,8 +105,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea"]:
-		print("land    no set called %s: views, flights, sea or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte"]:
+		print("land    no set called %s: views, flights, sea, butte or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -103,6 +123,8 @@ func _run() -> void:
 		await _flights()
 	if which in ["all", "sea"]:
 		await _sea_views()
+	if which == "butte":
+		await _butte_approach()
 	await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
@@ -636,6 +658,258 @@ func _wade(site: Vector3, fall: Vector3, relit: bool) -> void:
 	_fps_by["wade_chest"] = await _reading_for("on foot wading to the chest", 3.0)
 	await _shot("wade_chest")
 	restore.call()
+
+# --- toward a butte (Task 24a) ------------------------------------------------------
+
+## The tall butte (not a small mesa) to fly toward and the way out from it to
+## start along: [butte, way], or [] if none. Open ground all the way (plains or
+## dunes from its reach to past BUTTE_FROM, clear of every other butte's reach),
+## the sun at least BUTTE_SUN up over it if any is, and of those the one with the
+## sun highest and most behind the eye.
+func _butte_pick() -> Array:
+	var p := _terrain.plan
+	var r := _planet.radius
+	var best := []
+	var best_score := -INF
+	for b: Dictionary in p.shapes.buttes:
+		if b.mesa:
+			continue
+		var d: Vector3 = b.dir
+		var sun := _sun_up(d)
+		for k in 16:
+			var a := TAU * k / 16.0
+			var w: Vector3 = (b.east as Vector3) * cos(a) + (b.north as Vector3) * sin(a)
+			var open := true
+			var m := float(b.reach)
+			while open and m <= BUTTE_FROM + 300.0:
+				var q := _off(d, w, m)
+				var land := p.land_at(q)
+				open = land == WorldPlan.Land.PLAINS or land == WorldPlan.Land.DUNES
+				for o: Dictionary in p.shapes.buttes:
+					if open and o != b and q.angle_to(o.dir) * r < float(o.reach):
+						open = false
+				m += 100.0
+			if not open:
+				continue
+			var score := minf(sun, 60.0) + 20.0 * _sun_way_at(d).dot(w) + (1000.0 if sun >= BUTTE_SUN else 0.0)
+			if score > best_score:
+				best_score = score
+				best = [b, w]
+	return best
+
+## Flown toward the butte _butte_pick gives, from BUTTE_FROM to BUTTE_TO m off
+## its middle at the speed limit, BUTTE_OVER m over the highest ground near the
+## way, the probe's camera on the hull looking at the butte's middle; a frame
+## every BUTTE_EVERY s of flight. Every frame the drawn height at _butte_points,
+## and at the end each point's largest change within a frame and within any
+## half second, and every frame where one changed by more than BUTTE_JUMP m.
+func _butte_approach() -> void:
+	var pick := _butte_pick()
+	if pick.is_empty():
+		_check(false, "butte_approach: a butte with open ground before it")
+		return
+	var b: Dictionary = pick[0]
+	var w: Vector3 = pick[1]
+	var d: Vector3 = b.dir
+	var step := ROUTE_STEP
+	var dirs := PackedVector3Array()
+	var m := BUTTE_FROM
+	while m >= BUTTE_TO:
+		dirs.append(_off(d, w, m))
+		m -= step
+	var ground := PackedFloat32Array()
+	for q in dirs:
+		ground.append(_terrain.height_at(q))
+	var height := PackedFloat32Array()
+	for i in dirs.size():
+		var hi := -INF
+		for j in range(maxi(i - FLIGHT_WINDOW, 0), mini(i + FLIGHT_WINDOW, dirs.size() - 1) + 1):
+			hi = maxf(hi, ground[j])
+		height.append(hi + BUTTE_OVER)
+	var target_h := float(b.top) - float(b.height) * 0.5
+	var points := _butte_points(b, w)
+	print("butte   %s %.0f m tall, top %.0f m over the radius, radius %.0f m, reach %.0f m; the sun %.1f deg up over it, %.0f deg round from behind the eye; flown from %.0f to %.0f m off, %.0f m over the highest ground near the way, %d points watched" % [
+		"mesa" if b.mesa else "butte", float(b.height), float(b.top), float(b.radius), float(b.reach), _sun_up(d),
+		rad_to_deg(acos(clampf(_sun_way_at(d).dot(w), -1.0, 1.0))), BUTTE_FROM, BUTTE_TO, BUTTE_OVER, points.size()])
+	await _hold_at(dirs[0], height[0] - ground[0], -w)
+	await _seconds(2.0)
+	await _ground_built()
+	var computer := _starter.flight_computer
+	var speed := computer.speed_limit_now()
+	var total := BUTTE_FROM - BUTTE_TO
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.name = "ProbeCamera"
+		_cam.far = BodyProxy.VIEW_FAR
+		_scene.add_child(_cam)
+		_cam.add_to_group(Universe.EXTERIOR_SPACE)
+	_cam.cull_mask = 1
+	var was := root.get_viewport().get_camera_3d()
+	var flown := [0.0]
+	var pose := func() -> void:
+		var f := minf(float(flown[0]), total) / step
+		var i := mini(int(f), dirs.size() - 2)
+		var t := clampf(f - i, 0.0, 1.0)
+		var at := dirs[i].slerp(dirs[i + 1], t)
+		var h := lerpf(height[i], height[i + 1], t)
+		_starter.exterior.global_transform = Transform3D(_level(at, -w),
+			_centre() + at * (_planet.radius + h - 3.0 + _starter.stance_depth()))
+		var eye := _pt(at, h)
+		_cam.global_transform = Transform3D(Basis.looking_at(_pt(d, target_h) - eye, _up(eye)), eye)
+	var fly := func() -> void:
+		flown[0] = float(flown[0]) + speed / Engine.physics_ticks_per_second
+		pose.call()
+	pose.call()
+	_cam.current = true
+	await _frames(3)
+	physics_frame.connect(fly)
+	var drawn: Array[PackedFloat32Array] = []
+	var off := PackedFloat32Array()
+	var stamp := PackedFloat32Array()
+	var t0 := Time.get_ticks_usec()
+	var next_shot := 0.0
+	var shots := 0
+	var frames := 0
+	var saving: Array[int] = []
+	while float(flown[0]) < total:
+		await RenderingServer.frame_post_draw
+		frames += 1
+		var row := PackedFloat32Array()
+		for q in points:
+			row.append(_drawn_height(q))
+		drawn.append(row)
+		off.append(BUTTE_FROM - minf(float(flown[0]), total))
+		stamp.append((Time.get_ticks_usec() - t0) / 1e6)
+		var flight_s := float(flown[0]) / speed
+		if flight_s >= next_shot:
+			# Written on a worker: on this thread each took a hitch long enough
+			# to fly 17 m in one frame.
+			var file := "%s/land_butte_approach_%03d.png" % [_out, shots]
+			var image := root.get_viewport().get_texture().get_image()
+			saving.append(WorkerThreadPool.add_task(func() -> void: image.save_png(file), false, "butte frame"))
+			shots += 1
+			next_shot += BUTTE_EVERY
+	physics_frame.disconnect(fly)
+	for id in saving:
+		WorkerThreadPool.wait_for_task_completion(id)
+	_cam.current = false
+	if was != null:
+		was.current = true
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	var secs := (Time.get_ticks_usec() - t0) / 1e6
+	print("butte   %d frames in %.1f s (%.0f fps) at %.1f m/s, %d saved as %s/land_butte_approach_NNN.png" % [
+		frames, secs, frames / secs, speed, shots, _out])
+	_butte_report(points.size(), drawn, off, stamp)
+
+## Where the drawn butte is watched: its middle, and toward the eye (along `w`)
+## half way out on its top, at its top's edge, on its face and at its foot; and
+## across, at its top's edge either side.
+func _butte_points(b: Dictionary, w: Vector3) -> PackedVector3Array:
+	var d: Vector3 = b.dir
+	var rad := float(b.radius)
+	var face := float(b.face)
+	var across := d.cross(w).normalized()
+	var out := PackedVector3Array([d, _off(d, w, rad * 0.5), _off(d, w, rad * 0.95), _off(d, w, rad + face * 0.5),
+		_off(d, w, rad + face + 20.0), _off(d, across, rad * 0.95), _off(d, -across, rad * 0.95)])
+	return out
+
+## Per point: its drawn height first and last; the largest change within one
+## frame, and that change per metre flown in the frame (a change tied to the
+## flight is small per metre; a pop is large); and the most within any half
+## second. Every frame where a point's changed by more than BUTTE_JUMP m while
+## the eye moved less than BUTTE_JUMP_FLOWN m is a jump, printed.
+func _butte_report(n: int, drawn: Array[PackedFloat32Array], off: PackedFloat32Array, stamp: PackedFloat32Array) -> void:
+	var names := ["middle", "half out", "top edge", "face", "foot", "edge left", "edge right"]
+	var jumps := 0
+	for k in n:
+		var worst := 0.0
+		var worst_at := 0
+		var steep := 0.0
+		var steep_at := 0
+		var slide := 0.0
+		var slide_at := 0
+		var j := 0
+		for i in range(1, drawn.size()):
+			var dh := absf(drawn[i][k] - drawn[i - 1][k])
+			if is_nan(dh):
+				continue
+			var moved := absf(off[i] - off[i - 1])
+			if dh > worst:
+				worst = dh
+				worst_at = i
+			if dh / maxf(moved, 0.05) > steep:
+				steep = dh / maxf(moved, 0.05)
+				steep_at = i
+			if dh > BUTTE_JUMP and moved < BUTTE_JUMP_FLOWN:
+				jumps += 1
+				print("jump    %s at frame %d, %.0f m off: %.2f m in a frame, the eye %.2f m on (%.2f to %.2f)" % [
+					names[k], i, off[i], dh, moved, drawn[i - 1][k], drawn[i][k]])
+			while stamp[i] - stamp[j] > 0.5:
+				j += 1
+			var lo := INF
+			var hi := -INF
+			for q in range(j, i + 1):
+				lo = minf(lo, drawn[q][k])
+				hi = maxf(hi, drawn[q][k])
+			if hi - lo > slide:
+				slide = hi - lo
+				slide_at = i
+		print("drawn   %-10s %.2f to %.2f m over the radius; most in a frame %.2f m (%.0f m off), most a metre flown %.3f m (%.0f m off), most in half a second %.2f m (%.0f m off)" % [
+			names[k], drawn[0][k], drawn[-1][k], worst, off[worst_at], steep, off[steep_at], slide, off[slide_at]])
+	print("butte   %d jumps (over %.1f m in a frame with the eye under %.0f m on)" % [jumps, BUTTE_JUMP, BUTTE_JUMP_FLOWN])
+
+## The chunk arrays _drawn_height reads, by key: [positions, ease_by].
+var _chunk_arrays := {}
+
+## The height over the radius the ground is drawn at along `d` this frame: in the
+## deepest shown chunk holding it, on the triangle under it, each corner where
+## the shader puts it (its timer's ease, and on a tree with morph_band the
+## lesser of that and its distance's from the camera, by its band). NAN if no
+## chunk shows ground there.
+func _drawn_height(d: Vector3) -> float:
+	var key := CubeSphere.key_for(d, _surface.depth_max)
+	while not (_surface._chunks.has(key) and not _surface._hidden.has(key)):
+		if key.y == 0:
+			return NAN
+		key = CubeSphere.parent(key)
+	var mi := _surface._chunks[key] as MeshInstance3D
+	var arrays: Array = _chunk_arrays.get(key, [])
+	if arrays.is_empty() or arrays[2] != mi:
+		var a := mi.mesh.surface_get_arrays(0)
+		arrays = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_CUSTOM0], mi]
+		_chunk_arrays[key] = arrays
+	var positions: PackedVector3Array = arrays[0]
+	var ease_by: PackedFloat32Array = arrays[1]
+	var n := CubeSphere.QUADS
+	if positions.size() < n * n * 6:
+		return NAN
+	var fuv := CubeSphere.face_uv(d)
+	var rect := CubeSphere.node_rect(key)
+	var st := rect.z / n
+	var fi := (fuv.y - rect.x) / st
+	var fj := (fuv.z - rect.y) / st
+	var i := clampi(floori(fi), 0, n - 1)
+	var j := clampi(floori(fj), 0, n - 1)
+	var v := ((j * n + i) * 2 + (0 if fi - i >= fj - j else 1)) * 3
+	var timer := _surface.ease_of(key)
+	var banded := _surface.has_method("morph_band")
+	var band: Vector2 = _surface.call("morph_band", key) if banded else Vector2.ZERO
+	var eye := _cam.global_position
+	var base := mi.global_position - _centre()
+	var c: Array[Vector3] = []
+	for corner in 3:
+		var at := v + corner
+		var p := positions[at]
+		var e := timer
+		if banded:
+			var s := clampf((band.y - eye.distance_to(mi.global_position + p)) / (band.y - band.x), 0.0, 1.0)
+			e = minf(timer, s * s * (3.0 - 2.0 * s))
+		c.append(base + p + Vector3(ease_by[at * 3], ease_by[at * 3 + 1], ease_by[at * 3 + 2]) * (1.0 - e))
+	var normal := (c[1] - c[0]).cross(c[2] - c[0])
+	var across := normal.dot(d)
+	if absf(across) < 1e-9:
+		return NAN
+	return normal.dot(c[0]) / across - _planet.radius
 
 # --- the sheet -------------------------------------------------------------------
 

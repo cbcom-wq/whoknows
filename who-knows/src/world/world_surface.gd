@@ -66,9 +66,37 @@ const BOUNDS_KEPT := 20000
 const PRUNE_TICKS := 8
 
 ## How long a chunk takes to ease its vertices from its parent's drawn shape to
-## its own (or back), seconds (the wadis land spec §8.2).
+## its own (or back), seconds (the wadis land spec §8.2). Since §8.6 a backstop:
+## a chunk is drawn at the lesser of this ease and its distance's (morph_band),
+## so one shown late, inside its band, still slides in rather than pops.
 const EASE_TIME := 0.5
 const EASE_PARAM := &"ease"
+
+## Coming into focus by distance (the wadis land spec §8.6), the way CDLOD
+## morphs: each vertex of a chunk is drawn in its parent's shape (and light) at
+## or past its band's far end from the eye, in its own at or inside its near end
+## (morph_band), smoothly between. The band's ends, per chunk, are these
+## instance uniforms; the eye is the shared material's EYE_PARAM, an engine
+## position set each frame (and moved by a shift).
+const BAND_NEAR_PARAM := &"band_near"
+const BAND_FAR_PARAM := &"band_far"
+const EYE_PARAM := &"eye"
+## The band of a chunk with no parent (a root): never anything but its own shape.
+const NO_BAND := Vector2(1e20, 2e20)
+## The band's far end is this many of the chunk's edges short of where its
+## parent splits, and its near end BAND_WIDTH edges short of that (never nearer
+## than NEAR_SLACK edges past where the chunk itself merges). On flat ground a
+## vertex is never nearer the eye than the selection's distance to its node (the
+## ground under the node's middle, less its corner chord), so at its parent's
+## split every vertex of a new chunk is at or past the far end; the slack covers
+## a node whose ground rises toward the eye by up to about 0.4 of its edge, and
+## past that the timer above slides in what is left. See morph_band.
+const FAR_SLACK := 0.1
+const BAND_WIDTH := 0.5
+const NEAR_SLACK := 0.1
+## After the canopy has stood its camera this frame (CanopyPortal, 1000), so the
+## eye is where the outside is seen from.
+const EYE_PRIORITY := 1001
 
 ## Tests quieten the floor's warning when they set it off on purpose.
 static var warn_on_floor := true
@@ -128,6 +156,8 @@ var _local := Vector3.ZERO
 ## Where the focus will be AHEAD_S seconds on, from the centre (_local while it
 ## is still or has no body to read a velocity from).
 var _ahead := Vector3.ZERO
+## The eye the ground eases by, as last set: an engine position (_set_eye).
+var _eye := Vector3.ZERO
 
 ## How many times an anchor was lifted out from under the ground.
 var floor_fired := 0
@@ -283,7 +313,7 @@ static func _walk(key: Vector4i, radius: float, relief: float, plan: WorldPlan, 
 	if height_at.is_valid():
 		var up := centre.normalized()
 		ground = up * (radius + float(height_at.call(up)))
-	var factor := MERGE if was_split.has(key) else SPLIT
+	var factor := split_factor(key, radius, plan, was_split.has(key))
 	if key.y < depth_max and maxf(ground.distance_to(local) - float(cached[2]), 0.0) < factor * CubeSphere.edge_m(radius, key.y):
 		split[key] = true
 		var y := key.y + 1
@@ -296,9 +326,47 @@ static func _walk(key: Vector4i, radius: float, relief: float, plan: WorldPlan, 
 	else:
 		leaves.append(key)
 
+## How many of its edges off `key` splits, on a world of `radius` with `plan`
+## (or none): SPLIT, or MERGE once it is `split` (the hysteresis). The one rule
+## the walk splits by and morph_band keeps its bands inside.
+static func split_factor(_key: Vector4i, _radius: float, _plan: WorldPlan, split: bool) -> float:
+	return MERGE if split else SPLIT
+
+## The metres from the eye at which `key`'s chunk is drawn in its own shape
+## (x, near) and in its parent's (y, far), on a world of `radius` with `plan`.
+## The far end is FAR_SLACK edges short of where the parent splits (its split
+## factor from fresh), so at that split a new chunk draws what its parent drew;
+## the near end BAND_WIDTH edges short of the far end, and always NEAR_SLACK
+## edges past where `key` merges (its merge factor, the furthest it is ever
+## split), so it is its own shape round the eye before its children come and
+## when they go. A root's is NO_BAND.
+static func band_of(key: Vector4i, radius: float, plan: WorldPlan) -> Vector2:
+	if key.y == 0:
+		return NO_BAND
+	var edge := CubeSphere.edge_m(radius, key.y)
+	var parent := CubeSphere.parent(key)
+	var far := split_factor(parent, radius, plan, false) * CubeSphere.edge_m(radius, parent.y) - FAR_SLACK * edge
+	var own := maxf(split_factor(key, radius, plan, false), split_factor(key, radius, plan, true)) * edge
+	return Vector2(maxf(far - BAND_WIDTH * edge, own + NEAR_SLACK * edge), far)
+
+## `key`'s band on this surface's world (band_of).
+func morph_band(key: Vector4i) -> Vector2:
+	return band_of(key, terrain.radius, terrain.plan)
+
+## How far a vertex `distance` metres from the eye is drawn eased (0 its
+## parent's shape and light, 1 its own), in a chunk with `band` (morph_band)
+## whose timer is at `timer` (ease_of): the lesser of the two. The ground
+## shader's vertex stage, to the letter.
+static func drawn_ease(timer: float, band: Vector2, distance: float) -> float:
+	var t := clampf((band.y - distance) / (band.y - band.x), 0.0, 1.0)
+	return minf(timer, t * t * (3.0 - 2.0 * t))
+
 func setup(p_body: SystemBody, p_universe: Universe) -> void:
 	body = p_body
 	universe = p_universe
+	process_priority = EYE_PRIORITY
+	if universe != null:
+		universe.shifted.connect(_on_shifted)
 	name = "Surface_%s" % String(body.id).replace(".", "_")
 	terrain = WorldTerrain.new(body.recipe)
 	depth_max = CubeSphere.depth_for(body.radius)
@@ -529,6 +597,9 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 	# The mesh's bounds know only its own vertices; mid-ease it is drawn up to
 	# this far from them, in the view and in the shadow pass alike.
 	m.extra_cull_margin = data.ease_reach
+	var band := morph_band(data.key)
+	m.set_instance_shader_parameter(BAND_NEAR_PARAM, band.x)
+	m.set_instance_shader_parameter(BAND_FAR_PARAM, band.y)
 	if not shown:
 		m.visible = false
 		_hidden[data.key] = true
@@ -684,6 +755,38 @@ func ease_of(key: Vector4i) -> float:
 
 func _process(delta: float) -> void:
 	_ease(delta)
+	_set_eye()
+
+## The eye on the shared material, once a frame, late (EYE_PRIORITY): every
+## pass, the shadows' too, eases by it, never by its own camera.
+func _set_eye() -> void:
+	var cam := outside_camera(get_viewport()) if is_inside_tree() else null
+	if cam != null:
+		_eye = cam.global_position
+	elif universe != null and is_instance_valid(universe.focus) and universe.focus.is_inside_tree():
+		_eye = universe.focus.global_position
+	ground_material().set_shader_parameter(EYE_PARAM, _eye)
+
+## The eye is an engine position: a shift moves it with everything outside.
+func _on_shifted(delta: Vector3) -> void:
+	_eye -= delta
+	ground_material().set_shader_parameter(EYE_PARAM, _eye)
+
+## The camera the outside is seen through from `viewport`: its own, unless that
+## one is aboard a ship (under its interior, which never moves and is not
+## outside), when it is that ship's canopy camera, which stands where the eye
+## would be in the hull (CanopyPortal). Null if the viewport has none.
+static func outside_camera(viewport: Viewport) -> Camera3D:
+	var cam := viewport.get_camera_3d() if viewport != null else null
+	if cam == null:
+		return null
+	var n := cam.get_parent()
+	while n != null:
+		if n is Ship:
+			var ship := n as Ship
+			return ship.canopy_camera if ship.interior != null and ship.interior.is_ancestor_of(cam) else cam
+		n = n.get_parent()
+	return cam
 
 ## Advances every running ease by `delta` seconds. A rising chunk that gets to 1
 ## is done; once every chunk easing down toward one parent has got to 0, they go
@@ -908,7 +1011,8 @@ static func _soon(local: Vector3, velocity: Vector3) -> Vector3:
 	return local + velocity * 2.0 / Engine.physics_ticks_per_second
 
 ## A chunk's look: its triangles, normals and colours, and what the easing
-## shader moves each vertex by (CUSTOM0). Pure.
+## shader moves each vertex by (CUSTOM0) and the normal it eases from
+## (CUSTOM1). Pure.
 static func mesh_of(data: TerrainChunkData) -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -916,9 +1020,11 @@ static func mesh_of(data: TerrainChunkData) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = data.normals
 	arrays[Mesh.ARRAY_COLOR] = data.colours
 	arrays[Mesh.ARRAY_CUSTOM0] = data.ease_by
+	arrays[Mesh.ARRAY_CUSTOM1] = data.ease_normal
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-		Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		| Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	return mesh
 
 ## A chunk's collision: its faces, solid from both sides. Pure; a worker

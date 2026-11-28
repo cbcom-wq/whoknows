@@ -267,6 +267,48 @@ func test_a_childs_coarse_shape_is_its_parents_drawn_surface():
 			var in_parent := c.coarse[v] + Vector3(c.centre - parent.centre)
 			assert_lt(_distance_to_surface(parent, in_parent), 0.001)
 
+## Each ground triangle of a chunk lies in one of its parent's (the split of
+## build() and of _parent_grid agree), and is lit as that one is at ease 0
+## (the wadis land spec §8.6): at depth 9 and at the finest depth, drawn at
+## full detail, every one of its four children's.
+func test_ease_normal_is_the_parents_normal():
+	var t := WorldTerrain.new(_wadis())
+	var half := N / 2
+	for depth in [9, CubeSphere.depth_for(t.radius)]:
+		var parent_key := CubeSphere.key_for(_dir(), depth - 1)
+		var parent := TerrainChunkData.build(t, parent_key)
+		assert_false(parent.water_only, "dry ground")
+		var differs := 0
+		for child_key in CubeSphere.children(parent_key):
+			var c := TerrainChunkData.build(t, child_key)
+			assert_eq(c.ease_normal.size(), c.positions.size() * 3)
+			var ox := (child_key.z & 1) * half
+			var oy := (child_key.w & 1) * half
+			for j in N:
+				for i in N:
+					for tri in 2:
+						# The triangle's middle in the parent's quad, (0..1, 0..1): which of its two it is in.
+						var a := ((i & 1) + (2.0 / 3.0 if tri == 0 else 1.0 / 3.0)) * 0.5
+						var b := ((j & 1) + (1.0 / 3.0 if tri == 0 else 2.0 / 3.0)) * 0.5
+						var pv := (((oy + (j >> 1)) * N + ox + (i >> 1)) * 2 + (0 if a >= b else 1)) * 3
+						var want := parent.normals[pv]
+						var v := ((j * N + i) * 2 + tri) * 3
+						for corner in 3:
+							var at := (v + corner) * 3
+							var got := Vector3(c.ease_normal[at], c.ease_normal[at + 1], c.ease_normal[at + 2])
+							assert_almost_eq(got, want, Vector3.ONE * 2e-4, "depth %d %s quad (%d, %d) tri %d" % [depth, child_key, i, j, tri])
+						if c.normals[v].angle_to(want) > 0.001:
+							differs += 1
+		gut.p("depth %d: %d triangles lit otherwise than their parent's" % [depth, differs])
+		assert_gt(differs, 0, "depth %d: the parent's light is not the child's own" % depth)
+
+func test_a_chunk_with_nothing_to_ease_eases_no_normal():
+	var t := WorldTerrain.new(_wadis())
+	for c in [TerrainChunkData.build(t, Vector4i(2, 0, 0, 0)), TerrainChunkData.build(t, CubeSphere.key_for(_dir(), 9), false, true)]:
+		assert_eq(c.ease_normal.size(), c.normals.size() * 3)
+		for v in c.normals.size():
+			assert_eq(Vector3(c.ease_normal[v * 3], c.ease_normal[v * 3 + 1], c.ease_normal[v * 3 + 2]), c.normals[v])
+
 func test_a_root_chunk_and_a_full_one_have_nothing_to_ease():
 	var t := WorldTerrain.new(_wadis())
 	var root := TerrainChunkData.build(t, Vector4i(2, 0, 0, 0))
@@ -383,6 +425,8 @@ func test_the_water_never_eases():
 		if absf((c.positions[v] + Vector3(c.centre)).length() - level) < 0.001:
 			held += 1
 			assert_eq(c.coarse[v], c.positions[v], "a water vertex stays at sea level")
+			assert_eq(Vector3(c.ease_normal[v * 3], c.ease_normal[v * 3 + 1], c.ease_normal[v * 3 + 2]), c.normals[v],
+				"and lit as it is")
 	assert_gt(held, 0)
 
 func test_a_chunk_wholly_under_deep_water_draws_only_its_sheet():
