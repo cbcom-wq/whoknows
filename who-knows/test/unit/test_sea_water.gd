@@ -123,6 +123,13 @@ func test_you_cannot_drop_things_while_treading():
 	a.grasp.drop()
 	assert_not_null(a.grasp.item)
 
+func test_you_cannot_throw_things_while_treading():
+	var a := _avatar_at_depth(6.0, &"crate")
+	await _tick(10)
+	assert_true(a.treading)
+	a.grasp.throw(1.0)
+	assert_not_null(a.grasp.item)
+
 func test_you_can_drop_things_in_the_shallows():
 	var a := _avatar_at_depth(0.8, &"crate")
 	await _tick(10)
@@ -134,9 +141,9 @@ func test_you_can_drop_things_in_the_shallows():
 func test_a_suit_restored_in_deep_water_treads():
 	var a := _avatar_at_depth(30.0)
 	a.enter_field(_world, Transform3D(Basis.IDENTITY, Vector3(0, 17.0, 0)), Vector3.ZERO, null)
-	await _tick(60)
+	await _tick(240)
 	assert_true(a.treading)
-	assert_gt(a.global_position.y, 17.0, "held up toward chest depth, not sunk")
+	assert_almost_eq(_feet_under_surface(a), Avatar.TREAD_DEPTH, 0.1, "held at chest depth, not sunk")
 
 ## The pool and the sea: the deeper wins, and neither undoes the other.
 func test_the_deeper_of_the_pool_and_the_sea_wins():

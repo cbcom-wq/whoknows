@@ -89,6 +89,11 @@ func test_open_is_false_where_the_water_is_over_the_knee():
 		func(e: float, n: float) -> Vector3: return Vector3(e, SLOPE * e, -n))
 	wet.dry = func(_at: Vector2) -> bool: return false
 	assert_false(wet.open(hub), "shut where it is wet")
+	wet._dry_cells.clear()
+	for i in WadooSite.DRY_CELLS_MOST + 5:
+		wet._dry_cells[Vector2i(i, 100000)] = true
+	wet.open(hub)
+	assert_lt(wet._dry_cells.size(), WadooSite.DRY_CELLS_MOST, "the cache is bounded")
 
 func test_spots_open():
 	for kind: StringName in WadooSite.SPOT_KINDS:
