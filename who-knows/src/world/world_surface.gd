@@ -963,7 +963,12 @@ func _make_solid(data: TerrainChunkData) -> void:
 	var b: StaticBody3D = _spare.pop_back() if not _spare.is_empty() else _new_solid()
 	b.global_position = universe.to_engine(body.point.plus(Vector3(data.centre)))
 	(b.get_child(0) as CollisionShape3D).shape = data.shape if data.shape != null else shape_of(data)
-	(water_body_of(b).get_child(0) as CollisionShape3D).shape = 		data.water_shape if data.water_shape != null else water_shape_of(data)
+	var water := data.water_shape if data.water_shape != null else water_shape_of(data)
+	var water_body := water_body_of(b)
+	if water_body == null and water != null:
+		water_body = _new_water(b)
+	if water_body != null:
+		(water_body.get_child(0) as CollisionShape3D).shape = water
 	_solid[data.key] = b
 
 ## A solid body with no shape yet, in the tree and the exterior's group.
@@ -974,25 +979,34 @@ func _new_solid() -> StaticBody3D:
 	b.collision_layer = BodyProxy.LAYER
 	b.collision_mask = 0
 	b.add_child(CollisionShape3D.new())
-	# The water body is the solid's child, so it moves with it (a shift moves
-	# the solid, a member of the exterior's group).
-	var water := StaticBody3D.new()
-	water.name = "Water"
-	water.collision_layer = WATER_LAYER
-	water.collision_mask = 0
-	var slick := PhysicsMaterial.new()
-	slick.friction = WATER_FRICTION
-	water.physics_material_override = slick
-	water.add_child(CollisionShape3D.new())
-	b.add_child(water)
 	b.add_to_group(Universe.EXTERIOR_SPACE)
 	add_child(b)
 	return b
 
-## The water body of solid body `b` (see _new_solid): on WATER_LAYER, with the
-## water's shape if its chunk has any.
+## The water body of solid body `b`, or null if none of its chunks has had
+## water yet: a land chunk's has none (a second, empty body per chunk doubled
+## the physics server's bodies). Made by _make_solid on first need and kept with
+## the body, shapeless when its chunk has no water.
 static func water_body_of(b: StaticBody3D) -> StaticBody3D:
-	return b.get_child(1) as StaticBody3D
+	return b.get_node_or_null("Water") as StaticBody3D
+
+## A water body for solid body `b`: its child, so it moves with it (a shift
+## moves the solid, a member of the exterior's group), on WATER_LAYER, with the
+## one shared slick material.
+func _new_water(b: StaticBody3D) -> StaticBody3D:
+	if _water_material == null:
+		_water_material = PhysicsMaterial.new()
+		_water_material.friction = WATER_FRICTION
+	var water := StaticBody3D.new()
+	water.name = "Water"
+	water.collision_layer = WATER_LAYER
+	water.collision_mask = 0
+	water.physics_material_override = _water_material
+	water.add_child(CollisionShape3D.new())
+	b.add_child(water)
+	return water
+
+static var _water_material: PhysicsMaterial
 
 ## Chunk `key` no longer solid: its body keeps no shape and is kept for the
 ## next, or freed if SPARE_SOLIDS are kept already.
@@ -1000,7 +1014,9 @@ func _let_go_solid(key: Vector4i) -> void:
 	var b: StaticBody3D = _solid[key]
 	_solid.erase(key)
 	(b.get_child(0) as CollisionShape3D).shape = null
-	(water_body_of(b).get_child(0) as CollisionShape3D).shape = null
+	var water := water_body_of(b)
+	if water != null:
+		(water.get_child(0) as CollisionShape3D).shape = null
 	if _spare.size() < SPARE_SOLIDS:
 		_spare.append(b)
 	else:

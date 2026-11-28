@@ -2,8 +2,10 @@ extends "res://test/probes/desert_render.gd"
 
 # How well WADIS's ground streams under low, fast flight (docs/superpowers/
 # specs/2026-11-19-wadis-land-design.md §8.1). The starter is seated, flown
-# along a fixed great circle FLY_OVER m over the ground (the water, over a sea), and every frame the
-# probe takes three readings; then one line is printed per route:
+# along a fixed great circle FLY_OVER m over the surface (the ground, or the water
+# over a sea), and every frame the probe takes three readings; then one line is
+# printed per route. The sea routes' numbers before 9a53a57 were flown under the
+# water (over the seabed), and are not comparable:
 #
 #   route fps_min fps_mean lag_share lag_longest_s pops_within_300
 #         speed_mean surface_ms_mean surface_ms_p95 hitch_ms_max probe_ms_mean
@@ -37,7 +39,7 @@ extends "res://test/probes/desert_render.gd"
 #
 # The pass line (§8.1): lag_share <= LAG_SHARE, lag_longest_s <= LAG_MOST and
 # pops_within_300 = 0, and at least FPS_FLOOR fps; a `verdict` line says which.
-# A route's second line (`flown`) gives the height over the ground under the
+# A route's second line (`flown`) gives the height over the surface under the
 # keel and the length flown.
 #
 # Each route is flown twice: `<name>` at the assist's limit for that height
@@ -53,7 +55,7 @@ extends "res://test/probes/desert_render.gd"
 #     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|all> [assist_off] [hug]
 #
 # `all` flies every route, assist on then off; a route alone flies the assist
-# on unless `assist_off` follows it. `hug` flies FLY_OVER over the ground right
+# on unless `assist_off` follows it. `hug` flies FLY_OVER over the surface (the ground, or the water over a sea) right
 # under the keel (no window), so a route over a range is flown at 30 m, not 30
 # m over its crests (Task 19's low flight fps).
 
@@ -190,7 +192,7 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
 		label, r.fps_min, r.fps_mean, r.share, r.lag_longest, r.pops, r.speed_mean, r.tick_mean, r.tick_p95, r.hitch,
 		r.probe_ms])
-	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the ground under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
+	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the surface under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
 		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
 	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])

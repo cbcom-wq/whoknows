@@ -1702,3 +1702,27 @@ func test_a_hull_lying_on_the_water_drifts_to_a_stop():
 	assert_gt(stopped, 0.0, "it stops")
 	assert_lt(stopped, 30.0, "in a reasonable time")
 	assert_gt(stopped, 8.0, "but not at once")
+
+## A land chunk's solid body has no water body: a second, empty body each would
+## double the physics server's solid bodies.
+func test_a_land_chunk_has_no_water_body():
+	var s := _surface(3000.0)
+	var a := _anchor(s, 5.0)
+	s.update(_universe.to_universe(a.global_position))
+	assert_gt(s._solid.size(), 0)
+	for k: Vector4i in s._solid:
+		var b: StaticBody3D = s._solid[k]
+		assert_eq(b.get_child_count(), 1, "just its ground shape")
+		assert_null(WorldSurface.water_body_of(b))
+	s.finish()
+
+## Every water body shares one slick material.
+func test_the_water_bodies_share_one_material():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	var seen := {}
+	for k: Vector4i in s._solid:
+		seen[WorldSurface.water_body_of(s._solid[k]).physics_material_override] = true
+	assert_eq(seen.size(), 1)
+	assert_almost_eq((seen.keys()[0] as PhysicsMaterial).friction, WorldSurface.WATER_FRICTION, 0.0001)
+	s.finish()
