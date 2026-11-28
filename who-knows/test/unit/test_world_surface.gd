@@ -1403,11 +1403,6 @@ func _splits_at(s: WorldSurface, key: Vector4i) -> float:
 	return maxf(WorldSurface.split_factor(key, r, s.terrain.plan, false),
 		WorldSurface.split_factor(key, r, s.terrain.plan, true)) * CubeSphere.edge_m(r, key.y)
 
-## The nearest a split of `key` happens: from fresh, at its split factor.
-func _splits_from(s: WorldSurface, key: Vector4i) -> float:
-	var r := s.terrain.radius
-	return WorldSurface.split_factor(key, r, s.terrain.plan, false) * CubeSphere.edge_m(r, key.y)
-
 func test_a_chunk_at_its_band_far_end_draws_its_parents_shape():
 	var s := _surface_on(_wadis(), 300.0, Vector3.ZERO)
 	s.finish()
@@ -1433,6 +1428,7 @@ func test_a_chunk_at_its_band_far_end_draws_its_parents_shape():
 	var arrays := WorldSurface.mesh_of(data).surface_get_arrays(0)
 	assert_eq(arrays[Mesh.ARRAY_CUSTOM0], data.ease_by)
 	assert_eq(arrays[Mesh.ARRAY_CUSTOM1], data.ease_normal)
+	assert_eq(data.ease_normal.size(), data.positions.size() * 3, "a normal for every vertex")
 	# At ease 0 a vertex is drawn where its parent's surface has it.
 	for v in range(0, data.positions.size(), 97):
 		var by := Vector3(data.ease_by[v * 3], data.ease_by[v * 3 + 1], data.ease_by[v * 3 + 2])
@@ -1449,21 +1445,145 @@ func _wadis_rules() -> WorldSurface:
 	autofree(s)
 	return s
 
+## `key`'s chunk built as the surface builds it, and its band (band_for).
+func _band_of(s: WorldSurface, key: Vector4i) -> Vector2:
+	return WorldSurface.band_for(TerrainChunkData.build(s.terrain, key), s.terrain.radius, s.terrain.plan)
+
 func test_a_chunk_is_its_own_shape_before_it_splits():
 	var s := _wadis_rules()
 	for d in _steepest_and_flattest(s.terrain.plan):
 		for depth in s.depth_max + 1:
 			var k := CubeSphere.key_for(d, depth)
-			assert_gt(s.morph_band(k).x, _splits_at(s, k), "%s: its own shape out past where it splits" % k)
+			assert_gt(_band_of(s, k).x, _splits_at(s, k), "%s: its own shape out past where it splits" % k)
 
-func test_the_band_ends_inside_the_parents_split():
+func test_a_chunk_made_carries_its_band():
+	var s := _surface_on(_wadis(), 300.0, Vector3.ZERO)
+	s.finish()
+	for k: Vector4i in s._chunks:
+		assert_eq(s.morph_band(k), _band_of(s, k), "%s: the band its build gives" % k)
+	assert_eq(s.morph_band(Vector4i(0, 0, 0, 0)), WorldSurface.NO_BAND, "a root is only ever its own shape")
+
+## The grid points of `child`'s parent (`parent`, its build) drawn as the GPU
+## draws them with the eye at `eye` (relative to the child's centre) and the
+## parent's timer run out (the shader's twin, drawn_ease), and the child's grid
+## points where that drawn surface has them: on a parent corner, or halfway along
+## its edge or its diagonal (build() splits each quad i00-i11), relative to the
+## child's centre. [those points, the least ease of any parent grid point].
+func _parent_drawn(s: WorldSurface, parent: TerrainChunkData, child: TerrainChunkData, eye: Vector3) -> Array:
+	var n := CubeSphere.QUADS
+	var half := n / 2
+	var off := Vector3(parent.centre - child.centre)
+	var band := WorldSurface.band_for(parent, s.terrain.radius, s.terrain.plan)
+	var drawn := PackedVector3Array()
+	drawn.resize(parent.grid.size())
+	var least := 1.0
+	for g in parent.grid.size():
+		var own := parent.grid[g] + off
+		var e := WorldSurface.drawn_ease(1.0, band, eye.distance_to(own))
+		least = minf(least, e)
+		drawn[g] = own + (parent._coarse_grid[g] + off - own) * (1.0 - e)
+	var ox := (child.key.z & 1) * half
+	var oy := (child.key.w & 1) * half
+	var out := PackedVector3Array()
+	for j in n + 1:
+		for i in n + 1:
+			var a := (oy + (j >> 1)) * (n + 1) + ox + (i >> 1)
+			var b := (oy + ((j + 1) >> 1)) * (n + 1) + ox + ((i + 1) >> 1)
+			out.append((drawn[a] + drawn[b]) * 0.5)
+	return [out, least]
+
+## A split of `key` moves nothing (the wadis land spec §8.2, §8.6): when its
+## children show, each at ease 0 (its timer just started, so drawn where its
+## coarse grid is, whatever its band), every grid point of each, the far corners
+## too, is where `key`'s chunk drew it, with the eye as far off as it can be while
+## `key` is split (its merge factor's edges plus its corner chord from the ground
+## under its middle, and RESELECT_AFTER since the selection), beyond the middle
+## from each corner in turn. [the worst gap in metres, the child with the most
+## height under it, the parent's band, the parent's height from least to most].
+func _a_split_moves_nothing(s: WorldSurface, key: Vector4i) -> Array:
+	var n := CubeSphere.QUADS
+	var r := s.terrain.radius
+	var parent := TerrainChunkData.build(s.terrain, key)
+	var b := CubeSphere.node_bound(key, r, 0.0)
+	var up := (b[0] as Vector3).normalized()
+	var ground := up * (r + s.terrain.height_at(up))
+	var reach := _splits_at(s, key) + float(b[1]) + WorldSurface.RESELECT_AFTER - 0.01
+	var children: Array[TerrainChunkData] = []
+	var steepest := key
+	var most := -INF
+	for c in 4:
+		var child := TerrainChunkData.build(s.terrain,
+			Vector4i(key.x, key.y + 1, key.z * 2 + (c & 1), key.w * 2 + (c >> 1)))
+		children.append(child)
+		var span := _height_span(child)
+		if span > most:
+			most = span
+			steepest = child.key
+	var worst := 0.0
+	for corner in [0, n, n * (n + 1), (n + 1) * (n + 1) - 1]:
+		var far_point := Vector3(parent.centre) + parent.grid[corner]
+		var eye := ground + (ground - far_point).normalized() * reach
+		for child in children:
+			var drawn := _parent_drawn(s, parent, child, eye - Vector3(child.centre))
+			assert_eq(drawn[1], 1.0, "%s, eye beyond corner %d: drawn whole in its own shape" % [key, corner])
+			var at: PackedVector3Array = drawn[0]
+			for g in child.grid.size():
+				worst = maxf(worst, (child._coarse_grid[g] - at[g]).length())
+	var edge := CubeSphere.edge_m(r, key.y)
+	assert_lt(worst, 2e-3 + edge * 1e-6, "%s: each child starts where its parent drew it" % key)
+	return [worst, steepest, WorldSurface.band_for(parent, r, s.terrain.plan), _height_span(parent)]
+
+## The metres between the lowest and highest of `data`'s grid points.
+func _height_span(data: TerrainChunkData) -> float:
+	var lo := INF
+	var hi := -INF
+	for g in data.grid:
+		var h := (Vector3(data.centre) + g).length()
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	return hi - lo
+
+func test_a_split_moves_nothing_on_flat_ground():
+	var s := _wadis_rules()
+	var flat := _steepest_and_flattest(s.terrain.plan)[1]
+	for depth in s.depth_max:
+		var k := CubeSphere.key_for(flat, depth)
+		var got := _a_split_moves_nothing(s, k)
+		var band: Vector2 = got[2]
+		var edge := CubeSphere.edge_m(s.terrain.radius, depth)
+		gut.p("flat %s (%.0f m of height, edge %.0f m): band %.2f-%.2f edges, worst gap %.4f m" % [k,
+			got[3], edge, band.x / edge, band.y / edge, got[0]])
+
+## Down from the plan's steepest cell's ancestors, then into whichever child has
+## the most height under it, to the finest that can split.
+func test_a_split_moves_nothing_on_a_steep_node():
+	var s := _wadis_rules()
+	var top := CubeSphere.key_for(_steepest_and_flattest(s.terrain.plan)[0], PlanMap.PLAN_DEPTH)
+	var k := top
+	while k.y > 0:
+		k = CubeSphere.parent(k)
+	while k.y < s.depth_max:
+		var got := _a_split_moves_nothing(s, k)
+		var band: Vector2 = got[2]
+		var edge := CubeSphere.edge_m(s.terrain.radius, k.y)
+		gut.p("steep %s (%.0f m of height, edge %.0f m): band %.2f-%.2f edges, worst gap %.4f m" % [k,
+			got[3], edge, band.x / edge, band.y / edge, got[0]])
+		if k.y < top.y:
+			var next := top
+			while next.y > k.y + 1:
+				next = CubeSphere.parent(next)
+			k = next
+		else:
+			k = got[1]
+
+func test_a_band_has_width():
 	var s := _wadis_rules()
 	for d in _steepest_and_flattest(s.terrain.plan):
 		for depth in range(1, s.depth_max + 1):
-			var k := CubeSphere.key_for(d, depth)
-			var band := s.morph_band(k)
-			assert_lte(band.y, _splits_from(s, CubeSphere.parent(k)), "%s: its parent's shape where its parent splits" % k)
-			assert_lt(band.x, band.y, "%s: near before far" % k)
+			var band := _band_of(s, CubeSphere.key_for(d, depth))
+			assert_gt(band.y - band.x, WorldSurface.MIN_BAND, "depth %d: near before far" % depth)
+	assert_eq(WorldSurface.drawn_ease(1.0, Vector2(50.0, 50.0), 49.0), 1.0, "a band of no width: own inside it")
+	assert_eq(WorldSurface.drawn_ease(1.0, Vector2(50.0, 50.0), 51.0), 0.0, "and the parent's past it")
 
 ## The ease the ground draws at a sample of every shown chunk's vertices (the
 ## shader's CPU twin, by the eye on the shared material), and the eye: [eye, eases].

@@ -599,9 +599,11 @@ will add to them).
   `ProceduralSkyMaterial`, `StandardMaterial3D` and particles. The interior's three shaders stay
   the budget (§2.5); a fourth, of either kind, needs the owner first. The exception, which the
   owner allowed on 2026-11-20, is `ground_ease.gdshader` (`WorldSurface.ground_material()`, the
-  ground chunks' material): when finer chunks replace a coarser one, or the other way round, their
-  vertices blend from the parent's drawn shape to their own over `WorldSurface.EASE_TIME` (half a
-  second), so nothing pops. **Easing is all it may do:** it moves vertices and paints nothing, and
+  ground chunks' material): each chunk's vertices, and their lighting, blend from the parent's drawn
+  shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
+  spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
+  `WorldSurface.EASE_TIME` (half a second) is only the backstop, sliding in a chunk shown with
+  vertices already inside its band. **Easing is all it may do:** it moves vertices and paints nothing, and
   once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
   flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
   checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior

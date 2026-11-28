@@ -71,11 +71,16 @@ func _bare_shot(shot_name: String, pose: Transform3D) -> void:
 	_check(sum[0] / px < MEAN_MAX and sum[1] / px < MEAN_MAX and sum[2] / px < MEAN_MAX, "%s: mean difference under %.0f/255" % [shot_name, MEAN_MAX])
 	_check(worst <= PIXEL_MAX, "%s: no pixel over %d/255 (worst %d)" % [shot_name, PIXEL_MAX, worst])
 
+## Each drawn chunk's own band, while _bands has set them aside: key -> band.
+var _own_bands := {}
+
 ## Every drawn chunk's band WorldSurface.NO_BAND (`none`), or its own again.
 func _bands(none: bool) -> void:
 	for k: Vector4i in _surface._chunks:
 		var m := _surface._chunks[k] as MeshInstance3D
-		var band := WorldSurface.NO_BAND if none else _surface.morph_band(k)
+		if none:
+			_own_bands[k] = _surface.morph_band(k)
+		var band: Vector2 = WorldSurface.NO_BAND if none else _own_bands.get(k, _surface.morph_band(k))
 		m.set_instance_shader_parameter(WorldSurface.BAND_NEAR_PARAM, band.x)
 		m.set_instance_shader_parameter(WorldSurface.BAND_FAR_PARAM, band.y)
 

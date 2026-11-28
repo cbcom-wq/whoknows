@@ -33,7 +33,13 @@ extends "res://test/probes/desert_render.gd"
 #   speed_mean          the ground speed flown, m/s
 #   surface_ms_*        StarSystem.place_all (the surface's update, on the main
 #                       thread) a physics tick, mean and 95th percentile, ms
-#   hitch_ms_max        the worst frame, ms
+#   hitch_ms_max        the worst frame, ms; a `worst` line under each route says
+#                       when it came and how many render pipelines the engine
+#                       compiled in it and over the whole pass (draw is those
+#                       compiled as they were drawn: the stalls), so a first-use
+#                       compile shows itself (Task 24a fix round 1); and a `gpu`
+#                       line the GPU's time a frame (every viewport's) over the
+#                       pass and in the worst second, with the primitives drawn
 #   probe_ms_mean       what this probe's own sampling costs a frame, ms; over
 #                       PROBE_MOST, fps and hitch come from a pass without it
 #
@@ -156,6 +162,35 @@ func _run() -> void:
 	print("stream  %s" % ("DONE" if failed == 0 else "%d routes did not pass the pass line" % failed))
 	quit(0)
 
+## The render pipelines the engine has compiled so far, by why: [canvas, mesh,
+## surface, draw, specialization] (RenderingServer's rendering info).
+func _pipelines() -> PackedInt64Array:
+	return PackedInt64Array([
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION)])
+
+## Every viewport that draws (the window's and each SubViewport, the canopy's
+## among them), its GPU time measured from now: their RIDs.
+func _measured_viewports() -> Array[RID]:
+	var out: Array[RID] = [get_root().get_viewport_rid()]
+	for v in get_root().find_children("*", "SubViewport", true, false):
+		out.append((v as SubViewport).get_viewport_rid())
+	for rid in out:
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+	return out
+
+func _minus(a: PackedInt64Array, b: PackedInt64Array) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	for i in a.size():
+		out.append(a[i] - b[i])
+	return out
+
+func _pipelines_text(c: PackedInt64Array) -> String:
+	return "canvas %d mesh %d surface %d draw %d specialization %d" % [c[0], c[1], c[2], c[3], c[4]]
+
 func _dir(lat: float, lon: float) -> Vector3:
 	return SystemDesign.dir_of(lat, lon)
 
@@ -187,6 +222,12 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		r.worst_at = q.worst_at
 		r.fps_mean = q.fps_mean
 		r.hitch = q.hitch
+		r.hitch_at = q.hitch_at
+		r.hitch_compiled = q.hitch_compiled
+		r.compiled = q.compiled
+		r.gpu_mean = q.gpu_mean
+		r.worst_gpu = q.worst_gpu
+		r.worst_prims = q.worst_prims
 		note = " (fps and hitch from a second pass with the sampling off)"
 	var label := route_name + ("_off" if assist_off else "")
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
@@ -194,6 +235,10 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		r.probe_ms])
 	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the surface under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
 		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
+	print("worst   %-10s %.1f ms, %.1f s in; pipelines compiled in it %s, over the pass %s" % [
+		label, r.hitch, r.hitch_at, _pipelines_text(r.hitch_compiled), _pipelines_text(r.compiled)])
+	print("gpu     %-10s %.2f ms a frame over the pass; in the worst second %.2f ms and %.0f primitives a frame" % [
+		label, r.gpu_mean, r.worst_gpu, r.worst_prims])
 	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
@@ -314,26 +359,58 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var worst_second := INF
 	# When the worst second began, s into the flight.
 	var worst_at := 0.0
+	# The pipelines compiled so far, and in the worst frame (and when it came).
+	var compiled_from := _pipelines()
+	var compiled_last := compiled_from
+	var hitch_ms := 0.0
+	var hitch_at := 0.0
+	var hitch_compiled := PackedInt64Array([0, 0, 0, 0, 0])
+	# The GPU's time a frame (every viewport's, the canopy's too) and the
+	# primitives drawn: over this second, over the pass, and in the worst second.
+	var viewports := _measured_viewports()
+	var second_gpu := 0.0
+	var second_prims := 0.0
+	var gpu_sum := 0.0
+	var worst_gpu := 0.0
+	var worst_prims := 0.0
 	while not st.done:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		var ms := (now - stamp) / 1000.0
 		stamp = now
+		var compiled := _pipelines()
 		if times.is_empty():
 			# Frame 0 is left out of everything below.
 			times.append(0.0)
 			t_start = now
 			second_t0 = now
+			compiled_from = compiled
+			compiled_last = compiled
 			if sample:
 				_rescan()
 			continue
 		times.append(ms)
+		var gpu := 0.0
+		for rid: RID in viewports:
+			gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+		second_gpu += gpu
+		gpu_sum += gpu
+		second_prims += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		if ms > hitch_ms:
+			hitch_ms = ms
+			hitch_at = (now - t_start) / 1e6
+			hitch_compiled = _minus(compiled, compiled_last)
+		compiled_last = compiled
 		second_frames += 1
 		if now - second_t0 >= 1000000:
 			var rate := second_frames / ((now - second_t0) / 1e6)
 			if rate < worst_second:
 				worst_second = rate
 				worst_at = (second_t0 - t_start) / 1e6
+				worst_gpu = second_gpu / second_frames
+				worst_prims = second_prims / second_frames
+			second_gpu = 0.0
+			second_prims = 0.0
 			second_frames = 0
 			second_t0 = now
 		if st.done:
@@ -392,6 +469,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
 	return {"fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
+		"hitch_at": hitch_at, "hitch_compiled": hitch_compiled, "compiled": _minus(compiled_last, compiled_from),
+		"gpu_mean": gpu_sum / maxf(times.size() - 1, 1.0), "worst_gpu": worst_gpu, "worst_prims": worst_prims,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
 		"speed_mean": float(st.vsum) / maxf(float(st.ticks), 1.0), "tick_mean": tick_mean, "tick_p95": tick_p95,
 		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames,

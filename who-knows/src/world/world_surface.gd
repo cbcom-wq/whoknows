@@ -83,15 +83,14 @@ const BAND_FAR_PARAM := &"band_far"
 const EYE_PARAM := &"eye"
 ## The band of a chunk with no parent (a root): never anything but its own shape.
 const NO_BAND := Vector2(1e20, 2e20)
-## The band's far end is this many of the chunk's edges short of where its
-## parent splits, and its near end BAND_WIDTH edges short of that (never nearer
-## than NEAR_SLACK edges past where the chunk itself merges). On flat ground a
-## vertex is never nearer the eye than the selection's distance to its node (the
-## ground under the node's middle, less its corner chord), so at its parent's
-## split every vertex of a new chunk is at or past the far end; the slack covers
-## a node whose ground rises toward the eye by up to about 0.4 of its edge, and
-## past that the timer above slides in what is left. See morph_band.
-const FAR_SLACK := 0.1
+## The band's near end is past the farthest vertex the chunk can have from the
+## eye while it is split (band_of): so when its children show, each one drawn in
+## its shape, every vertex of it was drawn in its own, and a split moves nothing,
+## its far side too (Task 24a fix round 1). NEAR_SLACK edges more cover an eye
+## that stands off the focus the selection was made for; the far end is
+## BAND_WIDTH edges past the near end. A chunk shown with vertices inside its far
+## end (its parent split when it was nearer than that) slides them in on the
+## timer above.
 const BAND_WIDTH := 0.5
 const NEAR_SLACK := 0.1
 ## After the canopy has stood its camera this frame (CanopyPortal, 1000), so the
@@ -103,7 +102,9 @@ static var warn_on_floor := true
 
 var body: SystemBody
 var universe: Universe
-## The one material every chunk is drawn with (ground_material).
+## The one material every chunk is drawn with (ground_material). Shared by
+## every surface, so its eye is the last one set: right while one world's ground
+## is drawn at a time, as there is (tests' leftover surfaces aside).
 static var _ground_material: ShaderMaterial
 ## The main thread's own; each job makes another.
 var terrain: WorldTerrain
@@ -333,39 +334,62 @@ static func split_factor(_key: Vector4i, _radius: float, _plan: WorldPlan, split
 	return MERGE if split else SPLIT
 
 ## The metres from the eye at which `key`'s chunk is drawn in its own shape
-## (x, near) and in its parent's (y, far), on a world of `radius` with `plan`.
-## The far end is FAR_SLACK edges short of where the parent splits (its split
-## factor from fresh), so at that split a new chunk draws what its parent drew;
-## the near end BAND_WIDTH edges short of the far end, and always NEAR_SLACK
-## edges past where `key` merges (its merge factor, the furthest it is ever
-## split), so it is its own shape round the eye before its children come and
-## when they go. A root's is NO_BAND.
-static func band_of(key: Vector4i, radius: float, plan: WorldPlan) -> Vector2:
+## (x, near) and in its parent's (y, far), on a world of `radius` and `relief`
+## with `plan` (or none). A root's is NO_BAND.
+##
+## The near end is the farthest any vertex of the chunk can be from the eye while
+## it is split: the walk splits it while the ground under its middle is within
+## its split factor's edges plus its corner chord of the focus (the merge factor,
+## the furthest it is ever kept split), every vertex is within `reach` of that
+## ground (TerrainChunkData.reach), the focus has moved at most RESELECT_AFTER
+## since, and the eye may stand NEAR_SLACK edges off the focus. So whenever its
+## children show (each in its shape at first) it is drawn whole in its own shape,
+## and its lighting: nothing moves, near side or far. A node's whole footprint is
+## about one and a half edges across, more than lies between its split and its
+## parent's, so this near end is past its parent's split: a chunk is shown with
+## its nearest vertices inside its band, and the timer slides them in (the wadis
+## land spec §8.6). Measured from the chunk's own ground, not the plan's bounds,
+## which are no finer than its cells: a 42 m chunk by a butte has the cell's
+## 1.7 km under it there.
+static func band_of(key: Vector4i, radius: float, plan: WorldPlan, reach: float) -> Vector2:
 	if key.y == 0:
 		return NO_BAND
 	var edge := CubeSphere.edge_m(radius, key.y)
-	var parent := CubeSphere.parent(key)
-	var far := split_factor(parent, radius, plan, false) * CubeSphere.edge_m(radius, parent.y) - FAR_SLACK * edge
-	var own := maxf(split_factor(key, radius, plan, false), split_factor(key, radius, plan, true)) * edge
-	return Vector2(maxf(far - BAND_WIDTH * edge, own + NEAR_SLACK * edge), far)
+	var split := maxf(split_factor(key, radius, plan, false), split_factor(key, radius, plan, true)) * edge
+	var chord: float = CubeSphere.node_bound(key, radius, 0.0)[1]
+	var near := split + chord + reach + RESELECT_AFTER + NEAR_SLACK * edge
+	return Vector2(near, near + BAND_WIDTH * edge)
 
-## `key`'s band on this surface's world (band_of).
+## The band of the chunk `data` on a world of `radius` with `plan` (band_of).
+static func band_for(data: TerrainChunkData, radius: float, plan: WorldPlan) -> Vector2:
+	return band_of(data.key, radius, plan, data.reach)
+
+## The band `key`'s chunk is drawn with (band_for, set when it was made), or
+## NO_BAND if none is made.
 func morph_band(key: Vector4i) -> Vector2:
-	return band_of(key, terrain.radius, terrain.plan)
+	var m := _chunks.get(key, _kept.get(key)) as MeshInstance3D
+	if m == null:
+		return NO_BAND
+	return Vector2(float(m.get_instance_shader_parameter(BAND_NEAR_PARAM)),
+		float(m.get_instance_shader_parameter(BAND_FAR_PARAM)))
 
 ## How far a vertex `distance` metres from the eye is drawn eased (0 its
 ## parent's shape and light, 1 its own), in a chunk with `band` (morph_band)
 ## whose timer is at `timer` (ease_of): the lesser of the two. The ground
-## shader's vertex stage, to the letter.
+## shader's vertex stage, to the letter (a band of no width is a step at its
+## near end, never a division by nothing).
 static func drawn_ease(timer: float, band: Vector2, distance: float) -> float:
-	var t := clampf((band.y - distance) / (band.y - band.x), 0.0, 1.0)
+	var t := clampf((band.y - distance) / maxf(band.y - band.x, MIN_BAND), 0.0, 1.0)
 	return minf(timer, t * t * (3.0 - 2.0 * t))
+
+## The narrowest band drawn_ease and the shader divide by, metres.
+const MIN_BAND := 0.001
 
 func setup(p_body: SystemBody, p_universe: Universe) -> void:
 	body = p_body
 	universe = p_universe
 	process_priority = EYE_PRIORITY
-	if universe != null:
+	if universe != null and not universe.shifted.is_connected(_on_shifted):
 		universe.shifted.connect(_on_shifted)
 	name = "Surface_%s" % String(body.id).replace(".", "_")
 	terrain = WorldTerrain.new(body.recipe)
@@ -597,7 +621,7 @@ func _make_chunk(data: TerrainChunkData, shown := true) -> void:
 	# The mesh's bounds know only its own vertices; mid-ease it is drawn up to
 	# this far from them, in the view and in the shadow pass alike.
 	m.extra_cull_margin = data.ease_reach
-	var band := morph_band(data.key)
+	var band := band_for(data, terrain.radius, terrain.plan)
 	m.set_instance_shader_parameter(BAND_NEAR_PARAM, band.x)
 	m.set_instance_shader_parameter(BAND_FAR_PARAM, band.y)
 	if not shown:
