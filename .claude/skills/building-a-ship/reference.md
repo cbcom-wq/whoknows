@@ -1021,8 +1021,17 @@ flight scene; null in deep space). Planets pull 2 to 7 m/s², moons 1 to 4
 **`WorldGravity`** (`src/world/world_gravity.gd`): `at(p)`, `up_at(p)`, `altitude_at(p)` (to the
 surface: the water over a sea, else the ground; what flies, the limit, the air and the landing aid
 use it), `ground_altitude_at(p)` (to the ground under any water; what stands on it uses it),
+`sea_at(p)` (`Vector2(depth of the water over the ground under p, p's height over the water)`, one
+ground lookup; 0 off a sea; `Ship.water_depth_at(p)` is its x, and the airlock's "Over deep water"
+refusal reads it 1.5 m outside the outer hatch against `Avatar.TREAD_DEPTH` 1.3),
 `surface_gravity_at(p)`, `on_world_at(p)` (below the air top), `body_at(p)` (the world whose
-well holds `p`, or null; the star never counts). The air top is `WorldRecipe.air_top()`: 0.12 of
+well holds `p`, or null; the star never counts). **On foot in the sea:** `SeaWater` (`src/world/sea_water.gd`,
+a plain `Node` beside `PlaceField`, no position, nothing to shift; `setup(avatar, gravity)`) reads
+`sea_at(avatar)` each physics tick into `Avatar.sea_depth`, `treading` (depth over `TREAD_DEPTH` 1.3)
+and `surface_over_feet`; `Avatar.wade_depth` is the deeper of that and a `PoolWater`'s. Treading holds
+the feet `TREAD_DEPTH` under the surface (`TREAD_GAIN` 6/s, `TREAD_SPEED` 4 m/s), no jump, no dive,
+at `wade_factor(WADE_DEEP)`; `Grasp.drop()` does nothing. The avatar and items stand on the seabed
+physically (not on `WATER_LAYER`). The air top is `WorldRecipe.air_top()`: 0.12 of
 the radius over it (thin air), 0.20 (thick), 0.15 (no air).
 
 **Lift.** `ShipRules.LIFT_MARGIN` 1.3: `thrust_budget[&"vertical"]` must be at least 1.3 × mass ×

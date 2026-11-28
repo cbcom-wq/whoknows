@@ -480,6 +480,13 @@ func _run(scene: Node) -> void:
 	print("water   hull masks the sea %s; no one else does %s" % [
 		"yes" if mask & water != 0 else "MISSING (it would fly through the sea)",
 		"yes" if others == 0 else "NO (a body that is not a hull masks it)"])
+	# No stepping out over deep water (Task 23): the ship says how deep the water is
+	# under a point, and each airlock asks it outside its outer hatch.
+	var wired := ship.has_method(&"water_depth_at")
+	for airlock: Airlock in ship.airlocks.values():
+		wired = wired and airlock.has_method(&"_over_deep_water")
+	print("sea     airlocks refuse to cycle out over water deeper than %.1f m %s" % [Avatar.TREAD_DEPTH,
+		"yes" if wired else "MISSING (someone could be stranded treading water)"])
 	var anchored := ship.exterior.is_in_group(AsteroidStream.SPACE_ANCHOR)
 	var placed := ship.flight_computer != null and ship.flight_computer.whereabouts != null
 	print("worlds  hull is a space anchor %s; speed limit knows where it is %s" % [

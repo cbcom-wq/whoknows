@@ -169,6 +169,39 @@ func test_a_flying_warden_says_not_landed_first():
 	_build("warden")
 	assert_eq(_airlock.world_refusal(), "Not landed")
 
+## No stepping out over deep water (the wadis land spec §7.3, Task 23): the sea
+## under the outer hatch deeper than you can stand in (Avatar.TREAD_DEPTH)
+## refuses the step out, and shallows do not.
+class OverSea extends OnWorld:
+	var depth := 0.0
+	func sea_at(_p: Vector3) -> Vector2:
+		return Vector2(depth, -1.0)
+
+func test_the_hatch_over_deep_water_refuses_the_step_out():
+	_build()
+	var sea := OverSea.new()
+	sea.depth = Avatar.TREAD_DEPTH + 0.5
+	_ship.flight_computer.gravity = sea
+	_ship.landing.restore_landed()
+	_step(DT)
+	assert_eq(_airlock.world_refusal(), "Over deep water")
+	assert_eq(_airlock.prompt(&"room"), "Over deep water")
+	assert_eq(_airlock.room.room_panel.readout_text(), "PRESSURE 101 kPa\nOVER DEEP WATER")
+	_airlock.room.room_panel.interact(null)
+	_step(5.0)
+	assert_eq(_airlock.cycle.stage, AirlockCycle.Stage.IDLE)
+	assert_eq(_airlock.room.outer_hatch.open_amount, 0.0, "the outer hatch stays shut")
+
+func test_the_hatch_over_wading_water_lets_you_out():
+	_build()
+	var sea := OverSea.new()
+	sea.depth = Avatar.TREAD_DEPTH - 0.3
+	_ship.flight_computer.gravity = sea
+	_ship.landing.restore_landed()
+	_step(DT)
+	assert_eq(_airlock.world_refusal(), "")
+	assert_eq(_airlock.prompt(&"room"), "Depressurize")
+
 ## ...and it refuses nothing off a world.
 func test_the_warden_lets_you_out_in_open_space():
 	_build("warden")

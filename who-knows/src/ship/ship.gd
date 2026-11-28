@@ -617,6 +617,12 @@ func on_world() -> bool:
 	var gravity := flight_computer.gravity
 	return gravity != null and gravity.on_world_at(exterior.global_position)
 
+## How deep the water is over the ground under `p` (engine position), m: the
+## world's (WorldGravity.sea_at), 0 off a world.
+func water_depth_at(p: Vector3) -> float:
+	var gravity := flight_computer.gravity
+	return gravity.sea_at(p).x if gravity != null else 0.0
+
 func _on_landing_changed(_state: LandingMonitor.State) -> void:
 	_sync_legs()
 	_sync_ramps()
