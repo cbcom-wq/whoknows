@@ -295,6 +295,11 @@ const RIDGED_MEAN := 0.349
 ## walls all rock): drawn a triangle at a time it broke into sawtooth bands and
 ## slats (Checkpoint 1). Steep ground is still rock by its slope.
 const BAND_QUADS := 2.0
+
+## A canyon's floor is green (grass) but for this many metres at the wall's foot,
+## which stay sand (ground_low) so the green reads as a ribbon (wadis land spec
+## §9.1). Left out on a coarse chunk whose BAND_QUADS quads are wider than it.
+const CANYON_FLOOR_SAND := 4.0
 ## A sharp shape -- a stair's riser, a sheer face, a crest -- is averaged over
 ## SHAPE_QUADS quads across it on a coarse chunk: the mean over the quad each
 ## grid point stands for, which keeps a chunk nearest the ground under it
@@ -807,7 +812,9 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 ## for, where the chunk draws the ground `drawn` metres above radius).
 func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
-	var base: Color = palette[ground_at(d, slope, quad_m, drawn)]
+	var ground := ground_at(d, slope, quad_m, drawn)
+	# The green ground is the oasis's, not the cover tufts' straw.
+	var base: Color = OasisPalette.GREEN_PATCH if ground == &"grass" else palette[ground]
 	if archetype == WorldRecipe.Archetype.DUNES:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
@@ -1390,7 +1397,13 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 				var floor_h := c.z
 				if floor_h - sea_level <= DAMP_LOOK:
 					floor_h = _planned_height(d) if is_nan(height) else height
-				return &"damp" if _damp(floor_h) else &"ground_low"
+				if _damp(floor_h):
+					return &"damp"
+				# Green, but for a strip of sand at the walls' foot (left out
+				# where a coarse chunk's quads could not show it).
+				if past > -CANYON_FLOOR_SAND and (q <= 0.0 or CANYON_FLOOR_SAND >= BAND_QUADS * q):
+					return &"ground_low"
+				return &"grass"
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
 			if q > 0.0:
