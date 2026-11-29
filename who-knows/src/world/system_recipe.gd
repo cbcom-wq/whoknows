@@ -244,13 +244,21 @@ func problems() -> PackedStringArray:
 			out.append("%s's debris leaves its place" % ps[k].id)
 	return out
 
-## The named places of every body's design.
+## The named places of every body's design, then each body's generated ones
+## (WorldRecipe.generated_places: wild oases). The validator reads only the
+## designed ones (SystemDesign.places_on).
 func places() -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []
 	if design == null:
 		return out
 	for b in bodies:
 		out.append_array(design.places_on(b.id))
+	for b in bodies:
+		if b.recipe == null:
+			continue
+		for place in b.recipe.generated_places():
+			place.body_id = b.id
+			out.append(place)
 	return out
 
 ## The system as plain text, for tests and for the owner.

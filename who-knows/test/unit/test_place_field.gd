@@ -1200,3 +1200,39 @@ func test_ground_laid_for_coarser_chunks_lies_on_them_off_the_level():
 		differ, triangles.size(), lowest[0], lowest[1], lowest[2]])
 	for level in 3:
 		assert_gt(lowest[level], -0.01, "on or over the ground drawn %d levels coarser" % level)
+
+## A wild oasis (WorldPlan.wild, spec §9) is held the same way the designed one
+## is: loaded near, freed far, one node in the exterior group, no beacon.
+func _wild() -> PlaceDesign:
+	for p in (_root.system as SystemRecipe).places():
+		if String(p.id).begins_with("wild_"):
+			return p
+	return null
+
+func _hold_over_wild(wild: PlaceDesign, east: float, height: float) -> void:
+	var d := wild.local_dir(east, 0.0, _body.radius)
+	var at := _body.point.plus(d * (_body.radius + _terrain.height_at(d) + height))
+	_ship.exterior.freeze = true
+	_ship.exterior.linear_velocity = Vector3.ZERO
+	_ship.exterior.global_position = _universe.to_engine(at)
+	await wait_physics_frames(3)
+
+func test_a_wild_oasis_loads_near_you_and_goes_far_away():
+	var wild := _wild()
+	assert_not_null(wild, "the world has wild oases")
+	assert_eq(wild.body_id, _body.id, "on the desert body")
+	await _hold_over_wild(wild, 0.0, 300.0)
+	var node: Node3D = _root.places.loaded(wild.id)
+	assert_not_null(node, "loaded when you are over it")
+	if node != null:
+		assert_true(node.is_in_group(Universe.EXTERIOR_SPACE))
+	await _hold_over_wild(wild, 12000.0, 300.0)
+	assert_null(_root.places.loaded(wild.id), "freed 12 km off")
+
+func test_wild_oases_have_no_beacon():
+	var n := 0
+	for p in (_root.system as SystemRecipe).places():
+		if String(p.id).begins_with("wild_"):
+			n += 1
+			assert_false(p.beacon)
+	assert_gt(n, 0)

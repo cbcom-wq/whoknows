@@ -104,7 +104,7 @@ func test_stamps_land_on_the_recipe() -> void:
 	# The offset really is 12 m east and 7 m south of the place, in metres on the ground.
 	var off := (want - place.dir()) * recipe.radius_m
 	assert_almost_eq(off.length(), Vector2(12.0, 7.0).length(), 0.01)
-	assert_eq(system.places().size(), 1)
+	assert_eq(system.places().filter(func(p): return not String(p.id).begins_with("wild_")).size(), 1, "the designed place, then any wild ones")
 	assert_eq(design.problems(system), PackedStringArray())
 
 func test_problems_name_the_body() -> void:

@@ -106,6 +106,19 @@ func plan() -> WorldPlan:
 	_plan_lock.unlock()
 	return out
 
+## The places this world's plan makes for itself (the wild oases, WorldPlan.wild),
+## best site first; empty when it has no plan. More kinds of generated place
+## (canyon groves) join here. Their `body_id` is empty: SystemRecipe.places()
+## sets it.
+func generated_places() -> Array[PlaceDesign]:
+	var out: Array[PlaceDesign] = []
+	var p := plan()
+	if p == null:
+		return out
+	for o: Dictionary in p.wild:
+		out.append(o["place"])
+	return out
+
 ## Starts building this world's plan on a worker thread, and returns the task
 ## to wait on (WorkerThreadPool.wait_for_task_completion), or -1 when there is
 ## nothing to start: not a planned desert, or its plan is already built. The
