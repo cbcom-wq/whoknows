@@ -261,6 +261,68 @@ const _BUTTE_NEAR := 1 << PlanShapes.BUTTE
 ## the first of TERRACES terraces a TERRACES'th of that.
 const _FIRST_TERRACE := 0.5 * (1.0 - 1.0 / TERRACES)
 
+# Detail by level (the wadis land spec §8.2): a coarse chunk asks for the ground
+# at the detail its quads can show (height_at's and colour_at's `quad_m`, a quad's
+# edge in metres; TerrainChunkData.quad_m_of), and gets about the mean of the
+# ground round each point: what is narrower than a quad or two is left out,
+# never point-sampled, so nothing aliases into teeth or slats and a coarse chunk
+# is near what its children draw. The finer octaves of a noise are left out
+# (OCTAVE_KEEP); a sharp shape is averaged over SHAPE_QUADS quads across it, in
+# closed form along the one way it changes: a dune's cross-section (_dune_mean),
+# a stair -- a canyon's walls, a plateau's terraces -- by its area (_stair_mean),
+# a butte's face and apron (_butte_mean), a sea cliff's face and a tower's flank
+# widened to that. Colours narrower than BAND_QUADS quads go too. At quad_m 0
+# every rule is today's, to the bit: what the finest chunks draw, and what
+# collision, altitude and landing use. A kept disc's dunes and towers are
+# averaged on a coarse chunk too; its mesas' risers (tens of metres wide) are
+# not.
+
+## A noise's octave is left out on a quad more than 1 / OCTAVE_KEEP of its unit
+## across (the metres one unit of the noise's input spans; its octaves' units
+## halve): past that, its mean over the quad is nearer nothing than its value at
+## the quad's corner. For one OpenSimplex2S octave alone the two errors cross at
+## a quad 0.8 of a unit (measured over random squares); with the finer octaves
+## under it still drawn, a chunk's grid against the full detail's mean over its
+## quads is no nearer until a whole unit (test_terrain_chunks). A ridged octave
+## goes at 1 / RIDGED_KEEP of its unit (alone they cross at 0.45) and leaves its
+## mean, RIDGED_MEAN (of 1 - 2|n|, measured over 200,000 points).
+const OCTAVE_KEEP := 1.0
+const RIDGED_KEEP := 2.2
+const RIDGED_MEAN := 0.349
+## A band of colour narrower than BAND_QUADS quads -- a dune's lee face, a
+## canyon wall's risers and ledges, a terrace's riser, a sea cliff's or a
+## butte's face -- is left to the ground round it on a coarse chunk (a canyon's
+## walls all rock): drawn a triangle at a time it broke into sawtooth bands and
+## slats (Checkpoint 1). Steep ground is still rock by its slope.
+const BAND_QUADS := 2.0
+## A sharp shape -- a stair's riser, a sheer face, a crest -- is averaged over
+## SHAPE_QUADS quads across it on a coarse chunk: the mean over the quad each
+## grid point stands for, which keeps a chunk nearest the ground under it
+## (test_terrain_chunks). A crease at a slant to the grid still draws as small
+## teeth at that: two quads (or 1.5) would smooth them more but put a chunk's
+## grid further from its quads' means than full detail's.
+const SHAPE_QUADS := 1.0
+## The area under a dune's cross-section (_dune) from its trough to where each
+## of its pieces starts (_dune_part): the trough's parabola at 0 and at its
+## start, the windward line, the crest's parabola (its own at its start), the lee
+## line and the next trough; and a whole wave's.
+const _TROUGH_AT_0 := (_UP - _DOWN) * DUNE_EASE * DUNE_EASE / 12.0
+const _TROUGH_AT_START := _DOWN * DUNE_EASE * DUNE_EASE * 0.5
+const _AREA_TO_WINDWARD := _DOWN * DUNE_EASE * DUNE_EASE * 0.5 + (_UP - _DOWN) * DUNE_EASE * DUNE_EASE * 7.0 / 12.0
+const _AREA_TO_CREST := _AREA_TO_WINDWARD \
+	+ _UP * ((_CREST - DUNE_CREST_EASE) * (_CREST - DUNE_CREST_EASE) - DUNE_EASE * DUNE_EASE) * 0.5
+const _CREST_AT_START := -DUNE_CREST_EASE + _UP * DUNE_CREST_EASE * DUNE_CREST_EASE * 0.5
+const _AREA_TO_LEE := _AREA_TO_CREST + 2.0 * DUNE_CREST_EASE + (_DOWN - _UP) * DUNE_CREST_EASE * DUNE_CREST_EASE * 2.0 / 3.0
+const _LEE_RUN := 1.0 - _CREST - DUNE_CREST_EASE
+const _AREA_TO_TROUGH := _AREA_TO_LEE + (_LEE_RUN * _LEE_RUN - DUNE_EASE * DUNE_EASE) / (2.0 * DUNE_LEE)
+const _WAVE_AREA := _AREA_TO_TROUGH + _TROUGH_AT_0 - _TROUGH_AT_START
+## A canyon wall's step's run, metres past the floor's edge, and the share of it
+## its riser takes (PlanShapes.wall_rise).
+const _WALL_RUN := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN
+const _WALL_RISER := 1.0 - WorldPlan.CANYON_WALL_LEDGE
+## A dune's lee face's run across the ground, metres: its dust's band.
+const _DUST_RUN := DUNE_LEE * DUNE_WAVE
+
 var recipe: WorldRecipe
 var radius: float
 ## Metres from the ground's lowest to its highest, at most, centred on the
@@ -278,6 +340,9 @@ var highest: float
 ## -INF on every world with no sea. Under it, the ground is seabed, and the
 ## surface (surface_at) is the water.
 var sea_level := -INF
+## The water goes from the palette's sea_shallow at the shore to its sea_deep
+## this many metres under sea level (sea_colour).
+const SEA_COLOUR_DEEP := 40.0
 var archetype: WorldRecipe.Archetype
 var palette: Dictionary
 ## [centre direction, angular radius] per crater; empty unless CRATERED.
@@ -331,6 +396,16 @@ var _wander: FastNoiseLite
 var _bays: FastNoiseLite
 ## The back of a bay on this world: bay_depth.
 var _bay_depth := CLIFF_BAY
+## How many terraces a metre a planned plateau's climb crosses, about: the
+## edge band's inner half climbs over one of the plan's cells (S_PLATEAU's
+## corners rise 0.5 a cell), pushed in by half TERRACE_WANDER on the mean. A
+## coarse chunk averages the terraces over its quad by it (_terraces).
+var _terrace_rate := 0.0
+## Detail by level: the hills' and the peaks' noises with fewer octaves, by how
+## many they keep, each made the first time a coarse chunk asks
+## (_first_octaves).
+var _hills_fewer: Array[FastNoiseLite] = []
+var _peaks_fewer: Array[FastNoiseLite] = []
 
 var _continents := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
@@ -405,6 +480,7 @@ func _init(p_recipe: WorldRecipe) -> void:
 		_peaks.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 		_bays = _simplex(&"plan_bays", 1)
 		_bay_depth = bay_depth(radius)
+		_terrace_rate = TERRACES * (1.0 + 0.5 * TERRACE_WANDER) / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
 		_planned_range()
 	_take_stamps()
 
@@ -452,14 +528,16 @@ func _take_stamps() -> void:
 		_stamps_cos = cos(widest + STAMP_CULL_SLACK)
 
 ## Metres above radius at `dir`, within half the relief either way: the base
-## ground with each stamp applied in order.
-func height_at(dir: Vector3) -> float:
+## ground with each stamp applied in order. At full detail, or with `quad_m` over
+## 0 the detail a quad that many metres across can show (detail by level, above):
+## a coarse chunk's ground, which no collision, altitude or landing uses.
+func height_at(dir: Vector3, quad_m := 0.0) -> float:
 	if stamps.is_empty():
-		return base_height_at(dir)
+		return base_height_at(dir, quad_m)
 	var d := dir.normalized()
 	# The base ground from `dir` as given, as with no stamps: normalising it a second
 	# time would shift far ground by a rounding (bit for bit beyond a stamp's reach).
-	var h := base_height_at(dir)
+	var h := base_height_at(dir, quad_m)
 	if d.dot(_stamps_centre) < _stamps_cos:
 		return h
 	for i in stamps.size():
@@ -512,23 +590,29 @@ func _stamp_ground(d: Vector3) -> StringName:
 	return found
 
 ## The ground before any stamp, metres above radius within half the relief
-## either way. On a planned desert the plan's (_planned_height), but inside a
-## kept disc today's, to the bit, eased into the plan's over its blend (the
-## wadis land spec §5.6).
-func base_height_at(dir: Vector3) -> float:
+## either way, at the detail a quad `quad_m` metres across can show (0: full
+## detail). On a planned desert the plan's (_planned_height), but inside a kept
+## disc today's, to the bit at full detail, eased into the plan's over its blend
+## (the wadis land spec §5.6).
+func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 	var d := dir.normalized()
 	if plan != null:
 		# _kept(d), written out.
 		var w := 0.0 if d.dot(_keeps_centre) < _keeps_cos else plan.keep_weight(d)
 		if w < 1.0:
-			var planned := _planned_height(d)
+			var planned := _planned_height(d, quad_m)
 			if w == 0.0:
 				return planned
-			return lerpf(planned, _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE)), w)
+			return lerpf(planned, _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE), quad_m), w)
 	var continent := _continents.get_noise_3dv(d * CONTINENT_SCALE)
 	if archetype == WorldRecipe.Archetype.DUNES:
-		return _desert_height(d, continent)
-	var hills := _hills.get_noise_3dv(d * (radius / HILL_WAVE))
+		return _desert_height(d, continent, quad_m)
+	var hills: float
+	if quad_m > 0.0:
+		hills = _first_octaves(_hills, _hills_fewer, _octaves_kept(HILL_WAVE, HILL_OCTAVES, quad_m,
+			_hills.fractal_type == FastNoiseLite.FRACTAL_RIDGED), d * (radius / HILL_WAVE))
+	else:
+		hills = _hills.get_noise_3dv(d * (radius / HILL_WAVE))
 	match archetype:
 		WorldRecipe.Archetype.MESA:
 			hills = _terrace(hills)
@@ -598,8 +682,45 @@ func altitude_of(local: Vector3) -> float:
 func surface_at(dir: Vector3) -> float:
 	return maxf(height_at(dir), sea_level)
 
-## Which of the palette's grounds faces `dir` on ground this steep (radians).
-func ground_at(dir: Vector3, slope: float) -> StringName:
+## How deep the water may be over the ground and still be somewhere to walk for
+## the people of a world (knee height, m).
+const KNEE := 0.5
+
+## True where there is no water over KNEE at `dir`: a world site's `open(p)` is
+## false where it is not. Always true on a world with no sea.
+func dry_enough(dir: Vector3) -> bool:
+	return sea_level == -INF or sea_level - height_at(dir) <= KNEE
+
+## The colour of the water over the ground at unit direction `dir` (the wadis
+## land spec §7.2): the desert palette's sea_shallow where the seabed is at sea
+## level, sea_deep SEA_COLOUR_DEEP metres under it, in SpacePalette.SHADES steps
+## between (flat colour, no gradient). Ground over the water counts as shallow.
+func sea_colour(dir: Vector3) -> Color:
+	return sea_colour_at_depth(sea_level - height_at(dir))
+
+## sea_colour for water `depth` metres over its seabed.
+func sea_colour_at_depth(depth: float) -> Color:
+	var steps := SpacePalette.SHADES.size()
+	var k := clampi(floori(clampf(depth / SEA_COLOUR_DEEP, 0.0, 1.0) * steps), 0, steps - 1)
+	var shallow: Color = palette[&"sea_shallow"]
+	return shallow.lerp(palette[&"sea_deep"], float(k) / float(steps - 1))
+
+## How far `local` (from the world's centre) is above the surface under it: the
+## water where there is sea, the ground elsewhere (and on a world with no sea,
+## always: `altitude_of`'s to the bit). What flies measures this; what stands
+## measures `altitude_of`.
+func surface_altitude_of(local: Vector3) -> float:
+	if local.is_zero_approx():
+		return -radius
+	return local.length() - (radius + surface_at(local))
+
+## Which of the palette's grounds faces `dir` on ground this steep (radians). At
+## full detail, or with `quad_m` over 0 on a coarse chunk whose quads are that
+## many metres across, leaving out bands of colour narrower than BAND_QUADS of
+## them; there the ground's height, where a colour asks for it (the sea's wet
+## sand), is `drawn`, the height the chunk draws there, if given (NAN: worked out
+## at that detail).
+func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> StringName:
 	if slope > ROCK_SLOPE:
 		return &"rock"
 	var d := dir.normalized()
@@ -611,8 +732,8 @@ func ground_at(dir: Vector3, slope: float) -> StringName:
 		# A kept disc's own over the inner half of its blend, as its heights
 		# are mostly its own there.
 		if plan != null and _kept(d) <= 0.5:
-			return _planned_ground(d, _fields)
-		return _desert_ground(d)
+			return _planned_ground(d, _fields, quad_m, drawn)
+		return _desert_ground(d, quad_m)
 	var n := _pattern.get_noise_3dv(d * PATTERN_SCALE)
 	match archetype:
 		WorldRecipe.Archetype.RIDGED:
@@ -637,10 +758,11 @@ func ground_at(dir: Vector3, slope: float) -> StringName:
 	return &"ground_high" if n > 0.1 else &"ground_low"
 
 ## The colour of ground facing `dir`, this steep, in shade patches about
-## `patch_m` metres across.
-func colour_at(dir: Vector3, slope: float, patch_m: float) -> Color:
+## `patch_m` metres across: its ground (ground_at, at the detail `quad_m` asks
+## for, where the chunk draws the ground `drawn` metres above radius).
+func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
-	var base: Color = palette[ground_at(d, slope)]
+	var base: Color = palette[ground_at(d, slope, quad_m, drawn)]
 	if archetype == WorldRecipe.Archetype.DUNES:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
@@ -661,8 +783,10 @@ func _terrace(h: float) -> float:
 ## The dune's stand (_dune_stand) is written out here rather than called: this
 ## runs per height, on the main thread too, and a GDScript call costs more than
 ## a noise lookup. The dune itself is _dune's, which the plan's dune seas share.
-## Half today's relief throughout (_legacy_half), never a planned desert's.
-func _desert_height(d: Vector3, continent: float) -> float:
+## Half today's relief throughout (_legacy_half), never a planned desert's. On a
+## coarse chunk (`q`, its quads' metres) the dunes and the towers averaged
+## (SHAPE_QUADS); the mesas' terraces as they are, their risers tens of metres wide.
+func _desert_height(d: Vector3, continent: float, q := 0.0) -> float:
 	var half := _legacy_half
 	# _mesa_continent(d, continent), written out.
 	var z := CONTINENT_SHARE * continent
@@ -679,7 +803,7 @@ func _desert_height(d: Vector3, continent: float) -> float:
 		if pole > DUNE_POLE:
 			stand *= 1.0 - smoothstep(DUNE_POLE, (1.0 + DUNE_POLE) * 0.5, pole)
 		if stand > 0.0:
-			ground += _dune(d, a, stand)
+			ground += _dune(d, a, stand, q)
 	else:
 		# Terrace k + 1, rising from terrace k (or from the floor for the first).
 		var t := (z - MESA_FROM) / MESA_STEP
@@ -690,15 +814,16 @@ func _desert_height(d: Vector3, continent: float) -> float:
 	if z >= MESA_FROM - TOWER_BAND and z < MESA_FROM + MESA_STEP:
 		var top := half * (DUNE_FLOOR * MESA_FROM + MESA_RISE)
 		if top > ground:
-			ground = lerpf(ground, top, _tower(d, z))
+			ground = lerpf(ground, top, _tower(d, z, q))
 	return clampf(ground, -half, half)
 
 ## A dune's height over the ground it lies on at `d`, whose d . wind_axis is
 ## `a`, where it stands `stand` of its height: by its phase (_phase, written
 ## out here), its cross-section over that wave, and its swell along the crest.
 ## Today's desert (_desert_height) and the plan's dune seas (_planned_height)
-## both lay it.
-func _dune(d: Vector3, a: float, stand: float) -> float:
+## both lay it. On a coarse chunk (`q`, its quads' metres) the cross-section's
+## mean over SHAPE_QUADS quads across the waves (_dune_mean).
+func _dune(d: Vector3, a: float, stand: float, q := 0.0) -> float:
 	# The phase, within one wave (_phase).
 	var t := fposmod(-radius * acos(clampf(a, -1.0, 1.0)) / DUNE_WAVE
 		+ DUNE_WARP * _wind.get_noise_3dv(d * (radius / DUNE_TURN)), 1.0)
@@ -707,7 +832,9 @@ func _dune(d: Vector3, a: float, stand: float) -> float:
 	# parabola tangent to both slopes over DUNE_CREST_EASE either side, the
 	# trough over DUNE_EASE. Never below 0.
 	var p: float
-	if t < _CREST - DUNE_CREST_EASE:
+	if q > 0.0:
+		p = _dune_mean(t, SHAPE_QUADS * q / DUNE_WAVE)
+	elif t < _CREST - DUNE_CREST_EASE:
 		if t >= DUNE_EASE:
 			p = t * _UP
 		else:
@@ -725,6 +852,116 @@ func _dune(d: Vector3, a: float, stand: float) -> float:
 	var swell := clampf(_swell.get_noise_3dv(d * (radius / DUNE_SWELL)) + 0.5, 0.0, 1.0)
 	return DUNE_HEIGHT * stand * p * (DUNE_LOW + (1.0 - DUNE_LOW) * swell)
 
+## A dune's cross-section (_dune's, `t` waves on from a trough) averaged over
+## `w` waves round `t`, by its area: its crest and trough round off over the
+## window, and over a wave or more it is near the dune's mean height.
+static func _dune_mean(t: float, w: float) -> float:
+	var a := t - w * 0.5
+	var b := t + w * 0.5
+	var fa := floorf(a)
+	var fb := floorf(b)
+	return ((fb - fa) * _WAVE_AREA + _dune_part(b - fb) - _dune_part(a - fa)) / w
+
+## The area under a dune's cross-section (_dune's) from a trough to `x` (0 to 1)
+## waves on, piece by piece: the trough's parabola, the windward line, the
+## crest's parabola, the lee line and the next trough's parabola.
+static func _dune_part(x: float) -> float:
+	if x < DUNE_EASE:
+		return _trough_area(x) - _TROUGH_AT_0
+	if x < _CREST - DUNE_CREST_EASE:
+		return _AREA_TO_WINDWARD + _UP * (x * x - DUNE_EASE * DUNE_EASE) * 0.5
+	if x <= _CREST + DUNE_CREST_EASE:
+		var y := x - _CREST
+		var e := y + DUNE_CREST_EASE
+		return _AREA_TO_CREST + y + _UP * y * y * 0.5 \
+			+ (_DOWN - _UP) * e * e * e / (12.0 * DUNE_CREST_EASE) - _CREST_AT_START
+	if x <= 1.0 - DUNE_EASE:
+		return _AREA_TO_LEE + (_LEE_RUN * _LEE_RUN - (1.0 - x) * (1.0 - x)) / (2.0 * DUNE_LEE)
+	return _AREA_TO_TROUGH + _trough_area(x - 1.0) - _TROUGH_AT_START
+
+## The area under a dune's trough's parabola (_dune's) to `x` waves from the
+## trough's bottom (within DUNE_EASE either way), from where it is 0 at `x` 0
+## less _TROUGH_AT_0.
+static func _trough_area(x: float) -> float:
+	var e := x + DUNE_EASE
+	return _DOWN * x * x * 0.5 + (_UP - _DOWN) * e * e * e / (12.0 * DUNE_EASE)
+
+## The mean over `w` of a stair at `t` (in steps; each step rises 1, its riser
+## the first `rise` of it, a straight climb, then level), by its area
+## (_stair_area); held level from `top` steps on, and level at 0 before 0.
+static func _stair_mean(t: float, w: float, rise: float, top := INF) -> float:
+	return (_held_stair_area(t + w * 0.5, rise, top) - _held_stair_area(t - w * 0.5, rise, top)) / w
+
+## The area under _stair_mean's stair from 0 to `t`, held level before 0 and
+## past `top`.
+static func _held_stair_area(t: float, rise: float, top: float) -> float:
+	if t <= 0.0:
+		return 0.0
+	if t <= top:
+		return _stair_area(t, rise)
+	return _stair_area(top, rise) + _stair(top, rise) * (t - top)
+
+## The area under a stair (_stair_mean's) from 0 to `t` (0 or more).
+static func _stair_area(t: float, rise: float) -> float:
+	var k := floorf(t)
+	var f := t - k
+	var part := f * f / (2.0 * rise) if f < rise else f - rise * 0.5
+	return k * (k - 1.0) * 0.5 + k * (1.0 - rise * 0.5) + k * f + part
+
+## A stair's height (_stair_mean's) at `t` (0 or more).
+static func _stair(t: float, rise: float) -> float:
+	var k := floorf(t)
+	return k + minf((t - k) / rise, 1.0)
+
+## A canyon's stepped walls (PlanShapes.wall_rise) `past` metres past its floor's
+## edge, as their mean over `w` metres there: a ramp of the steps' mean slope
+## once `w` is a step's run or more, so no riser is point-sampled into teeth.
+static func _wall_mean(past: float, w: float) -> float:
+	return WorldPlan.CANYON_WALL_STEP * _stair_mean(past / _WALL_RUN, w / _WALL_RUN, _WALL_RISER)
+
+## A noise's octaves a quad `q` metres across can show, of `octaves` whose
+## first's unit is `unit` metres (OCTAVE_KEEP, or RIDGED_KEEP for a `ridged`
+## noise): every octave whose unit is that many quads or more.
+static func _octaves_kept(unit: float, octaves: int, q: float, ridged: bool) -> int:
+	var least := q * (RIDGED_KEEP if ridged else OCTAVE_KEEP)
+	var keep := 0
+	while keep < octaves and unit >= least:
+		keep += 1
+		unit *= 0.5
+	return keep
+
+## `noise` at `p` with only its first `keep` octaves: from a noise like it with
+## that many (in `fewer`, made the first time it is asked, this terrain's own,
+## never shared across threads), scaled by their fractal bounding to the whole
+## noise's, so those octaves match the whole noise's exactly; a ridged noise's
+## left-out octaves leave their mean (RIDGED_MEAN), an fBm's nothing.
+func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int, p: Vector3) -> float:
+	var all := noise.fractal_octaves
+	if keep >= all:
+		return noise.get_noise_3dv(p)
+	# Twice the halving amplitudes left from `keep` and from `all` octaves on
+	# (2 * 0.5^n, by shifts rather than pow: this runs per height); a fractal's
+	# bounding for n octaves is 1 / (2 - 2 * 0.5^n).
+	var from_keep := 2.0 / float(1 << keep)
+	var from_all := 2.0 / float(1 << all)
+	var out := 0.0
+	if keep > 0:
+		if fewer.size() < keep:
+			fewer.resize(keep)
+		if fewer[keep - 1] == null:
+			var n := FastNoiseLite.new()
+			n.seed = noise.seed
+			n.noise_type = noise.noise_type
+			n.frequency = noise.frequency
+			n.fractal_type = noise.fractal_type
+			n.fractal_octaves = keep
+			fewer[keep - 1] = n
+		# Its sum scaled by its bounding back up, and by the whole noise's down.
+		out = fewer[keep - 1].get_noise_3dv(p) * (2.0 - from_keep) / (2.0 - from_all)
+	if noise.fractal_type == FastNoiseLite.FRACTAL_RIDGED:
+		out += RIDGED_MEAN * (from_keep - from_all) / (2.0 - from_all)
+	return out
+
 ## A planned desert's ground at the unit direction `d`, as the plan lays it,
 ## kept discs aside: the plan's base (WorldPlan.S_BASE: the open roll, the
 ## sea's basin, the ranges' and plateaus' lift) with its land's detail, cut
@@ -737,8 +974,11 @@ func _dune(d: Vector3, a: float, stand: float) -> float:
 ## foot, and a butte where one stands (_butte). The map's land fields are
 ## sampled, and a butte or a canyon is asked only in a cell with one near. Written
 ## out in one function: this runs per height, and a GDScript call costs about
-## what a noise lookup does.
-func _planned_height(d: Vector3) -> float:
+## what a noise lookup does. On a coarse chunk (`q`, its quads' metres) each at
+## the detail a quad can show: the peaks' finer octaves left out, and the dunes,
+## the terraces, a cliff's face, a butte and a canyon's walls averaged over
+## SHAPE_QUADS quads (the detail by level note, above).
+func _planned_height(d: Vector3, q := 0.0) -> float:
 	var f := _fields
 	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS)
 	var ground := f[WorldPlan.S_BASE]
@@ -749,7 +989,7 @@ func _planned_height(d: Vector3) -> float:
 		if plateau >= 1.0:
 			ground = f[WorldPlan.S_PLATEAU_TOP]
 		elif plateau >= WorldPlan.PLATEAU_FROM:
-			ground = _terraces(d, ground, f[WorldPlan.S_PLATEAU_TOP], plateau)
+			ground = _terraces(d, ground, f[WorldPlan.S_PLATEAU_TOP], plateau, q)
 		elif mountain >= WorldPlan.MOUNTAINS_FROM:
 			var spine := plan.shapes.ridge_m(d, PlanShapes.cell_key(cell))
 			var rough := minf(MOUNTAIN_ROUGH * spine.y, MOUNTAIN_ROUGH_MOST) \
@@ -757,7 +997,7 @@ func _planned_height(d: Vector3) -> float:
 			if shore < MOUNTAIN_SHORE:
 				rough *= smoothstep(0.0, MOUNTAIN_SHORE, shore)
 			var crest := maxf(0.0, 1.0 - spine.x / SPINE_CREST)
-			ground += rough * (SPINE_SHARE * crest + (1.0 - SPINE_SHARE) * _peak(d))
+			ground += rough * (SPINE_SHARE * crest + (1.0 - SPINE_SHARE) * _peak(d, q))
 		else:
 			var dunes := f[WorldPlan.S_DUNES]
 			# How plain the ground is, for its roll.
@@ -771,7 +1011,7 @@ func _planned_height(d: Vector3) -> float:
 					if pole > DUNE_POLE:
 						stand *= 1.0 - smoothstep(DUNE_POLE, (1.0 + DUNE_POLE) * 0.5, pole)
 					if stand > 0.0:
-						ground += _dune(d, a, stand)
+						ground += _dune(d, a, stand, q)
 				plain = 1.0 - smoothstep(WorldPlan.DUNES_FROM, WorldPlan.DUNES_FROM + WorldPlan.DUNES_EDGE, dunes)
 			if shore < WorldPlan.BEACH_WIDTH:
 				plain *= smoothstep(0.0, WorldPlan.BEACH_WIDTH, shore)
@@ -783,29 +1023,31 @@ func _planned_height(d: Vector3) -> float:
 				if shore < MOUNTAIN_SHORE:
 					fan *= smoothstep(0.0, MOUNTAIN_SHORE, shore)
 				if fan > 0.0:
-					ground += FAN_RISE * fan * _peak(d)
+					ground += FAN_RISE * fan * _peak(d, q)
 			if plain > 0.0:
 				ground += PLAINS_ROLL * plain * _roll.get_noise_3dv(d * (radius / PLAINS_ROLL_WAVE))
 			if plateau > 0.0:
 				# A tower on the edge band's outer half, rising to the first terrace.
-				var tower := _tower_stand(d)
+				var tower := _tower_stand(d, q)
 				if tower > 0.0:
 					var top := f[WorldPlan.S_PLATEAU_TOP]
 					var first := top - _FIRST_TERRACE * (top - f[WorldPlan.S_BASE]) / (1.0 - plateau)
 					if first > ground:
 						ground = lerpf(ground, first, tower * smoothstep(0.0, TOWER_EASE, plateau))
 		if shore < CLIFF_LOOK and (mountain > 0.0 or plateau > 0.0):
-			ground = _cliff(d, f, ground)
+			ground = _cliff(d, f, ground, q)
 	var near := _near_kinds[cell]
 	if near == 0:
 		return ground
 	if near & _BUTTE_NEAR != 0:
-		ground = _butte(d, cell, f[WorldPlan.S_BASE], ground)
+		ground = _butte(d, cell, f[WorldPlan.S_BASE], ground, q)
 	if near & _CANYON_NEAR == 0:
 		return ground
 	var c := plan.shapes.canyon_parts_at(d, cell)
 	if c.x == INF:
 		return ground
+	if q > 0.0:
+		return minf(ground, c.z + _wall_mean(c.x - c.y, SHAPE_QUADS * q))
 	return minf(ground, c.z + PlanShapes.wall_rise(c.x - c.y))
 
 ## A planned desert's `ground` at the unit direction `d` in cell number `cell`,
@@ -821,17 +1063,42 @@ func _planned_height(d: Vector3) -> float:
 ## top stands level on its middle's base; under its face and apron that base
 ## eases onto the ground round it, whole by the apron's end, so the butte hands
 ## the ground back with no step where the base rolls away from its middle's or a
-## dune's trough dips under it.
-func _butte(d: Vector3, cell: int, base: float, ground: float) -> float:
+## dune's trough dips under it. On a coarse chunk (`q`, its quads' metres) the
+## butte's rise as its mean over SHAPE_QUADS quads across its face (_butte_mean):
+## its sheer face a slope that wide.
+func _butte(d: Vector3, cell: int, base: float, ground: float, q := 0.0) -> float:
 	var b := plan.shapes.butte_at(d, cell)
 	if b.x == INF:
 		return ground
 	ground = minf(ground, base + WorldPlan.BUTTE_BANK * maxf(b.x - b.y, 0.0))
 	var foot := b.y + WorldPlan.BUTTE_APRON * b.w
-	if b.x >= foot:
+	if b.x >= foot + SHAPE_QUADS * q * 0.5:
 		return ground
 	var under := lerpf(b.z - b.w, ground, smoothstep(0.0, foot, b.x))
+	if q > 0.0:
+		return maxf(ground, under + _butte_mean(b.x, b.y, b.w, SHAPE_QUADS * q))
 	return maxf(ground, under + PlanShapes.butte_rise(b.x, b.y, b.w))
+
+## A butte's rise (PlanShapes.butte_rise) `past` metres past its face's top edge,
+## whose face runs `face` metres and which stands `height` tall, as its mean over
+## `w` metres there, by its area (_butte_area).
+static func _butte_mean(past: float, face: float, height: float, w: float) -> float:
+	return (_butte_area(past + w * 0.5, face, height) - _butte_area(past - w * 0.5, face, height)) / w
+
+## The area under a butte's rise (PlanShapes.butte_rise) from its face's top edge
+## to `past` metres past it (less than 0 on its top): its top level at `height`,
+## its face falling to WorldPlan.BUTTE_SKIRT of that over `face`, its apron a
+## parabola down to nothing over WorldPlan.BUTTE_APRON of its height.
+static func _butte_area(past: float, face: float, height: float) -> float:
+	if past <= 0.0:
+		return height * past
+	var fall := 1.0 - WorldPlan.BUTTE_SKIRT
+	if past <= face:
+		return height * (past - fall * past * past / (2.0 * face))
+	var apron := WorldPlan.BUTTE_APRON * height
+	var left := maxf(1.0 - (past - face) / apron, 0.0)
+	return height * (face - fall * face * 0.5) \
+		+ WorldPlan.BUTTE_SKIRT * height * apron / 3.0 * (1.0 - left * left * left)
 
 ## A planned plateau's ground on its edge band's inner half, at the unit
 ## direction `d` whose base is `base`, whose region's top is `top` and whose
@@ -841,11 +1108,14 @@ func _butte(d: Vector3, cell: int, base: float, ground: float) -> float:
 ## the flat), by the climb pushed in (_terrace_climb). In front of the first
 ## riser, the foot's level and today's towers on it, rising to the first
 ## terrace. The climb still to come from `d`'s, over the base's rise still to
-## come, is the climb's whole height (`span`).
-func _terraces(d: Vector3, base: float, top: float, plateau: float) -> float:
+## come, is the climb's whole height (`span`). On a coarse chunk (`q`, its quads'
+## metres) the steps averaged (_terraces_mean).
+func _terraces(d: Vector3, base: float, top: float, plateau: float, q := 0.0) -> float:
 	var u := (plateau - WorldPlan.PLATEAU_FROM) / (1.0 - WorldPlan.PLATEAU_FROM)
 	var v := _terrace_climb(d, u)
 	var t := v * TERRACES
+	if q > 0.0:
+		return _terraces_mean(d, t, top, (top - base) / (1.0 - u), q)
 	if t >= TERRACES - MESA_FLAT:
 		return top
 	var span := (top - base) / (1.0 - u)
@@ -858,6 +1128,25 @@ func _terraces(d: Vector3, base: float, top: float, plateau: float) -> float:
 	var k := floorf(t)
 	return top - span * (1.0 - (k + minf((t - k) / (1.0 - MESA_FLAT), 1.0)) / TERRACES)
 
+## A planned plateau's terraces (_terraces'), `t` steps up their climb, whose top
+## is `top` and whose climb is `span` tall, as their mean over SHAPE_QUADS quads
+## `q` metres across (the climb crossing the ground at about _terrace_rate steps a metre):
+## the steps by their area (_stair_mean), held at the top past the last riser;
+## in front of the first, the towers' mean (_tower_stand) on the foot's level.
+func _terraces_mean(d: Vector3, t: float, top: float, span: float, q: float) -> float:
+	var w := SHAPE_QUADS * q * _terrace_rate
+	var rise := 1.0 - MESA_FLAT
+	var last := TERRACES - 1.0 + rise
+	if t - w * 0.5 >= last:
+		return top
+	var foot := top - span
+	var h := foot + span * _stair_mean(t, w, rise, last) / TERRACES
+	if t <= 0.0:
+		var stand := _tower_stand(d, q)
+		if stand > 0.0:
+			h = maxf(h, lerpf(foot, foot + span / TERRACES, stand))
+	return h
+
 ## Where a planned plateau's terraces are on their climb at the unit direction
 ## `d`, whose straight climb is `u` (0 to 1): `u` pushed in by up to
 ## TERRACE_WANDER of the climb still to come, so it is `u` at the top and at the
@@ -868,9 +1157,16 @@ func _terrace_climb(d: Vector3, u: float) -> float:
 	return u - TERRACE_WANDER * wander * (1.0 - u)
 
 ## The mountains' ridged noise at the unit direction `d`, cubed, 0 to 1: 1 on
-## its ridges.
-func _peak(d: Vector3) -> float:
-	var ridge := clampf((_peaks.get_noise_3dv(d * (radius / MOUNTAIN_WAVE)) + 1.0) * 0.5, 0.0, 1.0)
+## its ridges. On a coarse chunk (`q`, its quads' metres) with only the octaves a
+## quad can show (_first_octaves).
+func _peak(d: Vector3, q := 0.0) -> float:
+	var n: float
+	if q > 0.0:
+		n = _first_octaves(_peaks, _peaks_fewer, _octaves_kept(MOUNTAIN_WAVE, MOUNTAIN_OCTAVES, q, true),
+			d * (radius / MOUNTAIN_WAVE))
+	else:
+		n = _peaks.get_noise_3dv(d * (radius / MOUNTAIN_WAVE))
+	var ridge := clampf((n + 1.0) * 0.5, 0.0, 1.0)
 	return ridge * ridge * ridge
 
 ## A planned desert's `ground` at the unit direction `d`, on land within
@@ -880,8 +1176,11 @@ func _peak(d: Vector3) -> float:
 ## the cliff line (_cliff_line) down over CLIFF_RUN to the beach at its foot
 ## (_beach). The line stands at least CLIFF_IN inland, so within CLIFF_IN less
 ## CLIFF_RUN of the water the beach is whole wherever the line stands, and the
-## line (seven reads of the field a step) is not found there.
-func _cliff(d: Vector3, f: PackedFloat64Array, ground: float) -> float:
+## line (seven reads of the field a step) is not found there. On a coarse chunk
+## (`q`, its quads' metres) the face runs SHAPE_QUADS quads, if that is more than
+## CLIFF_RUN, centred where today's is (cut short at the bay's back, as no cliff
+## stands inland of it): a slope that wide, never a sheer face sampled into slats.
+func _cliff(d: Vector3, f: PackedFloat64Array, ground: float, q := 0.0) -> float:
 	var share := smoothstep(0.0, CLIFF_FADE, f[WorldPlan.S_PLATEAU])
 	if f[WorldPlan.S_MOUNTAIN] > 0.0:
 		var held := smoothstep(0.0, CLIFF_FADE, _map.held(WorldPlan.S_MOUNTAIN, WorldPlan.S_SHORE, d))
@@ -889,6 +1188,22 @@ func _cliff(d: Vector3, f: PackedFloat64Array, ground: float) -> float:
 			ground += held * (_map.held(WorldPlan.S_BASE, WorldPlan.S_SHORE, d) - f[WorldPlan.S_BASE])
 		share = maxf(share, held)
 	var shore := f[WorldPlan.S_SHORE]
+	var run := SHAPE_QUADS * q
+	if run > CLIFF_RUN:
+		# The face run over SHAPE_QUADS quads, reaching half the difference past
+		# today's either way, but never inland of the bay's back: the plan's
+		# bounds hold the beach's low ground only within the bay depth
+		# (PlanBounds), so there the face is shorter, from its own foot.
+		var reach := 0.5 * (run - CLIFF_RUN)
+		if shore >= _bay_depth or share <= 0.0:
+			return ground
+		if shore <= CLIFF_IN - CLIFF_RUN - reach:
+			return lerpf(ground, _beach(shore), share)
+		var line := _cliff_line(d)
+		var top := minf(line + reach, _bay_depth)
+		if shore >= top:
+			return ground
+		return lerpf(ground, _beach(shore), share * minf((top - shore) / (top - (line + reach - run)), 1.0))
 	if shore >= _bay_depth or share <= 0.0:
 		return ground
 	if shore <= CLIFF_IN - CLIFF_RUN:
@@ -1011,11 +1326,16 @@ func _plan_dunes(f: PackedFloat64Array) -> float:
 ## ground_high and its face rock; a standing dune's lee face, crest to trough,
 ## dust, as today's (DUST_STAND), where the dunes stand (_butte clears them by a
 ## butte's foot); the rest, a range's mountains too, ground_low, so the colour
-## changes only where the ground folds or past ROCK_SLOPE.
-func _planned_ground(d: Vector3, out: PackedFloat64Array) -> StringName:
+## changes only where the ground folds or past ROCK_SLOPE. On a coarse chunk
+## (`q`, its quads' metres, where the chunk draws the ground `drawn` metres above
+## radius if given) at its detail (_planned_height's), and leaving out bands
+## narrower than BAND_QUADS quads: a canyon's walls all rock, a cliff's face, a
+## terrace's riser and a butte's face to the ground round them, the lee faces'
+## dust to the sand.
+func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN) -> StringName:
 	var cell := _map.sample(d, out, WorldPlan.LAND_FIELDS)
 	# The ground's height (_planned_height), once it has been worked out.
-	var height := NAN
+	var height := NAN if q <= 0.0 else drawn
 	if _near_kinds[cell] & _CANYON_NEAR != 0:
 		var c := plan.shapes.canyon_parts_at(d, cell)
 		if c.x < INF:
@@ -1024,15 +1344,22 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array) -> StringName:
 				# The floor, or by a mouth the beach where it lies lower.
 				var floor_h := c.z
 				if floor_h - sea_level <= DAMP_LOOK:
-					floor_h = _planned_height(d)
+					floor_h = _planned_height(d) if is_nan(height) else height
 				return &"damp" if _damp(floor_h) else &"ground_low"
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
-			var cut := c.z + PlanShapes.wall_rise(past)
-			height = _planned_height(d)
-			if height == cut:
-				var step := past / (WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN)
-				return &"rock" if step - floorf(step) < 1.0 - WorldPlan.CANYON_WALL_LEDGE else &"ground_high"
+			if q > 0.0:
+				if _planned_height(d, q) == c.z + _wall_mean(past, SHAPE_QUADS * q):
+					if _WALL_RUN * minf(_WALL_RISER, WorldPlan.CANYON_WALL_LEDGE) < BAND_QUADS * q:
+						return &"rock"
+					var at := past / _WALL_RUN
+					return &"rock" if at - floorf(at) < _WALL_RISER else &"ground_high"
+			else:
+				var cut := c.z + PlanShapes.wall_rise(past)
+				height = _planned_height(d)
+				if height == cut:
+					var step := past / (WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN)
+					return &"rock" if step - floorf(step) < 1.0 - WorldPlan.CANYON_WALL_LEDGE else &"ground_high"
 	var plateau := out[WorldPlan.S_PLATEAU]
 	var shore := out[WorldPlan.S_SHORE]
 	if shore > 0.0:
@@ -1045,18 +1372,18 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array) -> StringName:
 				var line := CLIFF_IN if shore < CLIFF_IN - CLIFF_RUN else _cliff_line(d)
 				under = shore < line
 				if under and share >= 0.5:
-					if shore >= line - CLIFF_RUN:
+					if shore >= line - CLIFF_RUN and (q <= 0.0 or CLIFF_RUN >= BAND_QUADS * q):
 						return &"rock"
 					if is_nan(height):
-						height = _planned_height(d)
+						height = _planned_height(d, q)
 					return &"damp" if _damp(height) else &"ground_low"
 		if not under and plateau >= WorldPlan.PLATEAU_FROM:
-			return _terrace_ground(d, plateau)
-		if plateau > 0.0 and plateau < WorldPlan.PLATEAU_FROM and _tower_stand(d) > 0.0:
+			return _terrace_ground(d, plateau, q)
+		if plateau > 0.0 and plateau < WorldPlan.PLATEAU_FROM and _tower_stand(d, q) > 0.0:
 			return &"rock"
 	if sea_level > -INF and absf(out[WorldPlan.S_BASE] - sea_level) <= DAMP_LOOK:
 		if is_nan(height):
-			height = _planned_height(d)
+			height = _planned_height(d, q)
 		if _damp(height):
 			return &"damp"
 	var stand := _plan_dunes(out)
@@ -1065,10 +1392,10 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array) -> StringName:
 		if b.x < INF:
 			if b.x <= 0.0:
 				return &"ground_high"
-			if b.x < b.y:
+			if b.x < b.y and (q <= 0.0 or b.y >= BAND_QUADS * q):
 				return &"rock"
 			stand *= smoothstep(b.y, b.y + WorldPlan.BUTTE_SAND, b.x)
-	if stand < DUST_STAND:
+	if stand < DUST_STAND or (q > 0.0 and _DUST_RUN < BAND_QUADS * q):
 		return &"ground_low"
 	var a := d.dot(wind_axis)
 	if stand * pole_fade(a) >= DUST_STAND and fposmod(_phase(d, a), 1.0) > _CREST:
@@ -1078,15 +1405,17 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array) -> StringName:
 ## A planned plateau's colours at the unit direction `d` whose S_PLATEAU is
 ## `plateau` (PLATEAU_FROM or more), as _terraces lays it: its risers and towers
 ## rock, its terraces and top ground_high, the foot's level in front of the
-## first riser ground_low.
-func _terrace_ground(d: Vector3, plateau: float) -> StringName:
+## first riser ground_low. On a coarse chunk (`q`, its quads' metres) a riser
+## narrower than BAND_QUADS quads goes to the terraces' ground_high.
+func _terrace_ground(d: Vector3, plateau: float, q := 0.0) -> StringName:
 	if plateau >= 1.0:
 		return &"ground_high"
 	var u := (plateau - WorldPlan.PLATEAU_FROM) / (1.0 - WorldPlan.PLATEAU_FROM)
 	var t := _terrace_climb(d, u) * TERRACES
 	if t <= 0.0:
-		return &"rock" if _tower_stand(d) > 0.0 else &"ground_low"
-	if t < TERRACES - MESA_FLAT and t - floorf(t) < 1.0 - MESA_FLAT:
+		return &"rock" if _tower_stand(d, q) > 0.0 else &"ground_low"
+	if t < TERRACES - MESA_FLAT and t - floorf(t) < 1.0 - MESA_FLAT \
+			and (q <= 0.0 or (1.0 - MESA_FLAT) / _terrace_rate >= BAND_QUADS * q):
 		return &"rock"
 	return &"ground_high"
 
@@ -1135,12 +1464,13 @@ func _phase(d: Vector3, a: float) -> float:
 
 ## How much of a tower stands at `d`, whose continent layer is `z`: 1 on its
 ## top, 0 off it. Towers stand in the band below the mesa line and merge into
-## the first terrace above it, shorter toward the band's floor.
-func _tower(d: Vector3, z: float) -> float:
+## the first terrace above it, shorter toward the band's floor. On a coarse chunk
+## (`q`, its quads' metres) about its mean (_tower_stand).
+func _tower(d: Vector3, z: float, q := 0.0) -> float:
 	var floor_z := MESA_FROM - TOWER_BAND
 	if z < floor_z or z >= MESA_FROM + MESA_STEP:
 		return 0.0
-	return _tower_stand(d) * smoothstep(floor_z, floor_z + TOWER_BAND * 0.25, z)
+	return _tower_stand(d, q) * smoothstep(floor_z, floor_z + TOWER_BAND * 0.25, z)
 
 ## How much of a tower stands at the unit direction `d` by its cells alone,
 ## wherever it may stand: 1 on its top, 0 off it. Today's towers (_tower) and
@@ -1148,8 +1478,11 @@ func _tower(d: Vector3, z: float) -> float:
 ## flat on each cube face in equal angles, so the towers keep their size, and a
 ## face is a whole number of cells across: every tower lies inside its own cell
 ## (TOWER_JITTER), and so inside its face, and none is cut. (The face is worked
-## out here rather than through CubeSphere: this runs per height.)
-func _tower_stand(d: Vector3) -> float:
+## out here rather than through CubeSphere: this runs per height.) On a coarse
+## chunk (`q`, its quads' metres) about its mean: its flank run over SHAPE_QUADS
+## quads, or its own if that is more, centred on its own, and a tower narrower
+## than a quad standing only its share of it.
+func _tower_stand(d: Vector3, q := 0.0) -> float:
 	# The cube face `d` lies on, and its two angles across that face.
 	var a := d.abs()
 	var face := 0.0
@@ -1174,20 +1507,28 @@ func _tower_stand(d: Vector3) -> float:
 		return 0.0
 	var r := lerpf(TOWER_RADIUS.x, TOWER_RADIUS.y, cell / TOWER_SHARE)
 	var gap := (_tower_gap.get_noise_2d(x, y) + 1.0) * radius / _tower_scale
+	if q > 0.0:
+		var mid := r * (1.0 + TOWER_FOOT) * 0.5
+		var run := maxf(r * (TOWER_FOOT - 1.0), SHAPE_QUADS * q)
+		return clampf((mid + run * 0.5 - gap) / run, 0.0, 1.0) * minf(1.0, PI * mid * mid / (q * q))
 	return clampf((r * TOWER_FOOT - gap) / (r * (TOWER_FOOT - 1.0)), 0.0, 1.0)
 
 ## A desert's colours: mesa tops ground_high, their risers and the towers
 ## rock, a standing dune's lee face (crest to trough) dust, the rest of the
-## sand ground_low. Steep ground is rock before this is asked.
-func _desert_ground(d: Vector3) -> StringName:
+## sand ground_low. Steep ground is rock before this is asked. On a coarse chunk
+## (`q`, its quads' metres) the towers averaged (_tower), and
+## no dust where the lee faces are narrower than BAND_QUADS quads.
+func _desert_ground(d: Vector3, q := 0.0) -> StringName:
 	var z := _mesa_continent(d, _continents.get_noise_3dv(d * CONTINENT_SCALE))
 	if z >= MESA_FROM:
 		var t := (z - MESA_FROM) / MESA_STEP
 		if t < TERRACES and fposmod(t, 1.0) < 1.0 - MESA_FLAT:
 			return &"rock"
 		return &"ground_high"
-	if z >= MESA_FROM - TOWER_BAND and _tower(d, z) > 0.0:
+	if z >= MESA_FROM - TOWER_BAND and _tower(d, z, q) > 0.0:
 		return &"rock"
+	if q > 0.0 and _DUST_RUN < BAND_QUADS * q:
+		return &"ground_low"
 	var a := d.dot(wind_axis)
 	if _dune_stand(a, z) >= DUST_STAND and fposmod(_phase(d, a), 1.0) > _CREST:
 		return &"dust"

@@ -215,6 +215,29 @@ func test_the_surface_is_the_higher_of_the_ground_and_the_sea():
 			var d := _random_dir(rng)
 			assert_eq(t.surface_at(d), t.height_at(d), "%s: the ground" % t.recipe.name)
 
+## Task 20: the altitude to the surface is the water's over a sea and the
+## ground's everywhere else, and where there is no sea it is altitude_of's.
+func test_surface_altitude_is_to_the_water_over_the_sea_and_the_ground_elsewhere():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var wadis := WorldTerrain.new(_wadis())
+	var wet := 0
+	for i in 400:
+		var d := _random_dir(rng)
+		var p := d * (wadis.radius + wadis.surface_at(d) + 25.0)
+		assert_almost_eq(wadis.surface_altitude_of(p), 25.0, 0.5)   # float32 at a planet's radius
+		if wadis.height_at(d) < wadis.sea_level:
+			wet += 1
+			assert_gt(wadis.altitude_of(p), wadis.surface_altitude_of(p))
+		else:
+			assert_eq(wadis.altitude_of(p), wadis.surface_altitude_of(p))
+	assert_gt(wet, 0)
+	var dry := WorldTerrain.new(_desert().recipe)
+	for i in 50:
+		var p := _random_dir(rng) * (dry.radius + 100.0 * i)
+		assert_eq(dry.surface_altitude_of(p), dry.altitude_of(p), "no sea: the ground, to the bit")
+	assert_eq(wadis.surface_altitude_of(Vector3.ZERO), -wadis.radius)
+
 ## A focus `altitude` metres over the surface at `_up`.
 func _over(t: WorldTerrain, altitude: float) -> Vector3:
 	return _up * (t.radius + t.surface_at(_up) + altitude)
@@ -1230,3 +1253,749 @@ func test_the_physics_engine_allows_shapes_built_on_workers():
 	var engine := str(ProjectSettings.get_setting("physics/3d/physics_engine", "DEFAULT"))
 	assert_true(engine in ["DEFAULT", "GodotPhysics3D"],
 		"physics/3d/physics_engine is %s: WorldSurface builds and assigns collision shapes on worker threads, which relies on GodotPhysics3D" % engine)
+
+# --- easing detail in (the wadis land spec §8.2) -------------------------------
+
+func test_chunks_draw_with_the_easing_material_and_the_far_mesh_does_not():
+	var m := WorldSurface.ground_material()
+	assert_is(m, ShaderMaterial)
+	assert_eq(WorldSurface.ground_material(), m, "one material for every chunk")
+	assert_is(BodyLook.material(false), StandardMaterial3D)
+	var s := _surface(500.0)
+	s.finish()
+	for c: Node in s.get_children():
+		if c is MeshInstance3D:
+			assert_eq((c as MeshInstance3D).material_override, m)
+
+## Updates toward `focus` until `done` says so (at most `ticks`), the jobs waited
+## for and the prune let run each tick; true if it did.
+func _run_until(s: WorldSurface, focus: UniversePoint, ticks: int, done: Callable) -> bool:
+	for tick in ticks:
+		s.update(focus)
+		for id: int in s._jobs.values():
+			WorkerThreadPool.wait_for_task_completion(id)
+		s._jobs.clear()
+		s._prune_due = true
+		s._since_prune = WorldSurface.PRUNE_TICKS
+		if done.call():
+			return true
+	return false
+
+func test_a_chunk_shown_where_its_parent_was_drawn_eases_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var low := _above(_planet(), s, 400.0)
+	_universe.origin = low
+	var found: Array[Vector4i] = []
+	var easing := func() -> bool:
+		for k in s.visible_chunks():
+			if s.is_easing(k):
+				found.append(k)
+		return found.size() > 0
+	assert_true(_run_until(s, low, 400, easing), "some chunk eased in")
+	var k := found[0]
+	assert_eq(s.ease_of(k), 0.0, "from its parent's shape")
+	s._ease(WorldSurface.EASE_TIME * 0.5)
+	assert_almost_eq(s.ease_of(k), 0.5, 0.01)
+	s._ease(WorldSurface.EASE_TIME)
+	assert_eq(s.ease_of(k), 1.0)
+	assert_false(s.is_easing(k))
+
+func test_a_merge_keeps_the_children_easing_down_then_shows_the_parent():
+	var s := _surface(300.0)
+	s.finish()
+	var high := _above(_planet(), s, 4000.0)
+	_universe.origin = high
+	var fading: Array[Vector4i] = []
+	var easing := func() -> bool:
+		for k in s.visible_chunks():
+			if s.is_easing(k) and not s.leaves.has(k):
+				fading.append(k)
+		return fading.size() > 0
+	assert_true(_run_until(s, high, 600, easing), "children kept drawing, easing down")
+	var k := fading[0]
+	var parent: Vector4i = s._fading[k]
+	assert_true(s._chunks.has(parent), "the chunk it gives way to is built")
+	assert_false(s.visible_chunks().has(parent), "and waits while they ease")
+	s._ease(WorldSurface.EASE_TIME + 0.1)
+	assert_false(s._chunks.has(k), "the child is gone")
+	assert_true(s.visible_chunks().has(parent), "the parent shows")
+	s.finish()
+	assert_eq(s.visible_chunks().size(), s.leaves.size())
+	for key in s.leaves:
+		assert_eq(s.ease_of(key), 1.0)
+
+## A leaf of a settled surface and a chunk two levels under it, built and made, hidden.
+func _leaf_and_grandchild(s: WorldSurface) -> Array[Vector4i]:
+	var leaf := Vector4i(-1, -1, -1, -1)
+	for k in s.leaves:
+		if k.y > 0:
+			leaf = k
+			break
+	var g := CubeSphere.children(CubeSphere.children(leaf)[0])[0]
+	s._make_chunk(TerrainChunkData.build(s.terrain, g), false)
+	return [leaf, g]
+
+func test_a_chunk_that_skips_a_level_still_eases_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var lg := _leaf_and_grandchild(s)
+	s.leaves.assign([lg[1]])
+	s._leaf_set = {lg[1]: true}
+	s._prune_chunks()
+	assert_true(s.visible_chunks().has(lg[1]), "the grandchild is shown")
+	assert_false(s._chunks.has(lg[0]), "where its grandparent was")
+	assert_true(s.is_easing(lg[1]), "eased in, though its parent was never drawn")
+	assert_eq(s.ease_of(lg[1]), 0.0)
+
+func test_a_merge_over_two_levels_eases_down_and_the_ancestor_fades_in():
+	var s := _surface(3000.0)
+	s.finish()
+	var lg := _leaf_and_grandchild(s)
+	s.leaves.assign([lg[1]])
+	s._leaf_set = {lg[1]: true}
+	s._prune_chunks()
+	s._ease(WorldSurface.EASE_TIME * 2.0)
+	assert_false(s.is_easing(lg[1]))
+	# The ancestor is wanted and built again; the grandchild is drawn two levels below it.
+	s._make_chunk(TerrainChunkData.build(s.terrain, lg[0]), false)
+	s.leaves.assign([lg[0]])
+	s._leaf_set = {lg[0]: true}
+	s._prune_chunks()
+	assert_true(s.visible_chunks().has(lg[1]), "the grandchild keeps drawing")
+	assert_true(s.is_easing(lg[1]), "easing down")
+	assert_false(s.visible_chunks().has(lg[0]), "the ancestor waits")
+	s._ease(WorldSurface.EASE_TIME + 0.1)
+	assert_false(s._chunks.has(lg[1]), "the grandchild is gone")
+	assert_true(s.visible_chunks().has(lg[0]), "the ancestor shows")
+
+# --- coming into focus by distance (the wadis land spec §8.6) -------------------
+
+## The directions to the middles of the plan's cells (its nodes at
+## PlanMap.PLAN_DEPTH) with the most height under them and the least: its
+## steepest node, and its flattest.
+func _steepest_and_flattest(plan: WorldPlan) -> Array[Vector3]:
+	var depth := PlanMap.PLAN_DEPTH
+	var n := 1 << depth
+	var most := -INF
+	var least := INF
+	var steep := Vector3.UP
+	var flat := Vector3.UP
+	for f in CubeSphere.FACES:
+		for y in n:
+			for x in n:
+				var key := Vector4i(f, depth, x, y)
+				var b := plan.bounds_of(key)
+				var span := b.y - b.x
+				if span > most:
+					most = span
+					steep = (CubeSphere.node_bound(key, 1.0, 0.0)[0] as Vector3).normalized()
+				if span < least:
+					least = span
+					flat = (CubeSphere.node_bound(key, 1.0, 0.0)[0] as Vector3).normalized()
+	gut.p("the plan's steepest cell has %.0f m of height under it, its flattest %.1f m" % [most, least])
+	return [steep, flat]
+
+## The furthest `key` is ever split at: from fresh at its split factor, and kept
+## split by its hysteresis till its merge factor (WorldSurface.split_factor).
+func _splits_at(s: WorldSurface, key: Vector4i) -> float:
+	var r := s.terrain.radius
+	return maxf(WorldSurface.split_factor(key, r, s.terrain.plan, false),
+		WorldSurface.split_factor(key, r, s.terrain.plan, true)) * CubeSphere.edge_m(r, key.y)
+
+func test_a_chunk_at_its_band_far_end_draws_its_parents_shape():
+	var s := _surface_on(_wadis(), 300.0, Vector3.ZERO)
+	s.finish()
+	var k := Vector4i(-1, -1, -1, -1)
+	for leaf in s.leaves:
+		if leaf.y > 0:
+			k = leaf
+			break
+	var band := s.morph_band(k)
+	assert_lt(band.x, band.y, "near before far")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.y), 0.0, "at the far end: the parent's shape")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.y + 100.0), 0.0, "and beyond it")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.x), 1.0, "at the near end: its own")
+	assert_eq(WorldSurface.drawn_ease(1.0, band, band.x * 0.5), 1.0, "and nearer")
+	var mid := WorldSurface.drawn_ease(1.0, band, (band.x + band.y) * 0.5)
+	assert_almost_eq(mid, 0.5, 1e-6, "halfway, half")
+	assert_eq(WorldSurface.drawn_ease(0.25, band, band.x), 0.25, "the timer's ease when it is the lesser")
+	# The chunk carries its band, and what the shader moves its vertices by.
+	var m := s._chunks[k] as MeshInstance3D
+	assert_almost_eq(float(m.get_instance_shader_parameter(WorldSurface.BAND_NEAR_PARAM)), band.x, 1e-3)
+	assert_almost_eq(float(m.get_instance_shader_parameter(WorldSurface.BAND_FAR_PARAM)), band.y, 1e-3)
+	var data := TerrainChunkData.build(s.terrain, k)
+	var arrays := WorldSurface.mesh_of(data).surface_get_arrays(0)
+	assert_eq(arrays[Mesh.ARRAY_CUSTOM0], data.ease_by)
+	assert_eq(arrays[Mesh.ARRAY_CUSTOM1], data.ease_normal)
+	assert_eq(data.ease_normal.size(), data.positions.size() * 3, "a normal for every vertex")
+	# At ease 0 a vertex is drawn where its parent's surface has it.
+	for v in range(0, data.positions.size(), 97):
+		var by := Vector3(data.ease_by[v * 3], data.ease_by[v * 3 + 1], data.ease_by[v * 3 + 2])
+		assert_almost_eq(data.positions[v] + by, data.coarse[v], Vector3.ONE * 1e-3)
+
+## A surface on WADIS set up and nothing built: its rules, to ask.
+func _wadis_rules() -> WorldSurface:
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	autofree(s)
+	return s
+
+## `key`'s chunk built as the surface builds it, and its band (band_for).
+func _band_of(s: WorldSurface, key: Vector4i) -> Vector2:
+	return WorldSurface.band_for(TerrainChunkData.build(s.terrain, key), s.terrain.radius, s.terrain.plan)
+
+func test_a_chunk_is_its_own_shape_before_it_splits():
+	var s := _wadis_rules()
+	for d in _steepest_and_flattest(s.terrain.plan):
+		for depth in s.depth_max + 1:
+			var k := CubeSphere.key_for(d, depth)
+			assert_gt(_band_of(s, k).x, _splits_at(s, k), "%s: its own shape out past where it splits" % k)
+
+func test_a_chunk_made_carries_its_band():
+	var s := _surface_on(_wadis(), 300.0, Vector3.ZERO)
+	s.finish()
+	for k: Vector4i in s._chunks:
+		assert_eq(s.morph_band(k), _band_of(s, k), "%s: the band its build gives" % k)
+	assert_eq(s.morph_band(Vector4i(0, 0, 0, 0)), WorldSurface.NO_BAND, "a root is only ever its own shape")
+
+## The grid points of `child`'s parent (`parent`, its build) drawn as the GPU
+## draws them with the eye at `eye` (relative to the child's centre) and the
+## parent's timer run out (the shader's twin, drawn_ease), and the child's grid
+## points where that drawn surface has them: on a parent corner, or halfway along
+## its edge or its diagonal (build() splits each quad i00-i11), relative to the
+## child's centre. [those points, the least ease of any parent grid point].
+func _parent_drawn(s: WorldSurface, parent: TerrainChunkData, child: TerrainChunkData, eye: Vector3) -> Array:
+	var n := CubeSphere.QUADS
+	var half := n / 2
+	var off := Vector3(parent.centre - child.centre)
+	var band := WorldSurface.band_for(parent, s.terrain.radius, s.terrain.plan)
+	var drawn := PackedVector3Array()
+	drawn.resize(parent.grid.size())
+	var least := 1.0
+	for g in parent.grid.size():
+		var own := parent.grid[g] + off
+		var e := WorldSurface.drawn_ease(1.0, band, eye.distance_to(own))
+		least = minf(least, e)
+		drawn[g] = own + (parent._coarse_grid[g] + off - own) * (1.0 - e)
+	var ox := (child.key.z & 1) * half
+	var oy := (child.key.w & 1) * half
+	var out := PackedVector3Array()
+	for j in n + 1:
+		for i in n + 1:
+			var a := (oy + (j >> 1)) * (n + 1) + ox + (i >> 1)
+			var b := (oy + ((j + 1) >> 1)) * (n + 1) + ox + ((i + 1) >> 1)
+			out.append((drawn[a] + drawn[b]) * 0.5)
+	return [out, least]
+
+## A split of `key` moves nothing (the wadis land spec §8.2, §8.6): when its
+## children show, each at ease 0 (its timer just started, so drawn where its
+## coarse grid is, whatever its band), every grid point of each, the far corners
+## too, is where `key`'s chunk drew it, with the eye as far off as it can be while
+## `key` is split (its merge factor's edges plus its corner chord from the ground
+## under its middle, and RESELECT_AFTER since the selection), beyond the middle
+## from each corner in turn. [the worst gap in metres, the child with the most
+## height under it, the parent's band, the parent's height from least to most].
+func _a_split_moves_nothing(s: WorldSurface, key: Vector4i) -> Array:
+	var n := CubeSphere.QUADS
+	var r := s.terrain.radius
+	var parent := TerrainChunkData.build(s.terrain, key)
+	var b := CubeSphere.node_bound(key, r, 0.0)
+	var up := (b[0] as Vector3).normalized()
+	var ground := up * (r + s.terrain.height_at(up))
+	var reach := _splits_at(s, key) + float(b[1]) + WorldSurface.RESELECT_AFTER - 0.01
+	var children: Array[TerrainChunkData] = []
+	var steepest := key
+	var most := -INF
+	for c in 4:
+		var child := TerrainChunkData.build(s.terrain,
+			Vector4i(key.x, key.y + 1, key.z * 2 + (c & 1), key.w * 2 + (c >> 1)))
+		children.append(child)
+		var span := _height_span(child)
+		if span > most:
+			most = span
+			steepest = child.key
+	var worst := 0.0
+	for corner in [0, n, n * (n + 1), (n + 1) * (n + 1) - 1]:
+		var far_point := Vector3(parent.centre) + parent.grid[corner]
+		var eye := ground + (ground - far_point).normalized() * reach
+		for child in children:
+			var drawn := _parent_drawn(s, parent, child, eye - Vector3(child.centre))
+			assert_eq(drawn[1], 1.0, "%s, eye beyond corner %d: drawn whole in its own shape" % [key, corner])
+			var at: PackedVector3Array = drawn[0]
+			for g in child.grid.size():
+				worst = maxf(worst, (child._coarse_grid[g] - at[g]).length())
+	var edge := CubeSphere.edge_m(r, key.y)
+	assert_lt(worst, 2e-3 + edge * 1e-6, "%s: each child starts where its parent drew it" % key)
+	return [worst, steepest, WorldSurface.band_for(parent, r, s.terrain.plan), _height_span(parent)]
+
+## The metres between the lowest and highest of `data`'s grid points.
+func _height_span(data: TerrainChunkData) -> float:
+	var lo := INF
+	var hi := -INF
+	for g in data.grid:
+		var h := (Vector3(data.centre) + g).length()
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	return hi - lo
+
+func test_a_split_moves_nothing_on_flat_ground():
+	var s := _wadis_rules()
+	var flat := _steepest_and_flattest(s.terrain.plan)[1]
+	for depth in s.depth_max:
+		var k := CubeSphere.key_for(flat, depth)
+		var got := _a_split_moves_nothing(s, k)
+		var band: Vector2 = got[2]
+		var edge := CubeSphere.edge_m(s.terrain.radius, depth)
+		gut.p("flat %s (%.0f m of height, edge %.0f m): band %.2f-%.2f edges, worst gap %.4f m" % [k,
+			got[3], edge, band.x / edge, band.y / edge, got[0]])
+
+## Down from the plan's steepest cell's ancestors, then into whichever child has
+## the most height under it, to the finest that can split.
+func test_a_split_moves_nothing_on_a_steep_node():
+	var s := _wadis_rules()
+	var top := CubeSphere.key_for(_steepest_and_flattest(s.terrain.plan)[0], PlanMap.PLAN_DEPTH)
+	var k := top
+	while k.y > 0:
+		k = CubeSphere.parent(k)
+	while k.y < s.depth_max:
+		var got := _a_split_moves_nothing(s, k)
+		var band: Vector2 = got[2]
+		var edge := CubeSphere.edge_m(s.terrain.radius, k.y)
+		gut.p("steep %s (%.0f m of height, edge %.0f m): band %.2f-%.2f edges, worst gap %.4f m" % [k,
+			got[3], edge, band.x / edge, band.y / edge, got[0]])
+		if k.y < top.y:
+			var next := top
+			while next.y > k.y + 1:
+				next = CubeSphere.parent(next)
+			k = next
+		else:
+			k = got[1]
+
+func test_a_band_has_width():
+	var s := _wadis_rules()
+	for d in _steepest_and_flattest(s.terrain.plan):
+		for depth in range(1, s.depth_max + 1):
+			var band := _band_of(s, CubeSphere.key_for(d, depth))
+			assert_gt(band.y - band.x, WorldSurface.MIN_BAND, "depth %d: near before far" % depth)
+	assert_eq(WorldSurface.drawn_ease(1.0, Vector2(50.0, 50.0), 49.0), 1.0, "a band of no width: own inside it")
+	assert_eq(WorldSurface.drawn_ease(1.0, Vector2(50.0, 50.0), 51.0), 0.0, "and the parent's past it")
+
+## The ease the ground draws at a sample of every shown chunk's vertices (the
+## shader's CPU twin, by the eye on the shared material), and the eye: [eye, eases].
+func _drawn_eases(s: WorldSurface) -> Array:
+	var eye: Vector3 = WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM)
+	var eases := PackedFloat32Array()
+	for k in s.visible_chunks():
+		var m := s._chunks[k] as MeshInstance3D
+		var positions: PackedVector3Array = m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var band := s.morph_band(k)
+		for v in range(0, positions.size(), 61):
+			eases.append(WorldSurface.drawn_ease(s.ease_of(k), band, eye.distance_to(m.global_position + positions[v])))
+	return [eye, eases]
+
+func test_hovering_still_nothing_eases():
+	var s := _surface_on(_wadis(), 200.0, Vector3.ZERO)
+	s.finish()
+	var focus := _universe.to_universe(_universe.focus.global_position)
+	s._process(1.0 / 60.0)
+	var before := _drawn_eases(s)
+	assert_almost_eq(before[0] as Vector3, _universe.focus.global_position, Vector3.ONE * 1e-3,
+		"with no camera, the eye is the focus")
+	var shown := s.visible_chunks()
+	for tick in 180:
+		s.update(focus)
+		s._process(1.0 / 60.0)
+		assert_true(s._easing.is_empty(), "tick %d: no timer ease runs" % tick)
+	assert_eq(s.visible_chunks(), shown, "the same chunks shown")
+	var after := _drawn_eases(s)
+	assert_eq(after[0], before[0], "the eye has not moved")
+	assert_eq(after[1], before[1], "no vertex's ease has changed")
+
+## Aboard, you see the outside through the canopy (CanopyPortal): the camera
+## under the interior stands where the interior never moves, so the eye is the
+## ship's canopy camera; outside it (the chase camera) the eye is the camera.
+func test_the_eye_aboard_is_the_canopy_camera():
+	var holder := Node3D.new()
+	add_child_autofree(holder)
+	var ship: Ship = load("res://scenes/ship.tscn").instantiate()
+	ship.interior_slot = 3
+	holder.add_child(ship)
+	var inside := Camera3D.new()
+	ship.interior.add_child(inside)
+	inside.make_current()
+	assert_eq(WorldSurface.outside_camera(get_viewport()), ship.canopy_camera, "aboard: the canopy's")
+	ship.chase_camera.make_current()
+	assert_eq(WorldSurface.outside_camera(get_viewport()), ship.chase_camera, "outside: its own")
+	ship.chase_camera.clear_current()
+
+func test_the_eye_follows_a_shift():
+	var s := _surface_on(_wadis(), 200.0, Vector3.ZERO)
+	s.finish()
+	s._process(1.0 / 60.0)
+	var eye: Vector3 = WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM)
+	_universe.shift(Vector3(2000, 0, -1000))
+	assert_almost_eq(WorldSurface.ground_material().get_shader_parameter(WorldSurface.EYE_PARAM) as Vector3,
+		eye - Vector3(2000, 0, -1000), Vector3.ONE * 1e-3, "moved with everything outside")
+
+# --- asking ahead (the wadis land spec §8.4) ------------------------------------
+
+## A surface on WADIS with the focus `altitude` m over its ground, moving at
+## `velocity` (the focus is a body of that velocity, as the hull is).
+func _surface_on(recipe: WorldRecipe, altitude: float, velocity: Vector3) -> WorldSurface:
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = recipe   # its plan was built once, by _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	add_child_autofree(s)
+	s.build_roots()
+	var mover := RigidBody3D.new()
+	add_child_autofree(mover)
+	mover.linear_velocity = velocity
+	_universe.focus = mover
+	var focus := _above(p, s, altitude)
+	_universe.origin = focus
+	mover.global_position = _universe.to_engine(focus)
+	s.update(focus)
+	return s
+
+## A surface on WADIS with an anchor (a hull) `altitude` m over the water above
+## sea at least 100 m deep: its ground is far under it, the water close.
+func _surface_with_hull_over_sea(altitude: float) -> WorldSurface:
+	var probe := WorldTerrain.new(_wadis())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var d := Vector3.UP
+	for i in 20000:
+		var c := _random_dir(rng)
+		if probe.height_at(c) < probe.sea_level - 100.0:
+			d = c
+			break
+	assert_lt(probe.height_at(d), probe.sea_level - 100.0, "found deep sea")
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var p := SystemRecipe.from_seed(1337).body(&"p3")
+	p.recipe = _wadis()
+	var s := WorldSurface.new()
+	s.setup(p, _universe)
+	add_child_autofree(s)
+	s.build_roots()
+	var at := p.point.plus(d * (p.radius + s.terrain.sea_level + altitude))
+	_universe.origin = at
+	s.update(at)
+	var a := RigidBody3D.new()
+	a.freeze = true
+	a.collision_mask = BodyProxy.LAYER
+	a.add_to_group(AsteroidStream.SPACE_ANCHOR)
+	a.add_to_group(Universe.EXTERIOR_SPACE)
+	add_child_autofree(a)
+	a.global_position = _universe.to_engine(at)
+	return s
+
+## Task 20: a hull over the water is near the surface, so the ground under the
+## water is solid for it (the seabed is far under: it would not be, by ground).
+func test_hulls_over_the_sea_want_solid_chunks():
+	var s := _surface_with_hull_over_sea(10.0)
+	var wanted := s._solid_wanted().size()
+	s.finish()   # the chunks it queued are built before the surface is freed
+	assert_gt(wanted, 0)
+
+func test_a_hull_high_over_the_sea_wants_none():
+	var s := _surface_with_hull_over_sea(2000.0)
+	var wanted := s._solid_wanted().size()
+	s.finish()
+	assert_eq(wanted, 0)
+
+## The finest chunk `metres` from the focus along `direction` (engine axes).
+func _leaf_toward(s: WorldSurface, direction: Vector3, metres: float) -> Vector4i:
+	var p := s.universe.to_universe(s.universe.focus.global_position).minus(s.body.point)
+	return CubeSphere.key_for((p + direction * metres).normalized(), s.depth_max)
+
+func test_ground_ahead_is_asked_for_before_ground_behind():
+	var s := _surface_on(_wadis(), 30.0, Vector3(0, 0, -200.0))   # moving 200 m/s along -z
+	var ahead := _leaf_toward(s, Vector3(0, 0, -1), 300.0)
+	var behind := _leaf_toward(s, Vector3(0, 0, 1), 300.0)
+	assert_lt(s._rank(ahead), s._rank(behind))
+
+func test_a_still_focus_asks_for_the_nearest_first():
+	var s := _surface_on(_wadis(), 30.0, Vector3.ZERO)
+	var near := _leaf_toward(s, Vector3(0, 0, -1), 100.0)
+	var far := _leaf_toward(s, Vector3(0, 0, -1), 600.0)
+	assert_lt(s._rank(near), s._rank(far))
+
+# --- build cost (the wadis land spec §8.4, Task 19) -------------------------------
+
+## A job takes a terrain no other job is using and gives it back with its
+## result: making one cost ~8 ms on WADIS, a third of a chunk's build, and
+## every chunk made one. So a world's jobs make no more terrains than run at
+## once, however many chunks they build.
+func test_the_jobs_use_their_terrains_again():
+	var s := _surface_on(_wadis(), 30.0, Vector3.ZERO)
+	s.finish()
+	assert_gt(s.chunk_count(), WorldSurface.MAX_JOBS * 4, "many chunks built")
+	assert_between(s.terrains_made, 1, WorldSurface.MAX_JOBS)
+
+## A terrain that has built other chunks (coarse and fine, here and far off)
+## builds the same chunk to the bit as a new one: nothing a build leaves in it
+## (its lazy noises, its plan's scratch fields) changes the ground.
+func test_a_used_terrain_builds_what_a_new_one_does():
+	var used := WorldTerrain.new(_wadis())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 19
+	var depth := CubeSphere.depth_for(used.radius)
+	var keys: Array[Vector4i] = []
+	for i in 6:
+		keys.append(CubeSphere.key_for(_random_dir(rng), [depth, depth - 3, depth - 6][i % 3]))
+	for k in keys:
+		var again := TerrainChunkData.build(used, k)
+		var fresh := TerrainChunkData.build(WorldTerrain.new(_wadis()), k)
+		assert_eq(again.positions, fresh.positions, "%s positions" % k)
+		assert_eq(again.colours, fresh.colours, "%s colours" % k)
+		assert_eq(again.ease_by, fresh.ease_by, "%s ease" % k)
+		assert_eq(again.faces, fresh.faces, "%s faces" % k)
+
+## Flown on, every level splits ahead and merges behind. A drawn chunk let go
+## of because it is split is kept hidden, out of the drawn chunks, and drawn
+## again with no build once it is a leaf again; once it is no longer split
+## either, it is freed (Task 19: those merges were about one drawn build in six).
+func test_a_chunk_split_away_is_drawn_again_with_no_build():
+	var s := _surface(300.0)
+	s.finish()
+	var p := _planet()
+	s.update(_above(p, s, 20.0))
+	s.finish()
+	var kept: Array = s._kept.keys()
+	assert_gt(kept.size(), 0, "chunks split away are kept")
+	for k: Vector4i in kept:
+		assert_true(s._split.has(k), "%s is split" % k)
+		assert_false(s._chunks.has(k), "%s is not among the drawn chunks" % k)
+		assert_false((s._kept[k] as MeshInstance3D).visible, "%s is hidden" % k)
+		assert_true((s._kept[k] as Node).is_in_group(Universe.EXTERIOR_SPACE), "%s shifts" % k)
+	# Climbing back: each kept chunk is drawn again the moment it is a leaf.
+	var back := {}
+	var alt := 20.0
+	while alt < 3000.0:
+		alt += 40.0
+		s.update(_above(p, s, alt))
+		for k: Vector4i in kept:
+			if s._leaf_set.has(k) and not back.has(k):
+				back[k] = true
+				assert_true(s._chunks.has(k), "%s is drawn again" % k)
+				assert_false(s._jobs.has(k), "%s is not built again" % k)
+	assert_gt(back.size(), 0, "some are leaves again")
+	s.finish()
+	assert_eq(s.visible_chunks().size(), s.leaves.size(), "every leaf drawn once")
+	for k: Vector4i in s._kept:
+		assert_true(s._split.has(k), "only split chunks stay kept")
+	s.update(_above(p, s, 80000.0))
+	s.finish()
+	for k: Vector4i in kept:
+		assert_false(s._kept.has(k) and not s._split.has(k), "%s is freed once no longer split" % k)
+
+## Choosing the leaves and sorting out the drawn chunks each cost milliseconds;
+## on one tick together they made the worst frames of a low flight (Task 19). A
+## tick that chose the leaves leaves the prune to the next.
+func test_a_tick_that_chose_the_leaves_does_not_prune():
+	var s := _surface(500.0)
+	s.finish()
+	s._prune_due = true
+	s._since_prune = WorldSurface.PRUNE_TICKS
+	s._prune(false, true)
+	assert_true(s._prune_due, "not on the tick that chose")
+	s._prune(false, false)
+	assert_false(s._prune_due, "on the next")
+	s._prune_due = true
+	s._prune(true, true)
+	assert_false(s._prune_due, "at once when asked to")
+	s._prune_due = true
+	for i in 2 * WorldSurface.PRUNE_TICKS - 1:
+		s._prune(false, true)
+	assert_true(s._prune_due, "not while every tick chooses, for a while")
+	s._prune(false, true)
+	assert_false(s._prune_due, "but not for long")
+
+## Flown fast (the focus moving RESELECT_AFTER or more every tick, so every tick
+## chooses the leaves), the prune still runs: what is no longer wanted is let go
+## and every leaf is shown. Diving, each coarse chunk split away goes with no
+## ease, so only the prune lets it go (re-review 1 of Task 19).
+func test_a_fast_flight_still_prunes():
+	var s := _surface(3000.0)
+	s.finish()
+	var p := _planet()
+	var coarse: Array = s._chunks.keys()
+	var alt := 3000.0
+	var longest := 0
+	var ticks := 0
+	var settled := 0
+	while ticks < 2000 and settled < 3 * WorldSurface.PRUNE_TICKS:
+		ticks += 1
+		alt = maxf(alt - 15.0, 300.0)
+		if alt == 300.0:
+			alt = 300.0 + 15.0 * (ticks % 2)
+		s.update(_above(p, s, alt))
+		longest = maxi(longest, s._since_prune)
+		OS.delay_msec(2)
+		var built := s._jobs.is_empty() and s.leaves.all(func(k: Vector4i) -> bool: return s._chunks.has(k))
+		settled = settled + 1 if alt <= 315.0 and built else 0
+	assert_lt(ticks, 2000, "the ground caught up")
+	assert_lte(longest, 2 * WorldSurface.PRUNE_TICKS, "never long without a prune")
+	for k: Vector4i in coarse:
+		if not s._leaf_set.has(k) and not s._fading.has(k):
+			assert_false(s._chunks.has(k), "%s, split away, is let go" % k)
+	for k: Vector4i in s.leaves:
+		assert_false(s._hidden.has(k), "leaf %s is shown" % k)
+
+## _below_any shares its walk through `memo`, and answers as a walk to the root.
+func test_below_any_with_a_shared_memo_answers_as_a_walk_does():
+	var s := _surface(30.0)
+	s.finish()
+	var set := {}
+	for k: Vector4i in s.leaves.slice(0, 8):
+		set[CubeSphere.parent(k)] = true
+	var memo := {}
+	for k: Vector4i in s._chunks:
+		var walked := false
+		var p := k
+		while p.y > 0:
+			p = CubeSphere.parent(p)
+			if set.has(p):
+				walked = true
+				break
+		assert_eq(WorldSurface._below_any(k, set, memo), walked, "%s" % k)
+
+# --- hulls and the water (Task 22) ----------------------------------------------
+
+## A hull over deep sea has the water solid under it, on WATER_LAYER only, as a
+## child of the solid chunk (so a floating-origin shift moves it), and no seabed
+## the hull can't reach: the seabed 100 m down is not built into collision.
+func test_a_hull_over_deep_sea_has_the_water_body_and_no_seabed():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	assert_gt(s._solid.size(), 0, "the gate made the chunks under it solid")
+	for k: Vector4i in s._solid:
+		var b: StaticBody3D = s._solid[k]
+		var water := WorldSurface.water_body_of(b)
+		assert_eq(water.get_parent(), b, "the water is the solid's child")
+		assert_eq(water.collision_layer, WorldSurface.WATER_LAYER)
+		assert_eq(water.collision_mask, 0)
+		assert_eq(b.collision_layer & WorldSurface.WATER_LAYER, 0, "the ground is not on the water's layer")
+		assert_not_null((water.get_child(0) as CollisionShape3D).shape, "%s: water" % k)
+		assert_null((b.get_child(0) as CollisionShape3D).shape, "%s: no seabed" % k)
+	s.finish()
+
+## A solid body let go of keeps neither shape, and is used again with the next's.
+func test_a_solid_let_go_keeps_no_water_either():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	var k: Vector4i = s._solid.keys()[0]
+	var b: StaticBody3D = s._solid[k]
+	s._let_go_solid(k)
+	assert_null((WorldSurface.water_body_of(b).get_child(0) as CollisionShape3D).shape)
+	assert_eq(s.spare_solids(), 1)
+	s.finish()
+
+## The hull's analytic floor is the sea's: a hull under the water is lifted out
+## of it, over the surface, and an avatar (no WATER_LAYER in its mask) is not.
+func test_a_hull_under_the_water_is_lifted_over_it():
+	WorldSurface.warn_on_floor = false
+	var s := _surface_with_hull_over_sea(-20.0)
+	var a: RigidBody3D = get_tree().get_nodes_in_group(AsteroidStream.SPACE_ANCHOR)[0]
+	a.collision_mask = BodyProxy.LAYER | WorldSurface.WATER_LAYER
+	a.freeze = false
+	s._keep_anchors_above_ground()
+	WorldSurface.warn_on_floor = true
+	assert_eq(s.floor_fired, 1)
+	var local := _universe.to_universe(a.global_position).minus(s.body.point)
+	assert_gte(s.terrain.surface_altitude_of(local), 0.0, "over the water")
+	s.finish()
+
+func test_a_body_that_only_masks_the_ground_is_left_in_the_water():
+	WorldSurface.warn_on_floor = false
+	var s := _surface_with_hull_over_sea(-20.0)
+	var a: RigidBody3D = get_tree().get_nodes_in_group(AsteroidStream.SPACE_ANCHOR)[0]
+	s._keep_anchors_above_ground()
+	WorldSurface.warn_on_floor = true
+	assert_eq(s.floor_fired, 0, "the seabed is 100 m under it, and the sea is not its floor")
+	assert_eq(a.collision_mask, BodyProxy.LAYER)
+	s.finish()
+
+## Only hulls mask the water (the wadis land spec §7.3): the avatar, items, NPCs
+## and strays (items) go through it.
+func test_only_hulls_mask_the_water():
+	assert_eq(WorldSurface.WATER_LAYER, 256, "physics layer 9")
+	var layers := [BodyProxy.LAYER, AsteroidBody.LAYER, Npc.LAYER, 1, 2, 4, 16, 32, 64]
+	for l: int in layers:
+		assert_eq(l & WorldSurface.WATER_LAYER, 0, "layer bit %d is not the water's" % l)
+	for mask: int in [Avatar.COLLISION_MASK, Avatar.SUIT_MASK, Item.MASK, Item.SPACE_MASK, Npc.MASK_INSIDE, Npc.MASK_OUTSIDE]:
+		assert_eq(mask & WorldSurface.WATER_LAYER, 0, "mask %d leaves the water to hulls" % mask)
+
+## What WATER_FRICTION must do: a hull lying on a water body with nothing to
+## drive it drifts to a stop. A box on a sheet, pulled down at WADIS's 5.28 m/s2, set
+## moving at 20 m/s.
+func test_a_hull_lying_on_the_water_drifts_to_a_stop():
+	var sheet := StaticBody3D.new()
+	sheet.collision_layer = WorldSurface.WATER_LAYER
+	var slick := PhysicsMaterial.new()
+	slick.friction = WorldSurface.WATER_FRICTION
+	sheet.physics_material_override = slick
+	var floor_shape := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(4000, 1, 4000)
+	floor_shape.shape = slab
+	sheet.add_child(floor_shape)
+	sheet.position = Vector3(0, -0.5, 0)
+	add_child_autofree(sheet)
+	var hull := RigidBody3D.new()
+	hull.collision_mask = 1 | WorldSurface.WATER_LAYER
+	hull.can_sleep = false
+	hull.gravity_scale = 0.0
+	hull.constant_force = Vector3(0, -5.28, 0)   # mass 1: WADIS's pull (5.28 m/s2) on a kilo
+	var box := CollisionShape3D.new()
+	var hull_box := BoxShape3D.new()
+	hull_box.size = Vector3(10, 2, 10)
+	box.shape = hull_box
+	hull.add_child(box)
+	hull.position = Vector3(0, 1.0, 0)
+	add_child_autofree(hull)
+	await wait_physics_frames(5)
+	hull.linear_velocity = Vector3(20, 0, 0)
+	var stopped := -1.0
+	for i in 60 * 40:
+		await wait_physics_frames(1)
+		if hull.linear_velocity.length() < 0.1:
+			stopped = i / 60.0
+			break
+	gut.p("drifted to a stop in %.1f s from 20 m/s" % stopped)
+	assert_gt(stopped, 0.0, "it stops")
+	assert_lt(stopped, 30.0, "in a reasonable time")
+	assert_gt(stopped, 8.0, "but not at once")
+
+## A land chunk's solid body has no water body: a second, empty body each would
+## double the physics server's solid bodies.
+func test_a_land_chunk_has_no_water_body():
+	var s := _surface(3000.0)
+	var a := _anchor(s, 5.0)
+	s.update(_universe.to_universe(a.global_position))
+	assert_gt(s._solid.size(), 0)
+	for k: Vector4i in s._solid:
+		var b: StaticBody3D = s._solid[k]
+		assert_eq(b.get_child_count(), 1, "just its ground shape")
+		assert_null(WorldSurface.water_body_of(b))
+	s.finish()
+
+## Every water body shares one slick material.
+func test_the_water_bodies_share_one_material():
+	var s := _surface_with_hull_over_sea(10.0)
+	s._solid_wanted()
+	var seen := {}
+	for k: Vector4i in s._solid:
+		seen[WorldSurface.water_body_of(s._solid[k]).physics_material_override] = true
+	assert_eq(seen.size(), 1)
+	assert_almost_eq((seen.keys()[0] as PhysicsMaterial).friction, WorldSurface.WATER_FRICTION, 0.0001)
+	s.finish()

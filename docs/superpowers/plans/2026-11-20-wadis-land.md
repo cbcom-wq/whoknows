@@ -953,6 +953,108 @@ func test_an_item_dropped_in_the_shallows_lies_on_the_seabed():   # Review Focus
 
 Stop. Show the owner the shore and sea renders. Tune the water's colours and the shores from what they say.
 
+*(2026-11-28: before judging the sea, the owner asked for Part 3b. The sea is shown again at Checkpoint 3b.)*
+
+---
+
+# Part 3b: Coming into focus (spec §8.6)
+
+## Task 24a: The ground eases by distance, normals and all
+
+**Files:**
+- Modify: `data/materials/exterior/ground_ease.gdshader`, `src/world/world_surface.gd`, `src/world/terrain_chunk_data.gd` (and the mesh build `mesh_of`)
+- Test: `test/unit/test_world_surface.gd`, `test/unit/test_terrain_chunks.gd`; probe `test/probes/ground_shader_match.gd`
+
+**Interfaces:**
+- Consumes: `TerrainChunkData.ease_by` (`coarse - positions`, in CUSTOM0), `WorldSurface.EASE_TIME`, `_start_ease`/`_ease`/`ease_of`, `SPLIT`/`MERGE`, `CubeSphere.edge_m`.
+- Produces:
+  - `TerrainChunkData.ease_normal: PackedFloat32Array` is the parent's normal per vertex, in CUSTOM1.
+  - `WorldSurface.morph_band(key: Vector4i) -> Vector2` is the [near, far] metres from the eye at which `key`'s chunk is its own shape and its parent's. `far` is at most the distance its parent split at, and `near` is more than `key`'s own split distance.
+  - The shader takes a material uniform `eye: vec3`, the active camera's engine position, set once a frame on the shared ground material. It never reads the pass's camera, so the shadow pass matches.
+  - Instance uniforms `band_near` and `band_far` are set when the chunk is made.
+  - Per vertex, the drawn ease is `min(ease_timer, smoothstep(band_far, band_near, distance(eye, vertex)))`. The normal blends by the same amount.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_a_chunk_at_its_band_far_end_draws_its_parents_shape`: the CPU twin of the shader's ease is 0 at `band_far` and 1 at `band_near`.
+  - `test_a_chunk_is_its_own_shape_before_it_splits`: for every depth, on flat ground and on the steepest node of WADIS's plan, `morph_band(k).x > ` the distance `k` splits at.
+  - `test_the_band_ends_inside_the_parents_split`: `morph_band(k).y <=` the distance `k`'s parent splits at.
+  - `test_ease_normal_is_the_parents_normal`: a full chunk's `ease_normal` matches the normal its parent's mesh draws there.
+  - `test_hovering_still_nothing_eases`: the focus is held still for 3 s after it settles, and no vertex ease changes.
+- [ ] **Steps 2–4:** FAIL, implement, PASS.
+  - Keep `ground_shader_match.gd` passing: at ease 1 the ground draws exactly what `BodyLook.material(false)` draws.
+  - The shader's only job stays easing (style guide §3.9 unchanged), and `test_visual_style_rules.gd` passes.
+  - The `_fading`/merge path still never leaves a hole.
+- [ ] **Step 5: Render:** a flight toward a butte from 4 km to 200 m, a frame every 0.25 s.
+  - Do it in a new `land_render.gd` route, `butte_approach`, frames saved as a numbered strip.
+  - Do it on BASE and on HEAD, so the before/after is shown side by side.
+  - Look at the strip yourself. A frame where a butte visibly jumps or slides is a fail.
+- [ ] **Step 6: Run** `stream_probe.gd -- all`: §8.1's pass line, and fps no lower than at Checkpoint 2.
+- [ ] **Step 7: Commit.** `feat(world): the ground comes into focus by distance, its lighting with it`
+
+## Task 24b: Steep ground splits sooner
+
+**Files:**
+- Modify: `src/world/world_surface.gd` (`_walk`, `select`, `morph_band`)
+- Test: `test/unit/test_world_surface.gd`
+
+**Interfaces:**
+- Consumes: `WorldPlan.bounds_of(key) -> Vector2` (least, most), `CubeSphere.edge_m`, Task 24a's `morph_band`.
+- Produces:
+  - `WorldSurface.split_factor(key: Vector4i, plan: WorldPlan) -> float` is `SPLIT` with no plan. On a plan it is lower on flat ground and higher on steep ground: the height span under the node against its edge, held between `SPLIT_FLAT` and `SPLIT_STEEP`.
+  - Merge stays at `split_factor * MERGE / SPLIT`.
+  - Task 24a's band invariants hold for every factor.
+  - Starting values: `SPLIT_FLAT := 1.2`, `SPLIT_STEEP := 2.2`. Tune them to the pass line.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_a_butte_node_splits_further_off_than_flat_sand_of_its_size`.
+  - `test_no_plan_keeps_todays_rule`: `split_factor == SPLIT` everywhere.
+  - `test_the_bands_hold_for_every_factor`: Task 24a's two band tests, over a sweep of WADIS's nodes.
+  - `test_a_steep_chunk_never_splits_the_moment_it_shows`: a chunk's own split distance is under its parent's.
+- [ ] **Steps 2–4:** FAIL, implement, PASS.
+- [ ] **Step 5: Measure.**
+  - `stream_probe.gd -- all` at §8.1's pass line. `range_off` must not read lower than its Checkpoint 2 worst second (78.5–82.4), and the probe reports the chunk count beside it.
+  - `land_render.gd` seated fps at every view: at least 80.
+  - Re-render `butte_approach`, `range_2km` and `canyon_300m`.
+- [ ] **Step 6: Commit.** `perf(world): steep ground gets its detail sooner, flat ground later`
+
+## Task 24c: Haze that thickens as you climb, and Checkpoint 3b
+
+**Files:**
+- Modify: `src/world/air_mood.gd` (`mood` takes the altitude over the surface), its caller's `Whereabouts` reading
+- Test: `test/unit/test_air_mood.gd`; probe `test/probes/land_render.gd`
+
+**Interfaces:**
+- Consumes: `AirMood.mood(air, sun_up, palette, star)`, `FOG_GROUND`, `WorldGravity.altitude_at` (to the surface).
+- Produces:
+  - `AirMood.mood(air, sun_up, palette, star, altitude := 0.0)`.
+  - `fog_density = FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude))`.
+  - Starting values: `HAZE_FROM := 200.0`, `HAZE_TO := 3000.0`, `HAZE_CLIMB := 3.0`. They are tuned with the owner.
+  - With no air there is no haze, as today.
+  - Every colour still comes from `SpacePalette`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_the_haze_is_todays_near_the_ground`.
+  - `test_the_haze_thickens_as_you_climb`: density at 3 km is greater than at 1 km, which is greater than at 200 m.
+  - `test_the_haze_goes_with_the_air`: air 0 means fog off at every altitude.
+  - `test_the_haze_never_jumps`: density changes smoothly over altitude, with no step over `APPLY_STEP`'s size between 10 m apart.
+- [ ] **Steps 2–4:** FAIL, implement, PASS.
+- [ ] **Step 5: Renders**, on BASE (before Task 24a) and HEAD:
+  - looking ahead and down from 30 m, 300 m, 1 km, 3 km and 10 km over the land, over a range and over the sea;
+  - Wadoo from 3 km.
+  - Assemble a contact sheet, before over after.
+  - Report seated fps at each: at least 80.
+- [ ] **Step 6: Run** `oasis_render.gd`, `fleet_play.gd`, `landing_play.gd` → pass (`wadoo_play.gd`'s 3 hall checks fail on main too; report them, don't fix them here).
+- [ ] **Step 7: Commit.** `feat(world): the haze thickens as you climb`
+
+### Checkpoint 3b
+
+Stop. Show the owner:
+- the butte approach before and after;
+- the haze sheet;
+- the sea again (Checkpoint 3's renders, under the new haze).
+
+Tune the haze's numbers, and the water's colours and shores, from what they say.
+
 ---
 
 # Part 4: Wild oases

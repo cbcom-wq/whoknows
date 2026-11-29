@@ -23,8 +23,12 @@ func test_every_other_world_keeps_its_ground_to_the_bit():
 			var d := Vector3(_f(s[0]), _f(s[1]), _f(s[2]))
 			assert_eq(t.height_at(d), _f(s[3]))
 			assert_eq(t.colour_at(d, 0.2, 8.0), Color(_f(s[4]), _f(s[5]), _f(s[6])))
+			# Full detail (quad_m 0) is the default; asked for by name, the same.
+			assert_eq(t.height_at(d, 0.0), _f(s[3]))
+			assert_eq(t.colour_at(d, 0.2, 8.0, 0.0), Color(_f(s[4]), _f(s[5]), _f(s[6])))
 
 func test_wadoo_keeps_its_ground_to_the_bit():
 	var t := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3").recipe)
 	for s: Array in _golden().wadoo:
 		assert_eq(t.height_at(Vector3(_f(s[0]), _f(s[1]), _f(s[2]))), _f(s[3]))
+		assert_eq(t.height_at(Vector3(_f(s[0]), _f(s[1]), _f(s[2])), 0.0), _f(s[3]))

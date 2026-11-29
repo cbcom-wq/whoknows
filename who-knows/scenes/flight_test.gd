@@ -908,6 +908,11 @@ func _wire_places() -> void:
 	places.name = "PlaceField"
 	$Outside.add_child(places)
 	places.setup(_universe, system, star_system.whereabouts, _starter.item_catalog)
+	# The sea under your feet (a plain Node: nothing for the floating origin).
+	var sea := SeaWater.new()
+	sea.name = "SeaWater"
+	$Outside.add_child(sea)
+	sea.setup(_avatar, world_gravity)
 
 ## The sky, haze and light follow the air (desert-world spec §6.2-§6.3), and
 ## the star's halo with them.

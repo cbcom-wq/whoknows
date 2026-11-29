@@ -1160,3 +1160,43 @@ func test_the_ledge_can_be_climbed():
 	assert_eq(_stamp_named("ledge").kind, TerrainStamp.Kind.MESA)
 	assert_between(int(ledge.get_meta(&"boulders", 0)), 4, 16, "a few boulders fallen at its foot")
 	assert_gt(int(ledge.get_meta(&"talus", 0)), 20, "and a talus of smaller stones")
+
+## ground_triangles(coarser) lays what lies on it on the ground the coarser
+## chunks draw (detail by level, Task 14): their corners at the detail those
+## chunks draw them (TerrainChunkData.quad_m_of), not the finest's. The oasis
+## stands on stamped, level ground, where the two agree; so a place pinned where
+## they differ, over a canyon's floor's edge and the foot of its walls, whose
+## crease a coarser chunk averages over its quads. Every corner of every
+## triangle lies on or over the finest ground and the ground drawn one and two
+## levels coarser.
+func test_ground_laid_for_coarser_chunks_lies_on_them_off_the_level():
+	var c: Dictionary = _terrain.plan.shapes.canyons[0]
+	var path: PackedVector3Array = c.path
+	var i := path.size() / 2
+	var side := path[i].cross(path[i + 1] - path[i - 1]).normalized()
+	var out_m := float(c.half_floor[i]) + 5.0
+	var at := (path[i] * cos(out_m / _body.radius) + side * sin(out_m / _body.radius)).normalized()
+	var spot := PlaceDesign.new()
+	spot.body_id = _place.body_id
+	spot.lat = rad_to_deg(asin(at.y))
+	spot.lon = rad_to_deg(atan2(-at.z, at.x))
+	assert_lt(spot.dir().angle_to(at) * _body.radius, 0.01, "a place by canyon 0's floor's edge")
+	var depth_max := CubeSphere.depth_for(_body.radius)
+	var differ := 0.0
+	for k in 100:
+		var d := spot.local_dir((k % 10 - 4.5) * 4.0, (k / 10 - 4.5) * 4.0, _body.radius)
+		differ = maxf(differ, absf(_terrain.height_at(d, TerrainChunkData.quad_m_of(_terrain, depth_max - 2)) - _terrain.height_at(d)))
+	assert_gt(differ, 0.1, "the coarser chunks draw this ground otherwise than the finest")
+	var frame := spot.frame()
+	var origin := PlaceField.origin_of(spot, _terrain)
+	var lowest := [INF, INF, INF]
+	var triangles := PlaceField.ground_triangles(spot, _terrain, 0.0, 0.0, Vector2(16.0, 16.0), 2)
+	assert_gt(triangles.size(), 200, "the ground's triangles")
+	for tri: PackedVector3Array in triangles:
+		for v in tri:
+			for level in 3:
+				lowest[level] = minf(lowest[level], TerrainChunkData.drawn_altitude_of(_terrain, frame * v + origin, depth_max - level))
+	gut.p("by canyon 0's floor's edge the coarser ground differs by up to %.2f m; %d triangles, their corners at least %.3f / %.3f / %.3f m over the ground drawn 0 / 1 / 2 levels coarser" % [
+		differ, triangles.size(), lowest[0], lowest[1], lowest[2]])
+	for level in 3:
+		assert_gt(lowest[level], -0.01, "on or over the ground drawn %d levels coarser" % level)

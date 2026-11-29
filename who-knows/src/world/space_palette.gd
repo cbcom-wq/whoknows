@@ -82,7 +82,8 @@ const DESERT_PALETTE := 8
 ## dark, `dust` loose stuff, `accent` a site's lit parts, `sky` the
 ## atmosphere's tint (`sky_low` at the horizon, `sky_high` overhead),
 ## `boulder` a lifted rock, `grass` the cover plants (drawn on deserts only for
-## now), `streak` a pale wind line. Tuned by rendering; approved by the owner
+## now), `streak` a pale wind line, `sea_shallow` and `sea_deep` the desert's
+## water over a shallow and a deep seabed. Tuned by rendering; approved by the owner
 ## from renders.
 const WORLDS: Array[Dictionary] = [
 	{&"name": &"ochre", &"ground_low": Color("6e5236"), &"ground_high": Color("a07a4c"), &"rock": Color("4a3a2e"),
@@ -121,7 +122,8 @@ const WORLDS: Array[Dictionary] = [
 		&"dust": Color("863c16"), &"accent": Color("ffd9a8"), &"sky": Color("dca47c"),
 		&"sky_low": Color("dca47c"), &"sky_high": Color("7a84a8"),
 		&"boulder": Color("63301a"), &"grass": Color("8f6420"), &"streak": Color("e6be90"),
-			&"pad": Color("a0642c"), &"damp": Color("7a5a3c")},
+			&"pad": Color("a0642c"), &"damp": Color("7a5a3c"),
+			&"sea_shallow": Color("2a7a66"), &"sea_deep": Color("163f5c")},
 ]
 
 ## Space as the outside shows it with no air (desert-world spec §6.2): the

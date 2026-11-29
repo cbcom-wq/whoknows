@@ -536,7 +536,21 @@ ships*. The exterior hull body is already in `Universe.EXTERIOR_SPACE` and
 
 **What the hull bumps into** (`Ship.exterior.collision_mask`): other hulls (1), worlds' shells
 (`BodyProxy.LAYER`, 8, layer 4 `terrain`), rocks (`AsteroidBody.LAYER`, 64) and NPCs
-(`Npc.LAYER`, 128): 201. A spacewalker's `Avatar.SUIT_MASK` and loose items outside
+(`Npc.LAYER`, 128) and a sea's water (`WorldSurface.WATER_LAYER`, 256, layer 9): 457. Only hulls
+mask the water; the avatar's, items', NPCs' and strays' masks leave it out
+(`test_only_hulls_mask_the_water`, the probe's `water` line). The water is a second
+`StaticBody3D`, `Water`, child of each solid chunk that has water (`WorldSurface.water_body_of`),
+with a `PhysicsMaterial` of friction `WorldSurface.WATER_FRICTION` (0.15: a hull set sliding at
+20 m/s with the assist off stops in about 12.5 s on WADIS (g 5.28; 0.25 took 7.5 s)). It is on no
+ground layer, so `LandingMonitor.is_ground` is false for it and `is_water` true: a hull touching only
+water never lands (`refusal()` says "On water"), one with feet on sand and stern in the sea does,
+and a hull restored landed over deep water is let go to float (`LandingMonitor._water_under`).
+`Ship._crash` uses `TERRAIN_CRASH_FROM` on water as on ground, and `WorldSurface`'s analytic floor
+lifts a hull (an anchor whose mask has `WATER_LAYER`) out from under the water's surface, not the
+seabed. A solid chunk built for collision wholly more than `TerrainChunkData.SEABED_REACH` (64 m,
+`TerrainCollider.REACH`) under the sea has no seabed in `faces` (`seabed_left_out`): over deep
+water only the sheet is collision, so a hull skimming open sea builds no seabed it cannot
+reach. A spacewalker's `Avatar.SUIT_MASK` and loose items outside
 (`Item.SPACE_MASK`) include the shells too (the system skeleton spec §7.3). A second ship's hull
 takes the same mask.
 
@@ -984,8 +998,9 @@ frozen kinematic with layer and mask 0; `QuantumPlant` runs the cores at `&"warp
 | What | Value | Where |
 |---|---|---|
 | Speed limit in a well, assist on | 120 m/s + 1 m/s per 40 m of altitude, at most 1,500 | `FlightComputer.speed_limit`, `LIMIT_PER_M`, `LIMIT_CAP` |
+| Low limit near the ground, every world | 70 m/s on or under the surface and up to 50 m over it (`LOW_LIMIT_MPS` 70, `LOW_UNDER` 50); blends by smoothstep to the curve above by 1,000 m (`LOW_BLEND_TO`), so 145 m/s at 1,000 m and 220 m/s at 4,000 m are unchanged. Entry heat's early out is `HEAT_FROM` of 70. Settled at 70 by Task 19's stream probe (WADIS, 30 m, GTX 960): there the ground streams with no detail lag and no pops on every route, and the worst second sits at the 80 fps floor only over the range's spine with assist off: range_off's fps_min read 78.5-82.4 in four full `-- all` runs (79.6, 81.2, 82.4, 78.5) and 85.4-85.7 flown alone, every other route 84.6 or more, canyon 90.9-98.5 (its cost is the surface's main-thread update, not the GPU; the next lever is selection and `_solid_wanted` off the main thread). It was not raised past 70 (the review's ruling); faster flight means more chunk builds and a bigger update | `FlightComputer.LOW_LIMIT_MPS`, `LOW_UNDER`, `LOW_BLEND_TO`, `entry_heat()` |
 | Easing at the well's edge | back to 120 m/s over the top tenth | `FlightComputer.LIMIT_EASE` |
-| The limit now | what the assist clamps to and the HUD shows | `FlightComputer.current_limit`, `limit_raised` |
+| The limit now | what the assist clamps to and the HUD shows (`LIMIT n` whenever it is off 120, up or down) | `FlightComputer.current_limit`, `limit_raised` |
 | Where you are | the well and the altitude over its ground; with the well in hand, the altitude, air and up over it in one go (for a per-tick reader, as the blowing sand) | `Whereabouts.well()`, `altitude()`, `over(body)` |
 | Boulders (desert world phase 2) | on every world, 0.5–4 m across (skewed small, a third sunk, none over 30°), gathered in clusters; on a desert most on the talus under the mesas and towers. **Solid:** each stone's hull is in its finest chunk's collision, on `BodyProxy.LAYER`, so it is in the solid ground above and a hull, a leg or a stray rests on it. Drawn out to `BOULDER_REACH` 240 m (1.4 m and over) and `SMALL_REACH` 140 m (the rest), each stone fading by the built-in dither; shadows within `BOULDER_SHADOW_REACH` 100 m. Grass (deserts only) is not solid | `GroundCover.BOULDER_SIZE`, `GroundCover.boulder_faces()`, `CoverField.BOULDER_REACH`, `SMALL_REACH`, `BOULDER_SHADOW_REACH` |
 | Solid ground round the hull | the finest cells with ground within 64 m of the hull's way over the next second (a capsule: 64 m round where it is and round where its velocity takes it in 1 s, the way cut at `TRAVEL_MAX` 300 m; faster, the 64 m round the hull and the first 300 m of the way still hold), boulders included, worked out half a finest edge wider and further ahead by a tenth of the uncapped way (`LEAD` of `|v|` x 1 s, at most `LEAD_MAX` 100 m, reached from 1 km/s, so at 2 km/s the way worked out is 400 m and lasts ~4 ticks), and again when either end of the way has strayed half an edge from the way worked out (a turn of ~6 deg at 120 m/s); the near-ground gate: when the hull's lowest point (`ANCHOR_RADIUS` under its origin) is within `ARRIVE` (10 m) of the ground or two ticks of falling to it, every wanted key whose ground lies within `ANCHOR_RADIUS + ARRIVE` of the way from it to where it will be in two ticks, in 3D (`TerrainCollider.ground_gap`: to the cell's own rectangle at its highest ground; flown 33 m up the starter builds 4 here, a 30 m hull 12 m up 16), the one under it and the one under "soon" included, is made solid at once (`_solid_now`: a finished worker result first, then waiting on a job in flight, then built on the main thread, counted in `gate_builds`); from `URGENT_ARRIVES` (3) x ARRIVE those keys are queued and applied before any other (`_urgent`, `_rank`); the gate's keys are kept per anchor and worked out again when either end moves half an edge (a 2.1 km/s pass costs ~1.05 ms a tick on average, ~3.8 ms at the worst tick; a restore or wake with nothing built builds up to ~16 here once, ~2.5 ms each); `WorldSurface.solid_round(point, radius)` says whether every cell within `radius` is solid; built and shaped on workers, which relies on GodotPhysics3D's thread-safe shape RID owner (another physics server: make the shape on the main thread); bodies let go of are kept shapeless and used again (up to 64) | `TerrainCollider.keys_along`, `TerrainCollider.ground_gap`, `WorldSurface.shape_of`, `WorldSurface._make_solid`, `WorldSurface._solid_now`, `WorldSurface._gate_keys`, `WorldSurface.solid_round` |
@@ -1003,9 +1018,20 @@ Every ship feels a world's pull through `FlightComputer.gravity` (a `WorldGravit
 flight scene; null in deep space). Planets pull 2 to 7 m/s², moons 1 to 4
 (`WorldRecipe.GRAVITY`). The ship feels the whole well, out to 2 radii.
 
-**`WorldGravity`** (`src/world/world_gravity.gd`): `at(p)`, `up_at(p)`, `altitude_at(p)`,
+**`WorldGravity`** (`src/world/world_gravity.gd`): `at(p)`, `up_at(p)`, `altitude_at(p)` (to the
+surface: the water over a sea, else the ground; what flies, the limit, the air and the landing aid
+use it), `ground_altitude_at(p)` (to the ground under any water; what stands on it uses it),
+`sea_at(p)` (`Vector2(depth of the water over the ground under p, p's height over the water)`, one
+ground lookup; 0 off a sea; `Ship.water_depth_at(p)` is its x, and the airlock's "Over deep water"
+refusal reads it 1.5 m outside the outer hatch against `Avatar.TREAD_DEPTH` 1.3),
 `surface_gravity_at(p)`, `on_world_at(p)` (below the air top), `body_at(p)` (the world whose
-well holds `p`, or null; the star never counts). The air top is `WorldRecipe.air_top()`: 0.12 of
+well holds `p`, or null; the star never counts). **On foot in the sea:** `SeaWater` (`src/world/sea_water.gd`,
+a plain `Node` beside `PlaceField`, no position, nothing to shift; `setup(avatar, gravity)`) reads
+`sea_at(avatar)` each physics tick into `Avatar.sea_depth`, `treading` (depth over `TREAD_DEPTH` 1.3)
+and `surface_over_feet`; `Avatar.wade_depth` is the deeper of that and a `PoolWater`'s. Treading holds
+the feet `TREAD_DEPTH` under the surface (`TREAD_GAIN` 6/s, `TREAD_SPEED` 4 m/s), no jump, no dive,
+at `wade_factor(WADE_DEEP)`; `Grasp.drop()` does nothing. The avatar and items stand on the seabed
+physically (not on `WATER_LAYER`). The air top is `WorldRecipe.air_top()`: 0.12 of
 the radius over it (thin air), 0.20 (thick), 0.15 (no air).
 
 **Lift.** `ShipRules.LIFT_MARGIN` 1.3: `thrust_budget[&"vertical"]` must be at least 1.3 × mass ×
@@ -1021,7 +1047,7 @@ thrust over weight here (INF outside a well); under 1.0 the HUD says `TOO HEAVY 
 | Boost | an axis's ceiling rises to `BOOST_MULTIPLIER` (2.5) × its budget only if the pilot pushes on that axis or a velocity hold is set (Ruling 4); every other axis stays at 1x | `_apply_translation` |
 | Low power | the hold uses the **unscaled** `thrust_budget`. Low power halves only the pilot's command and the drift correction (`_authority_budget`), so a ship on low power still hovers and climbs (`landing_play` step 9: 300 m up with the store at 60 of 1200 QE) | `_apply_translation`, `_authority_budget` |
 | Levelling | from 150 m above the keel, fully on by 100 m, 1.5 per second per radian of error; pitch and roll only, never yaw; faded by **height only**, not speed (Ruling 6); the stick wins on any axis it moves; rolls about BACK when the hull is inverted | `LEVEL_FROM`, `LEVEL_FULL`, `LEVEL_GAIN`, static `level_rates` |
-| Keel | metres from the hull's origin to the bottom of its lowest cell; the height over the ground is `altitude_at` minus it | `keel_depth`, `Ship.keel_depth_of(grid)`, `keel_altitude()` |
+| Keel | metres from the hull's origin to the bottom of its lowest cell; the height over the surface (the water over a sea, else the ground) is `altitude_at` minus it | `keel_depth`, `Ship.keel_depth_of(grid)`, `keel_altitude()` |
 | Asking | `translation_input()` (the pilot's latched input, each axis -1..1) | `FlightComputer` |
 
 **`LandingMonitor`** (`src/flight/landing_monitor.gd`, a child of the ship):
@@ -1087,6 +1113,7 @@ in about 8 s with no overshoot; touchdown deals 0.0 hp.
 | What | Value | Where |
 |---|---|---|
 | Drag | an acceleration `-DRAG_K × air × speed × v`, `DRAG_K` = 1/720; on hulls, the avatar and strays | `WorldGravity.DRAG_K`, static `drag(air, v)`, `drag_at(p, v)` |
+| Air hold (§8.5) | past the speed limit, with the assist off too: an acceleration against `v` of `HOLD_K × air × (speed − limit)²` (`HOLD_K` = 1/m), 0 under the limit or with no air. Capped at `(speed − limit) / dt` so it never takes more than the excess in one tick and never pushes back past the limit. Added in `drag_at` where `air > 0`; the limit is `FlightComputer.speed_limit(altitude, well_top)` | `WorldGravity.HOLD_K`, static `hold(air, v, limit, dt)`, `drag_at(p, v)` |
 | A hull's top speed | forward accel = drag: √(forward accel / (`DRAG_K` × air)). The starter's, in thick ground air, is **≈101 m/s** unboosted (√(14.2 × 720)); boosted ×2.5 would be 160, so the 120 m/s cruise limit (`FlightComputer.CRUISE_LIMIT_MPS`) is what holds. Higher up the cap fades with the air | the `drag` line of `ship_probe` |
 | Entry heat | 0..1 from speed over the ship's **own** limit: from `HEAT_FROM` 0.8 of it to the limit, in air above `HEAT_AIR` 0.05 (full at `HEAT_AIR_FULL` 0.15). No damage | `FlightComputer.heat(speed, limit, air)`, `entry_heat()` |
 | Entry glow | a bow cap of added light, its pole along the velocity, sized from `Ship.grid_box()` (the occupied cells' box in the hull's frame, never meshes), `SpacePalette.ENTRY_LOW` to `ENTRY_HIGH`; its buffet no stronger than a light bolt's felt hit (`HitFeel.strength(WeaponValues.spec(WeaponValues.LIGHT)["damage"])` ≈ 0.458) | `EntryGlow`, `Ship.entry_glow`, `Ship.grid_box()` |

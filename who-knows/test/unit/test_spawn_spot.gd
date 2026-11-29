@@ -100,3 +100,23 @@ func test_a_spot_in_a_desert_s_ground_is_lifted_clear_of_it():
 		"its reach and GROUND_CLEAR over the highest ground round it")
 	var high := centre + up * (t.radius + t.height_at(up) + 2000.0)
 	assert_eq(SpawnSpot.clear_of_ground(high, centre, t, radius), high, "well up: where it is")
+
+## Task 22, Review Focus 1: a ship spawned over the sea starts above the water,
+## not in it: its spot is lifted over the surface, which a hull can no longer
+## pass through. A spot 10 m up over 100 m of sea is lifted clear of the water.
+func test_a_ship_spawned_over_the_sea_starts_above_the_water():
+	var body := SystemRecipe.from_seed(1337).body(&"p3")
+	var t := WorldTerrain.new(body.recipe)
+	var centre := Vector3(100.0, -200.0, 50.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var sea := Vector3.ZERO
+	for i in 20000:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+		if d.length() > 0.1 and d.length() <= 1.0 and t.height_at(d.normalized()) < t.sea_level - 100.0:
+			sea = d.normalized()
+			break
+	assert_ne(sea, Vector3.ZERO, "found deep sea")
+	var low := centre + sea * (t.radius + t.sea_level - 20.0)   # in the water
+	var spot := SpawnSpot.clear_of_ground(low, centre, t, 12.0)
+	assert_gt(t.surface_altitude_of(spot - centre), 12.0 + SpawnSpot.GROUND_CLEAR - 0.01, "its reach and GROUND_CLEAR over the water")

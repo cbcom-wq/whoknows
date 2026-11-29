@@ -34,6 +34,13 @@ const FOG_GROUND := 0.00004
 const FOG_AERIAL := 0.5
 const SUN_SCATTER := 0.25
 
+## The haze thickens as you climb (wadis-land spec 8.6): from HAZE_FROM metres
+## over the surface the density grows, smoothly, to 1 + HAZE_CLIMB times the
+## ground's by HAZE_TO. It still goes with the air, so none at the edge of space.
+const HAZE_FROM := 200.0
+const HAZE_TO := 3000.0
+const HAZE_CLIMB := 3.0
+
 const AMBIENT_IN_AIR := 0.9
 const BLOOM_IN_AIR := 0.02
 const HALO_DEG := 12.0
@@ -115,7 +122,8 @@ func _now() -> Dictionary:
 		palette = SpacePalette.WORLDS[b.recipe.palette]
 	var star_index := _system.star.star_palette if _system != null and _system.star != null else 0
 	var star: Dictionary = SpacePalette.STARS[maxi(star_index, 0)]
-	return mood(_where.air(), _where.sun_up(), palette, star)
+	var altitude := _where.altitude()
+	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0)
 
 ## Whether the mood last applied has air (its haze on).
 func _in_air() -> bool:
@@ -132,8 +140,10 @@ func _turn_sky() -> void:
 		_sun.sky_mode = mode
 
 ## Everything the outside shows for `air` and `sun_up` (spec §6.2), worked out
-## from the world's `palette` and the `star`'s.
-static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary) -> Dictionary:
+## from the world's `palette` and the `star`'s, `altitude` metres over its
+## surface (the haze thickens with it).
+static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
+		altitude := 0.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
@@ -150,7 +160,7 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"ground_bottom": SpacePalette.SPACE_GROUND_BOTTOM.lerp(low, h),
 		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * day),
 		&"fog": air > 0.001,
-		&"fog_density": FOG_GROUND * sqrt(air),
+		&"fog_density": FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude)),
 		&"fog_colour": low,
 		&"fog_aerial": FOG_AERIAL * h,
 		&"fog_sun_scatter": SUN_SCATTER * air * day,

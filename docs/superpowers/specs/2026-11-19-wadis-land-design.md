@@ -384,6 +384,35 @@ so the horizon culls as it should and splits stay honest.
 - The HUD's speed readout and limit tell you when the limit tightens, as it shows when it rises
   today.
 
+### 8.6 Coming into focus (added 2026-11-28, after Checkpoint 3)
+
+The owner saw buttes "growing and smoothing" as they flew. The ground was not changing, but each new
+chunk eased from its parent's shape to its own over a half-second timer (`EASE_TIME`), wherever it
+was, and the lighting jumped at once. The owner asked for the change to come in unseen, and for
+more haze over the ground the higher you are. This section has three parts.
+
+- **Ease by distance.** A chunk's points are drawn in its parent's shape at the far end of its
+  distance band and in their own shape before it ends, set per vertex by how far the eye is (the
+  way CDLOD morphs). At the band's far end a chunk draws what its parent drew, so a split and a
+  merge move nothing. The band ends before the chunk's own split distance, so it is fully its own
+  shape before its children come. Hovering still, nothing moves. The eye is the camera, handed to
+  the shader as a uniform and not read from the pass, so the shadow pass eases the same way. The
+  timer stays as a backstop: a chunk built late, inside its band, is drawn at the lesser of the
+  two, so it still slides in rather than pops.
+- **Normals ease with the shape:** each chunk carries its parent's normal beside its parent's
+  shape. This settles Checkpoint 2's "normals are not eased".
+- **Steep ground gets detail sooner.** The split distance grows with how steep a node's ground is
+  (the plan's least and most height under it against its edge), so buttes, cliffs and canyon walls
+  refine from further off. Flat ground may split later to pay for it. This holds on planned deserts
+  only; rock worlds keep today's rule. It must still meet §8.1's pass line on every route, and
+  range, assist off, must not read lower than its Checkpoint 2 worst second.
+- **Haze thickens as you climb** (the owner's pick, 2026-11-28, over haze drawn by the ground
+  shader alone). The existing haze (AirMood's even exponential fog) grows denser with altitude over
+  the surface, and still goes with the air at the edge of space. Everything hazes alike: ground,
+  towns, buttes and ships. Near the ground it stays as today. Its numbers are tuned at the
+  checkpoint from renders at several heights. The ground shader's job stays easing only: style
+  guide §3.9 is unchanged.
+
 ## 9. Wild oases
 
 - **Where:** on the plan's `oasis` sites, as many as the `oases` dial says (6 on WADIS), best
@@ -465,6 +494,27 @@ Each phase ends with renders and numbers shown to the owner.
 - **Fewer, taller canyon steps** (§6).
 - **The plans built side by side on workers at load:** two planned deserts added about 1.2 s
   before the first frame (§5.1 asks that building a plan never hitches the game).
+
+**Checkpoint 2 (2026-11-27), what the owner decided.** The limit stays 70 m/s under 50 m, blending
+to today's curve by 1,000 m. With it, the ground meets §8.1's pass line on every route: no lag
+and no pops. The frame floor is accepted as it stands, and Part 3 goes ahead. These are left for
+a later effort:
+- **Range, assist off, over the spine** reads 78.5–82.4 fps in its worst second in full probe
+  runs (about 85.5 flown alone): main-thread surface work. The next lever is moving selection and
+  `_solid_wanted` off the main thread.
+- **The builders' thread share** (`worker_pool/low_priority_thread_ratio` 0.34, 4 builders) is
+  project-wide and was tuned on one 6-core machine. Check it on other CPUs, and pin it with a
+  test or a note.
+- **Canyon rims are saw-toothed** from the air: the one-quad averaging of sharp features was kept
+  because two quads broke the binding test.
+- **Normals are not eased:** the shape eases in, the lighting jumps.
+- **The assist snaps to 70 m/s** near the ground instead of easing down. Check how it feels in
+  play.
+- **Raising the limit:** only 70 was measured. A faster value needs fps headroom first.
+
+**Checkpoint 3 (2026-11-28), so far.** Before judging the sea, the owner asked for the ground to
+come into focus unseen and for haze that thickens as you climb (§8.6, Part 3b of the plan). The
+sea's colours and shores are shown again with that work, at Checkpoint 3b.
 
 ## 13. Approaches
 

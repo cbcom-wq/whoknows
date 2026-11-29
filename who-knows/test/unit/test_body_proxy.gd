@@ -129,27 +129,38 @@ func test_the_far_mesh_shows_the_sea_flat_and_the_ranges():
 	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var flat := 1.0 + t.sea_level / t.radius
-	var water: Color = t.palette[&"ground_low"]
 	var sea_faces := 0
+	var shore_faces := 0
 	var highest := -INF
 	for f in range(0, positions.size(), 3):
-		var wet := 0
+		var hs := []
 		for i in range(f, f + 3):
 			var p := positions[i]
 			var h := t.height_at(p)
+			hs.append(h)
 			assert_almost_eq(p.length(), 1.0 + t.surface_at(p) / t.radius, 2e-6, "lifted to the surface")
 			highest = maxf(highest, h)
 			if h < t.sea_level - 1.0:
-				wet += 1
 				assert_almost_eq(p.length(), flat, 1e-6, "under the sea, the water's level")
+		var low := minf(hs[0], minf(hs[1], hs[2]))
+		if absf(low - t.sea_level) < 0.01:
+			continue
 		var mid := (positions[f] + positions[f + 1] + positions[f + 2]).normalized()
-		if wet == 3 and t.height_at(mid) < t.sea_level:
+		if low < t.sea_level:
+			# Water as the chunks draw it: any corner under the sea, the depth
+			# the corners' mean.
 			sea_faces += 1
-			assert_almost_eq(colours[f].r, water.r, 0.004, "a sea face is the sea's colour")
+			if t.height_at(mid) >= t.sea_level:
+				shore_faces += 1
+			var water := t.sea_colour_at_depth(t.sea_level - (hs[0] + hs[1] + hs[2]) / 3.0)
+			assert_almost_eq(colours[f].r, water.r, 0.004, "a face with a corner under the sea is the sea's colour by its depth")
 			assert_almost_eq(colours[f].g, water.g, 0.004)
 			assert_almost_eq(colours[f].b, water.b, 0.004)
+		else:
+			assert_ne(colours[f], t.palette[&"sea_shallow"], "a dry face is not water")
 	gut.p("WADIS from afar: %d faces of sea; the highest point %.0f m" % [sea_faces, highest])
 	assert_gt(sea_faces, 20, "the sea shows")
+	assert_gt(shore_faces, 0, "and a shore face with a dry middle is water too")
 	assert_gt(highest, 800.0, "and a range stands over the dunes")
 
 func test_near_a_world_its_surface_takes_over():

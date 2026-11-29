@@ -79,6 +79,12 @@ var pool_radius := 0.0
 var paths: WadooPaths
 ## The ground of a layout point (east, north) -> Vector3, site-local.
 var ground_of: Callable
+## Whether the ground at (east, north) has no water over its knees: Callable
+## (Vector2) -> bool, from the world's terrain. Unset, every open place is dry.
+var dry: Callable
+## The cache is cleared past this many cells (the people only walk a town's ground).
+const DRY_CELLS_MOST := 20000
+var _dry_cells := {}   # Vector2i -> bool
 ## The world's middle, site-local: up is away from it.
 var centre := Vector3(0.0, -1.0e9, 0.0)
 var director: NpcDirector
@@ -242,8 +248,20 @@ func route(from: Vector2, to: Vector2) -> PackedVector2Array:
 		r.append(to)
 	return r
 
+## Whether the people can stand at `p` [east, north]: the paths' open ground,
+## with no water over their knees (WorldTerrain.KNEE) when the site was told
+## how to tell (`dry`). Cached on the ground's 1 m grid.
 func open(p: Vector2) -> bool:
-	return paths.is_open(p)
+	if not paths.is_open(p):
+		return false
+	if not dry.is_valid():
+		return true
+	var cell := Vector2i(roundi(p.x / GROUND_CELL), roundi(p.y / GROUND_CELL))
+	if not _dry_cells.has(cell):
+		if _dry_cells.size() >= DRY_CELLS_MOST:
+			_dry_cells.clear()
+		_dry_cells[cell] = bool(dry.call(Vector2(cell.x * GROUND_CELL, cell.y * GROUND_CELL)))
+	return _dry_cells[cell]
 
 ## Others near `npc`, [east, north]: the town's live people and you.
 func neighbours(npc: Npc) -> PackedVector2Array:

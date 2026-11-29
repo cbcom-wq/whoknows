@@ -7,7 +7,8 @@ extends RefCounted
 ## same heights, patterns and craters its surface has up close -- so the
 ## hand-over to the surface changes a pixel or two. Each point stands on the
 ## surface (WorldTerrain.surface_at), so a planned desert's sea lies flat at sea
-## level and its ranges stand over it (the wadis land spec §7.2). The star is
+## level and its ranges stand over it; a face with any corner under the sea is
+## water, as in a chunk (the wadis land spec §7.2). The star is
 ## one colour of its palette in broad shade patches. No texture, no noise on
 ## the surface itself: shape and flat colour carry it.
 ##
@@ -30,8 +31,15 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 	var shades := _star_shades(body) if terrain == null else null
 	var lifted := PackedVector3Array()
 	lifted.resize(dirs.size())
+	var heights := PackedFloat64Array()
+	heights.resize(dirs.size())
 	for i in dirs.size():
-		lifted[i] = dirs[i] if terrain == null else dirs[i] * (1.0 + terrain.surface_at(dirs[i]) / terrain.radius)
+		if terrain == null:
+			lifted[i] = dirs[i]
+			continue
+		heights[i] = terrain.height_at(dirs[i])
+		# The surface (WorldTerrain.surface_at): the higher of the ground and the sea.
+		lifted[i] = dirs[i] * (1.0 + maxf(heights[i], terrain.sea_level) / terrain.radius)
 	# One patch size for the whole mesh, from the detail's nominal edge (an
 	# icosahedron's edge for unit radius, halved per subdivision), so the shade
 	# field is one consistent field and not one per lifted face.
@@ -53,10 +61,15 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 		var n := -cross.normalized()
 		var mid := (a + b + c).normalized()
 		var colour: Color
+		var h0 := heights[faces[t]]
+		var h1 := heights[faces[t + 1]]
+		var h2 := heights[faces[t + 2]]
 		if terrain == null:
 			colour = _star_colour(body, shades, mid)
-		elif terrain.sea_level > -INF and terrain.height_at(mid) < terrain.sea_level:
-			colour = _sea_colour(terrain)
+		elif minf(h0, minf(h1, h2)) < terrain.sea_level:
+			# Water, as the chunks draw it: any corner under the sea, in the colour
+			# of the depth under the corners' mean.
+			colour = terrain.sea_colour_at_depth(terrain.sea_level - (h0 + h1 + h2) / 3.0)
 		else:
 			colour = terrain.colour_at(mid, n.angle_to(mid), patch)
 		positions.append_array(PackedVector3Array([a, b, c]))
@@ -84,12 +97,6 @@ static func material(star: bool) -> StandardMaterial3D:
 			m.disable_fog = true
 		_materials[star] = m
 	return _materials[star]
-
-## A face over the sea: opaque, one flat colour, never shade patches (the wadis
-## land spec §7.2). Its own colours by depth, sea_shallow to sea_deep, come
-## with the desert palette's sea keys; until then its ground_low.
-static func _sea_colour(terrain: WorldTerrain) -> Color:
-	return terrain.palette[&"ground_low"]
 
 static func _star_shades(body: SystemBody) -> FastNoiseLite:
 	var shades := FastNoiseLite.new()

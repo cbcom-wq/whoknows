@@ -9,7 +9,8 @@ extends "res://test/probes/desert_render.gd"
 #   10 km      over the land behind a shore site, looking out over the sea
 #              (shore_10km)
 #   2 km       over a range's flank (range_2km), and over the dry sea basin
-#              (sea_2km)
+#              (sea_2km); 200 m over the shallows (shallows_200m) and 300 m
+#              over the deep water (deep_300m)
 #   300 m      along a canyon (canyon_300m)
 #   eye 1.6 m  on a canyon floor (canyon_floor_1.6m), at a range's foot
 #              (range_foot_1.6m), on a beach looking out (beach_1.6m) and from
@@ -17,6 +18,26 @@ extends "res://test/probes/desert_render.gd"
 #   flown      the starter at its speed limit near the ground, 60 m over the
 #              ground, along a canyon (flight_canyon) and over a range
 #              (flight_range), each LAND_FLIGHT_SECONDS
+#   the sea    (set `sea`, Checkpoint 3) skimming 30 m over the water toward a
+#              shore (sea_skim_30m); a canyon opening onto its beach, seen from
+#              the water (canyon_beach); the starter let go over the sea with
+#              assist off, resting on the water (hull_on_water); and you on foot
+#              wading out to the chest (wade_chest)
+#   a butte    (set `butte`, alone: not in `all`; Task 24a, spec §8.6) flown
+#              toward from BUTTE_FROM to BUTTE_TO m off at the speed limit,
+#              BUTTE_OVER m up, looking at it, a frame every BUTTE_EVERY s saved
+#              as land_butte_approach_<nnn>.png; and every frame the height the
+#              ground is drawn at, at points on its top, edge and face, so a jump
+#              or a slide of the drawn butte is a number (the drawn ease is the
+#              timer's, and on a tree with WorldSurface.morph_band the lesser of
+#              it and the distance's, as the shader draws it)
+#   the haze   (set `haze`, alone: not in `all`; Task 24c, spec §8.6) the haze that
+#              thickens as you climb: looking ahead and down from HAZE_HEIGHTS m
+#              over the land (haze_land_<h>m), over a range's spine (haze_range_<h>m)
+#              and over the sea (haze_sea_<h>m), and Wadoo from 3 km
+#              (haze_wadoo_3000m). The starter is held at the same height (120 m
+#              behind the camera), since the haze follows the focus, and every view
+#              is relit to the sun SUN_UP deg up, so heights compare alike.
 #
 # Each view is held by the starter 120 m behind the camera with the hull's layer
 # culled, the frame rate is read seated there, and the render is the probe's own
@@ -26,9 +47,10 @@ extends "res://test/probes/desert_render.gd"
 # ends in _relit (the star is put back after). Run WITHOUT --headless:
 #
 #   godot --path who-knows --resolution 1280x720 \
-#     --script res://test/probes/land_render.gd -- <abs out dir> [views|flights|all]
+#     --script res://test/probes/land_render.gd -- <abs out dir> [views|flights|sea|all]
 #
-# The PNGs are land_<name>.png.
+# The PNGs are land_<name>.png, and land_sheet.png tiles every view taken, 3
+# across at half size, each with its name and the frame rate seated there.
 
 ## Daylight: the sun at least this many degrees up over a point.
 const SUN_MIN := 12.0
@@ -44,10 +66,44 @@ const ROUTE_STEP := 20.0
 const FLIGHT_WINDOW := 4
 const ORBIT_CANDIDATES := 600
 const ORBIT_REACH_DEG := 55.0
+## The sea views: how far out from the shore the skim starts, m (the horizon
+## from 30 m up is under 2 km off on this small world), and how high over the
+## water it flies; how far out the hull is let go, m; how long the hull is given to settle on the water,
+## s, and the speed (m/s) it counts as at rest under; how deep the water is
+## where you wade (the chest: Avatar.WADE_DEEP to Avatar.TREAD_DEPTH), m.
+const SKIM_OUT := 1200.0
+const HULL_OUT := 4000.0
+const SKIM_OVER := 30.0
+const FLOAT_SECONDS := 25.0
+const AT_REST := 0.3
+const CHEST_DEEP := 1.15
+## The butte approach: from and to how far off its middle, m; how high over the
+## highest ground within FLIGHT_WINDOW samples either side, m; a frame every this
+## many seconds of flight; the sun at least this high over it, deg (else the
+## highest there is); a drawn height's change within one frame over this many
+## metres, the eye moving less than BUTTE_JUMP_FLOWN m, counts as a jump.
+const BUTTE_FROM := 4000.0
+const BUTTE_TO := 200.0
+const BUTTE_OVER := 60.0
+const BUTTE_EVERY := 0.25
+const BUTTE_SUN := 30.0
+const BUTTE_JUMP := 0.5
+const BUTTE_JUMP_FLOWN := 3.0
+## The haze views: the heights, m, and how far ahead the camera looks, m, plus
+## HAZE_AHEAD_PER_M of its height.
+const HAZE_HEIGHTS: Array[float] = [30.0, 300.0, 1000.0, 3000.0, 10000.0]
+const HAZE_AHEAD := 5000.0
+const HAZE_AHEAD_PER_M := 1.5
+## The sheet: tiles 3 across, each this many pixels.
+const SHEET_COLUMNS := 3
+const SHEET_TILE := Vector2i(640, 360)
 
 var _relit_view := false
 var _canyon_pick := {}
 var _range_pick := {}
+## The frame rate seated at each view, by name, and the names in the order taken.
+var _fps_by := {}
+var _taken: Array[String] = []
 
 func _run() -> void:
 	await _frames(3)
@@ -61,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights"]:
-		print("land    no set called %s: views, flights or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30 or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -77,6 +133,15 @@ func _run() -> void:
 		await _views()
 	if which in ["all", "flights"]:
 		await _flights()
+	if which in ["all", "sea"]:
+		await _sea_views()
+	if which == "butte":
+		await _butte_approach()
+	if which == "haze":
+		await _haze_views()
+	if which == "haze30":
+		await _haze_views([300.0, 30.0], true)
+	await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
 	for line in _readings:
@@ -124,14 +189,16 @@ func _view(shot_name: String, cam: Vector3, eye: float, target: Vector3, target_
 	if relit:
 		_relight(target, cam)
 		shot_name += "_relit"
-	await _hold_at(_off(cam, -way, 120.0), hold, way)
+	# The ship is held `hold` m over the water where there is sea, else the ground.
+	var behind := _off(cam, -way, 120.0)
+	await _hold_at(behind, hold + maxf(_terrain.plan.sea_level - _terrain.height_at(behind), 0.0), way)
 	await _seconds(2.0)
 	await _ground_built()
 	var at := _pt(cam, eye)
 	print("view    %s: camera sun %.1f deg up (target %.1f), eye %.1f m over the ground, the target %.0f m off along the ground, %.0f m over the eye%s" % [
 		shot_name, _sun_up(cam), _sun_up(target), eye - _terrain.height_at(cam), cam.angle_to(target) * _planet.radius,
 		target_h - eye, ", RELIT: no lit candidate" if relit else ""])
-	await _reading_for("seated at %s" % shot_name, 3.0)
+	_fps_by[shot_name] = await _reading_for("seated at %s" % shot_name, 3.0)
 	await _bare_shot(shot_name, Transform3D(Basis.looking_at(_pt(target, target_h) - at, _up(at)), at))
 	if relit:
 		star.point = star_was
@@ -144,6 +211,9 @@ func _shot(shot_name: String) -> void:
 	var file := "%s/land_%s.png" % [_out, shot_name]
 	image.save_png(file)
 	print("render  %s" % file)
+	_images[shot_name] = image
+	if not shot_name in _taken:
+		_taken.append(shot_name)
 
 ## The unit ground gradient of the shore field: the way down to the water.
 func _shore_fall(d: Vector3) -> Vector3:
@@ -207,27 +277,16 @@ func _orbit() -> void:
 	print("orbit   %.0f radii off, over the lit point %.1f deg from the star (sun %.0f deg up), score %.0f" % [
 		ORBIT_RADII, rad_to_deg(best.angle_to(star)), _sun_up(best), best_score])
 	await _hold_at(best, r * ORBIT_RADII - r, _tangents(best)[1])
-	await _reading_for("seated, WADIS from 3 radii off", 3.0)
+	_fps_by["orbit_3r"] = await _reading_for("seated, WADIS from 3 radii off", 3.0)
 	var at := _centre() + best * (r * ORBIT_RADII)
 	await _bare_shot("orbit_3r", Transform3D(Basis.looking_at(_centre() - at, _tangents(best)[1]), at))
 
 ## 10 km over the land behind a lit shore site, looking out to sea; 2 km out
 ## over the dry basin, looking across it; at eye height on the beach.
 func _shore_views() -> void:
-	var p := _terrain.plan
-	var pick: PlanSite = null
-	var relit := false
-	for s in _sites(PlanSite.Kind.SHORE):
-		var fall := _shore_fall(s.dir)
-		if _lit(s.dir) and _lit(_off(s.dir, fall, 8000.0)) and _lit(_off(s.dir, -fall, 12000.0)) and p.land_at(_off(s.dir, fall, 4000.0)) == WorldPlan.Land.SEA:
-			pick = s
-			break
-	if pick == null:
-		relit = true
-		for s in _sites(PlanSite.Kind.SHORE):
-			if p.land_at(_off(s.dir, _shore_fall(s.dir), 4000.0)) == WorldPlan.Land.SEA:
-				pick = s
-				break
+	var shore := _shore_pick()
+	var pick: PlanSite = shore[0]
+	var relit: bool = shore[1]
 	if pick == null:
 		_check(false, "a shore site with sea beyond it")
 		return
@@ -241,10 +300,31 @@ func _shore_views() -> void:
 	var mid := _off(d, fall, 6000.0)
 	var far := _off(d, fall, 16000.0)
 	await _view("sea_2km", mid, _h(mid) + 2000.0, far, _terrain.height_at(far), 40.0, relit)
+	# The water close up (the sea, Task 21): 200 m over the shallows looking back at
+	# the shore, and 300 m over open water looking out over its depth.
+	var shallows := _off(d, fall, 1500.0)
+	await _view("shallows_200m", shallows, _terrain.plan.sea_level + 200.0, d, _h(d), 50.0, relit)
+	var deep := _off(d, fall, 7000.0)
+	var deep_far := _off(d, fall, 9000.0)
+	await _view("deep_300m", deep, _terrain.plan.sea_level + 300.0, deep_far, _terrain.plan.sea_level - 20.0, 50.0, relit)
 	# On the beach, eye height, looking out.
 	var stand := _off(d, fall, 80.0)
 	var seaward := _off(d, fall, 3000.0)
 	await _view("beach_1.6m", stand, _terrain.height_at(stand) + EYE, seaward, _terrain.height_at(seaward) + 40.0, 30.0, relit)
+
+## The shore site every shore view is taken at, and whether it needs the star
+## moved: the first with the sun up over it and over the land 12 km behind and
+## the sea 8 km out, else the first with sea beyond it (relit).
+func _shore_pick() -> Array:
+	var p := _terrain.plan
+	for s in _sites(PlanSite.Kind.SHORE):
+		var fall := _shore_fall(s.dir)
+		if _lit(s.dir) and _lit(_off(s.dir, fall, 8000.0)) and _lit(_off(s.dir, -fall, 12000.0)) and p.land_at(_off(s.dir, fall, 4000.0)) == WorldPlan.Land.SEA:
+			return [s, false]
+	for s in _sites(PlanSite.Kind.SHORE):
+		if p.land_at(_off(s.dir, _shore_fall(s.dir), 4000.0)) == WorldPlan.Land.SEA:
+			return [s, true]
+	return [null, true]
 
 ## A range: from 2 km over its flank, and at eye height at its foot.
 func _range_views() -> void:
@@ -371,6 +451,55 @@ func _wadoo_view() -> void:
 		pad.angle_to(oasis) * _planet.radius, p.keep_weight(pad), near / 1000.0, _sun_up(pad), ", relit" if relit else ""])
 	await _view("wadoo_pad_1.6m", pad, _terrain.height_at(pad) + EYE, spine, _terrain.height_at(spine) * 0.5, 30.0, relit)
 
+# --- the haze --------------------------------------------------------------------
+
+## From each of HAZE_HEIGHTS over the land behind a shore, over a range's spine
+## and over the sea, looking ahead and down; and Wadoo from 3 km. The ship is held
+## at the camera's height, so the air's mood is the one at that height.
+func _haze_views(heights: Array[float] = HAZE_HEIGHTS, only_low := false) -> void:
+	var shore := _shore_pick()
+	var pick: PlanSite = shore[0]
+	if pick == null:
+		_check(false, "haze: a shore site with sea beyond it")
+		return
+	var d := pick.dir
+	var fall := _shore_fall(d)
+	var sea := _terrain.plan.sea_level
+	var land := _off(d, -fall, 12000.0)
+	var spot := _haze_range_spot()
+	print("haze    land %.1f deg sun up, range %.1f, sea %.1f" % [_sun_up(land), _sun_up(spot[0]), _sun_up(_off(d, fall, 6000.0))])
+	for h in heights:
+		var ahead := HAZE_AHEAD + HAZE_AHEAD_PER_M * h
+		var tag := "%dm" % int(h)
+		var to := _off(land, -fall, ahead)
+		await _view("haze_land_" + tag, land, _terrain.height_at(land) + h, to, _terrain.height_at(to), h, true)
+		var at: Vector3 = spot[0]
+		var along: Vector3 = spot[1]
+		var far := _off(at, along, ahead)
+		await _view("haze_range_" + tag, at, _terrain.height_at(at) + h, far, _terrain.height_at(far), h, true)
+		var out := _off(d, fall, 6000.0)
+		var over := _off(out, fall, ahead)
+		await _view("haze_sea_" + tag, out, sea + h, over, _h(over), h, true)
+	if only_low:
+		return
+	var oasis := _wadoo_dir()
+	var east := SystemDesign.frame_at(oasis, 0.0).x
+	var off := _off(oasis, east, 3000.0)
+	await _view("haze_wadoo_3000m", off, _terrain.height_at(off) + 3000.0, oasis, _terrain.height_at(oasis), 3000.0, true)
+
+## A point on the spine of the tallest range, and the way along it.
+func _haze_range_spot() -> Array:
+	var best := -INF
+	var out := [Vector3.UP, Vector3.RIGHT]
+	for rg: Dictionary in _terrain.plan.shapes.ranges:
+		var spine: PackedVector3Array = rg.spine
+		var hts: PackedFloat32Array = rg.height
+		for i in range(2, spine.size() - 2):
+			if hts[i] > best:
+				best = hts[i]
+				out = [spine[i], _way(spine[i - 1], spine[i + 1])]
+	return out
+
 # --- flown at the limit ----------------------------------------------------------
 
 func _flights() -> void:
@@ -448,6 +577,443 @@ func _fly_route(shot_name: String, points: PackedVector3Array, from: int, window
 		fps, shot_name, limit, LAND_FLIGHT_SECONDS, float(flown[0]), float(flown[1]), float(flown[2]), _universe.shifts - shifts, _ms()]
 	print(line)
 	_readings.append(line)
+	_fps_by[shot_name] = fps
 	_check(fps >= FPS_FLOOR, "fps %.0f flown %s (at least %.0f)" % [fps, shot_name, FPS_FLOOR])
 	await _shot(shot_name)
 	physics_frame.disconnect(fly)
+
+# --- the sea ---------------------------------------------------------------------
+
+## The star moved for the one view that needs it, and the way to put it back.
+func _star_for(relit: bool, target: Vector3, cam: Vector3) -> Callable:
+	var star: SystemBody = (_scene.get("system") as SystemRecipe).star
+	var was := star.point
+	if relit:
+		_relight(target, cam)
+	return func() -> void:
+		star.point = was
+		_moved()
+
+## The sea close up (Checkpoint 3): skimming, a canyon's mouth, a hull on the
+## water and you wading, all at the shore site the other shore views use.
+func _sea_views() -> void:
+	var shore := _shore_pick()
+	var pick: PlanSite = shore[0]
+	var relit: bool = shore[1]
+	if pick == null:
+		_check(false, "sea: a shore site with sea beyond it")
+		return
+	var d := pick.dir
+	var fall := _shore_fall(d)
+	var sea := _terrain.plan.sea_level
+	# Skimming: SKIM_OVER m over the water, SKIM_OUT m off the shore, looking in.
+	var out := _off(d, fall, SKIM_OUT)
+	print("skim    %.0f m over the sea %.0f m off the shore, the water %.0f m deep there" % [
+		SKIM_OVER, SKIM_OUT, sea - _terrain.height_at(out)])
+	await _view("sea_skim_30m", out, sea + SKIM_OVER, d, _h(d) + 150.0, SKIM_OVER, relit)
+	await _canyon_beach()
+	await _hull_on_water(_off(d, fall, HULL_OUT), fall, relit)
+	await _wade(d, fall, relit)
+
+## A canyon whose mouth is the beach (the plan's "mouth" &"beach"), from the
+## water off it, looking up it. The one whose walls are highest over its floor
+## near the mouth, in daylight if any is.
+func _canyon_beach() -> void:
+	var p := _terrain.plan
+	var best := -1
+	var best_score := -INF
+	var lit := false
+	for n in p.shapes.canyons.size():
+		var c: Dictionary = p.shapes.canyons[n]
+		if c.get("mouth", &"") != &"beach":
+			continue
+		var path: PackedVector3Array = c.path
+		var end := path[path.size() - 1]
+		var day := _lit(end) and _lit(_off(end, _shore_fall(end), 400.0))
+		var score := float(c.rim[path.size() - 8]) + (10000.0 if day else 0.0)
+		if score > best_score:
+			best_score = score
+			best = n
+			lit = day
+	if best < 0:
+		_check(false, "canyon_beach: a canyon whose mouth is a beach")
+		return
+	var c: Dictionary = p.shapes.canyons[best]
+	var path: PackedVector3Array = c.path
+	var end := path[path.size() - 1]
+	var fall := _shore_fall(end)
+	var up_it := path.size() - 9
+	var cam := _off(end, fall, 350.0)
+	print("beach   canyon %d of %d points opens onto the beach at its last point: floor there %.1f m, rim %.0f m over the floor eight points up, the sea level %.0f m; sun %.1f deg up%s" % [
+		best, path.size(), float(c.floor[path.size() - 1]), float(c.rim[up_it]), p.sea_level, _sun_up(end), "" if lit else ", relit"])
+	await _view("canyon_beach", cam, _h(cam) + 25.0, path[up_it], float(c.floor[up_it]) + 60.0, 25.0, not lit)
+
+## The starter let go HULL_OUT m off the shore, 4 m over the water, assist off
+## and no hand on the stick: it falls to the water and rests on it, never landed
+## (the refusal "On water"), its keel not under the sheet. The frame rate seated
+## there, and a render from the water 30 m off on the sun's side.
+func _hull_on_water(at: Vector3, fall: Vector3, relit: bool) -> void:
+	var sea := _terrain.plan.sea_level
+	var restore := _star_for(relit, at, _off(at, fall, -60.0))
+	await _unland()
+	_starter.flight_computer.assist_enabled = false
+	_starter.exterior.freeze = false
+	_place(_starter, at, sea - _terrain.height_at(at) + 4.0, -fall)
+	await _ground_built()
+	var landing := _starter.landing
+	var still := 0.0
+	var end := Time.get_ticks_msec() + int(FLOAT_SECONDS * 1000.0)
+	var low := INF
+	while Time.get_ticks_msec() < end and still < 3.0:
+		await physics_frame
+		low = minf(low, _alt(_starter))
+		if _starter.exterior.linear_velocity.length() < AT_REST:
+			still += 1.0 / Engine.physics_ticks_per_second
+		else:
+			still = 0.0
+	await _seconds(1.0)
+	var keel := _alt(_starter)
+	low = minf(low, keel)
+	var speed := _starter.exterior.linear_velocity.length()
+	var hd := _up(_starter.exterior.global_position)
+	var state: String = LandingMonitor.State.keys()[landing.state]
+	print("hull    on the sea: the monitor says %s, refuses '%s'; the keel %.2f m over the water (lowest %.2f), at %.2f m/s, tilt %.1f deg, %.0f m of water under it, the sun %.1f deg up" % [
+		state, landing.refusal(), keel, low, speed, rad_to_deg(landing.tilt()),
+		_gravity.sea_at(_starter.exterior.global_position).x, _sun_up(hd)])
+	_check(not landing.is_landed(), "hull_on_water: the hull on the sea is not landed (%s)" % state)
+	_check(landing.refusal() == "On water", "hull_on_water: the refusal is 'On water' ('%s')" % landing.refusal())
+	_check(low > -0.5, "hull_on_water: the keel never goes under the sheet (lowest %.2f m over the water)" % low)
+	_check(absf(keel) < 3.0 and speed < 1.0, "hull_on_water: it rests on the water (keel %.2f m over it, %.2f m/s)" % [keel, speed])
+	_fps_by["hull_on_water"] = await _reading_for("seated at the helm of the hull resting on the sea", 3.0)
+	var cam := _off(hd, _sun_way_at(hd), 30.0)
+	var eye := _pt(cam, sea + 4.0)
+	var hull := _starter.exterior.global_position
+	await _camera_shot("hull_on_water", Transform3D(Basis.looking_at(hull + hd * 1.5 - eye, _up(eye)), eye))
+	restore.call()
+	_starter.flight_computer.assist_enabled = true
+
+## You on foot where the sea is CHEST_DEEP over the bed, looking back to the shore:
+## the first such depth out from the shore site. The ship is held inland, out
+## of the view, and you step out of it there.
+func _wade(site: Vector3, fall: Vector3, relit: bool) -> void:
+	var sea := _terrain.plan.sea_level
+	var m := 0.0
+	while m < 3000.0 and sea - _terrain.height_at(_off(site, fall, m)) < CHEST_DEEP:
+		m += 2.0
+	var stand := _off(site, fall, m)
+	var depth := sea - _terrain.height_at(stand)
+	print("wade    %.0f m out from the shore site, the sea %.2f m deep over the bed" % [m, depth])
+	_check(m < 3000.0, "wade_chest: water %.2f m deep within 3 km of the shore" % CHEST_DEEP)
+	var restore := _star_for(relit, stand, _off(stand, -fall, 100.0))
+	await _hold_at(_off(stand, fall, 150.0), 30.0, -fall)
+	_director.stand_now()
+	await _frames(3)
+	var feet := _centre() + stand * (_planet.radius + _terrain.height_at(stand) + 0.1)
+	_avatar.enter_field(_starter.outside, Transform3D(_level(stand, -fall), feet), Vector3.ZERO, _starter.exterior)
+	_moved()
+	await _ground_built()
+	_avatar.place(Transform3D(_level(stand, -fall), feet))
+	_avatar.set_head_pitch(deg_to_rad(-4.0))
+	await _seconds(1.5)
+	print("        wading %.2f m deep (treading %s), the surface %.2f m over your feet, eye %.2f m over the bed, the share of your speed left %.2f" % [
+		_avatar.wade_depth, _avatar.treading, _avatar.surface_over_feet,
+		(_avatar.camera.global_position - feet).dot(stand), Avatar.wade_factor(_avatar.wade_depth)])
+	_check(_avatar.wade_depth >= Avatar.WADE_DEEP and not _avatar.treading,
+		"wade_chest: wading %.2f m deep, not treading" % _avatar.wade_depth)
+	_fps_by["wade_chest"] = await _reading_for("on foot wading to the chest", 3.0)
+	await _shot("wade_chest")
+	restore.call()
+
+# --- toward a butte (Task 24a) ------------------------------------------------------
+
+## The tall butte (not a small mesa) to fly toward and the way out from it to
+## start along: [butte, way], or [] if none. Open ground all the way (plains or
+## dunes from its reach to past BUTTE_FROM, clear of every other butte's reach),
+## the sun at least BUTTE_SUN up over it if any is, and of those the one with the
+## sun highest and most behind the eye.
+func _butte_pick() -> Array:
+	var p := _terrain.plan
+	var r := _planet.radius
+	var best := []
+	var best_score := -INF
+	for b: Dictionary in p.shapes.buttes:
+		if b.mesa:
+			continue
+		var d: Vector3 = b.dir
+		var sun := _sun_up(d)
+		for k in 16:
+			var a := TAU * k / 16.0
+			var w: Vector3 = (b.east as Vector3) * cos(a) + (b.north as Vector3) * sin(a)
+			var open := true
+			var m := float(b.reach)
+			while open and m <= BUTTE_FROM + 300.0:
+				var q := _off(d, w, m)
+				var land := p.land_at(q)
+				open = land == WorldPlan.Land.PLAINS or land == WorldPlan.Land.DUNES
+				for o: Dictionary in p.shapes.buttes:
+					if open and o != b and q.angle_to(o.dir) * r < float(o.reach):
+						open = false
+				m += 100.0
+			if not open:
+				continue
+			var score := minf(sun, 60.0) + 20.0 * _sun_way_at(d).dot(w) + (1000.0 if sun >= BUTTE_SUN else 0.0)
+			if score > best_score:
+				best_score = score
+				best = [b, w]
+	return best
+
+## Flown toward the butte _butte_pick gives, from BUTTE_FROM to BUTTE_TO m off
+## its middle at the speed limit, BUTTE_OVER m over the highest ground near the
+## way, the probe's camera on the hull looking at the butte's middle; a frame
+## every BUTTE_EVERY s of flight. Every frame the drawn height at _butte_points,
+## and at the end each point's largest change within a frame and within any
+## half second, and every frame where one changed by more than BUTTE_JUMP m.
+func _butte_approach() -> void:
+	var pick := _butte_pick()
+	if pick.is_empty():
+		_check(false, "butte_approach: a butte with open ground before it")
+		return
+	var b: Dictionary = pick[0]
+	var w: Vector3 = pick[1]
+	var d: Vector3 = b.dir
+	var step := ROUTE_STEP
+	var dirs := PackedVector3Array()
+	var m := BUTTE_FROM
+	while m >= BUTTE_TO:
+		dirs.append(_off(d, w, m))
+		m -= step
+	var ground := PackedFloat32Array()
+	for q in dirs:
+		ground.append(_terrain.height_at(q))
+	var height := PackedFloat32Array()
+	for i in dirs.size():
+		var hi := -INF
+		for j in range(maxi(i - FLIGHT_WINDOW, 0), mini(i + FLIGHT_WINDOW, dirs.size() - 1) + 1):
+			hi = maxf(hi, ground[j])
+		height.append(hi + BUTTE_OVER)
+	var target_h := float(b.top) - float(b.height) * 0.5
+	var points := _butte_points(b, w)
+	print("butte   %s %.0f m tall, top %.0f m over the radius, radius %.0f m, reach %.0f m; the sun %.1f deg up over it, %.0f deg round from behind the eye; flown from %.0f to %.0f m off, %.0f m over the highest ground near the way, %d points watched" % [
+		"mesa" if b.mesa else "butte", float(b.height), float(b.top), float(b.radius), float(b.reach), _sun_up(d),
+		rad_to_deg(acos(clampf(_sun_way_at(d).dot(w), -1.0, 1.0))), BUTTE_FROM, BUTTE_TO, BUTTE_OVER, points.size()])
+	await _hold_at(dirs[0], height[0] - ground[0], -w)
+	await _seconds(2.0)
+	await _ground_built()
+	var computer := _starter.flight_computer
+	var speed := computer.speed_limit_now()
+	var total := BUTTE_FROM - BUTTE_TO
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.name = "ProbeCamera"
+		_cam.far = BodyProxy.VIEW_FAR
+		_scene.add_child(_cam)
+		_cam.add_to_group(Universe.EXTERIOR_SPACE)
+	_cam.cull_mask = 1
+	var was := root.get_viewport().get_camera_3d()
+	var flown := [0.0]
+	var pose := func() -> void:
+		var f := minf(float(flown[0]), total) / step
+		var i := mini(int(f), dirs.size() - 2)
+		var t := clampf(f - i, 0.0, 1.0)
+		var at := dirs[i].slerp(dirs[i + 1], t)
+		var h := lerpf(height[i], height[i + 1], t)
+		_starter.exterior.global_transform = Transform3D(_level(at, -w),
+			_centre() + at * (_planet.radius + h - 3.0 + _starter.stance_depth()))
+		var eye := _pt(at, h)
+		_cam.global_transform = Transform3D(Basis.looking_at(_pt(d, target_h) - eye, _up(eye)), eye)
+	var fly := func() -> void:
+		flown[0] = float(flown[0]) + speed / Engine.physics_ticks_per_second
+		pose.call()
+	pose.call()
+	_cam.current = true
+	await _frames(3)
+	physics_frame.connect(fly)
+	var drawn: Array[PackedFloat32Array] = []
+	var off := PackedFloat32Array()
+	var stamp := PackedFloat32Array()
+	var t0 := Time.get_ticks_usec()
+	var next_shot := 0.0
+	var shots := 0
+	var frames := 0
+	var saving: Array[int] = []
+	while float(flown[0]) < total:
+		await RenderingServer.frame_post_draw
+		frames += 1
+		var row := PackedFloat32Array()
+		for q in points:
+			row.append(_drawn_height(q))
+		drawn.append(row)
+		off.append(BUTTE_FROM - minf(float(flown[0]), total))
+		stamp.append((Time.get_ticks_usec() - t0) / 1e6)
+		var flight_s := float(flown[0]) / speed
+		if flight_s >= next_shot:
+			# Written on a worker: on this thread each took a hitch long enough
+			# to fly 17 m in one frame.
+			var file := "%s/land_butte_approach_%03d.png" % [_out, shots]
+			var image := root.get_viewport().get_texture().get_image()
+			saving.append(WorkerThreadPool.add_task(func() -> void: image.save_png(file), false, "butte frame"))
+			shots += 1
+			next_shot += BUTTE_EVERY
+	physics_frame.disconnect(fly)
+	for id in saving:
+		WorkerThreadPool.wait_for_task_completion(id)
+	_cam.current = false
+	if was != null:
+		was.current = true
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	var secs := (Time.get_ticks_usec() - t0) / 1e6
+	print("butte   %d frames in %.1f s (%.0f fps) at %.1f m/s, %d saved as %s/land_butte_approach_NNN.png" % [
+		frames, secs, frames / secs, speed, shots, _out])
+	_butte_report(points.size(), drawn, off, stamp)
+
+## Where the drawn butte is watched: its middle, and toward the eye (along `w`)
+## half way out on its top, at its top's edge, on its face and at its foot; and
+## across, at its top's edge either side.
+func _butte_points(b: Dictionary, w: Vector3) -> PackedVector3Array:
+	var d: Vector3 = b.dir
+	var rad := float(b.radius)
+	var face := float(b.face)
+	var across := d.cross(w).normalized()
+	var out := PackedVector3Array([d, _off(d, w, rad * 0.5), _off(d, w, rad * 0.95), _off(d, w, rad + face * 0.5),
+		_off(d, w, rad + face + 20.0), _off(d, across, rad * 0.95), _off(d, -across, rad * 0.95)])
+	return out
+
+## Per point: its drawn height first and last; the largest change within one
+## frame, and that change per metre flown in the frame (a change tied to the
+## flight is small per metre; a pop is large); and the most within any half
+## second. Every frame where a point's changed by more than BUTTE_JUMP m while
+## the eye moved less than BUTTE_JUMP_FLOWN m is a jump, printed.
+func _butte_report(n: int, drawn: Array[PackedFloat32Array], off: PackedFloat32Array, stamp: PackedFloat32Array) -> void:
+	var names := ["middle", "half out", "top edge", "face", "foot", "edge left", "edge right"]
+	var jumps := 0
+	for k in n:
+		var worst := 0.0
+		var worst_at := 0
+		var steep := 0.0
+		var steep_at := 0
+		var slide := 0.0
+		var slide_at := 0
+		var j := 0
+		for i in range(1, drawn.size()):
+			var dh := absf(drawn[i][k] - drawn[i - 1][k])
+			if is_nan(dh):
+				continue
+			var moved := absf(off[i] - off[i - 1])
+			if dh > worst:
+				worst = dh
+				worst_at = i
+			if dh / maxf(moved, 0.05) > steep:
+				steep = dh / maxf(moved, 0.05)
+				steep_at = i
+			if dh > BUTTE_JUMP and moved < BUTTE_JUMP_FLOWN:
+				jumps += 1
+				print("jump    %s at frame %d, %.0f m off: %.2f m in a frame, the eye %.2f m on (%.2f to %.2f)" % [
+					names[k], i, off[i], dh, moved, drawn[i - 1][k], drawn[i][k]])
+			while stamp[i] - stamp[j] > 0.5:
+				j += 1
+			var lo := INF
+			var hi := -INF
+			for q in range(j, i + 1):
+				lo = minf(lo, drawn[q][k])
+				hi = maxf(hi, drawn[q][k])
+			if hi - lo > slide:
+				slide = hi - lo
+				slide_at = i
+		print("drawn   %-10s %.2f to %.2f m over the radius; most in a frame %.2f m (%.0f m off), most a metre flown %.3f m (%.0f m off), most in half a second %.2f m (%.0f m off)" % [
+			names[k], drawn[0][k], drawn[-1][k], worst, off[worst_at], steep, off[steep_at], slide, off[slide_at]])
+	print("butte   %d jumps (over %.1f m in a frame with the eye under %.0f m on)" % [jumps, BUTTE_JUMP, BUTTE_JUMP_FLOWN])
+
+## The chunk arrays _drawn_height reads, by key: [positions, ease_by].
+var _chunk_arrays := {}
+
+## The height over the radius the ground is drawn at along `d` this frame: in the
+## deepest shown chunk holding it, on the triangle under it, each corner where
+## the shader puts it (its timer's ease, and on a tree with morph_band the
+## lesser of that and its distance's from the camera, by its band). NAN if no
+## chunk shows ground there.
+func _drawn_height(d: Vector3) -> float:
+	var key := CubeSphere.key_for(d, _surface.depth_max)
+	while not (_surface._chunks.has(key) and not _surface._hidden.has(key)):
+		if key.y == 0:
+			return NAN
+		key = CubeSphere.parent(key)
+	var mi := _surface._chunks[key] as MeshInstance3D
+	var arrays: Array = _chunk_arrays.get(key, [])
+	if arrays.is_empty() or arrays[2] != mi:
+		var a := mi.mesh.surface_get_arrays(0)
+		arrays = [a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_CUSTOM0], mi]
+		_chunk_arrays[key] = arrays
+	var positions: PackedVector3Array = arrays[0]
+	var ease_by: PackedFloat32Array = arrays[1]
+	var n := CubeSphere.QUADS
+	if positions.size() < n * n * 6:
+		return NAN
+	var fuv := CubeSphere.face_uv(d)
+	var rect := CubeSphere.node_rect(key)
+	var st := rect.z / n
+	var fi := (fuv.y - rect.x) / st
+	var fj := (fuv.z - rect.y) / st
+	var i := clampi(floori(fi), 0, n - 1)
+	var j := clampi(floori(fj), 0, n - 1)
+	var v := ((j * n + i) * 2 + (0 if fi - i >= fj - j else 1)) * 3
+	var timer := _surface.ease_of(key)
+	var banded := _surface.has_method("morph_band")
+	var band: Vector2 = _surface.call("morph_band", key) if banded else Vector2.ZERO
+	var eye := _cam.global_position
+	var base := mi.global_position - _centre()
+	var c: Array[Vector3] = []
+	for corner in 3:
+		var at := v + corner
+		var p := positions[at]
+		var e := timer
+		if banded:
+			var s := clampf((band.y - eye.distance_to(mi.global_position + p)) / (band.y - band.x), 0.0, 1.0)
+			e = minf(timer, s * s * (3.0 - 2.0 * s))
+		c.append(base + p + Vector3(ease_by[at * 3], ease_by[at * 3 + 1], ease_by[at * 3 + 2]) * (1.0 - e))
+	var normal := (c[1] - c[0]).cross(c[2] - c[0])
+	var across := normal.dot(d)
+	if absf(across) < 1e-9:
+		return NAN
+	return normal.dot(c[0]) / across - _planet.radius
+
+# --- the sheet -------------------------------------------------------------------
+
+## land_sheet.png: every view taken, SHEET_COLUMNS across at half size, each
+## with its name and the frame rate seated there, laid out and drawn by a
+## viewport of its own.
+func _contact_sheet() -> void:
+	if _taken.is_empty():
+		return
+	var rows := ceili(float(_taken.size()) / SHEET_COLUMNS)
+	var sheet := SubViewport.new()
+	sheet.size = Vector2i(SHEET_TILE.x * SHEET_COLUMNS, SHEET_TILE.y * rows)
+	sheet.disable_3d = true
+	sheet.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var ground := ColorRect.new()
+	ground.color = Color(0.1, 0.1, 0.1)
+	ground.size = Vector2(sheet.size)
+	sheet.add_child(ground)
+	for k in _taken.size():
+		var name_k := _taken[k]
+		var at := Vector2(SHEET_TILE.x * (k % SHEET_COLUMNS), SHEET_TILE.y * (k / SHEET_COLUMNS))
+		var tile := TextureRect.new()
+		tile.texture = ImageTexture.create_from_image(_images[name_k])
+		tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tile.stretch_mode = TextureRect.STRETCH_SCALE
+		tile.position = at
+		tile.size = Vector2(SHEET_TILE) - Vector2.ONE * 2.0
+		sheet.add_child(tile)
+		var label := Label.new()
+		label.text = "%s  %s" % [name_k, ("%.0f fps" % _fps_by[name_k]) if _fps_by.has(name_k) else "fps not read"]
+		label.position = at + Vector2(8.0, 6.0)
+		label.add_theme_font_size_override("font_size", 22)
+		label.add_theme_color_override("font_color", Color.WHITE)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 6)
+		sheet.add_child(label)
+	root.add_child(sheet)
+	await _frames(4)
+	var file := "%s/land_sheet.png" % _out
+	sheet.get_texture().get_image().save_png(file)
+	print("render  %s (%d views)" % [file, _taken.size()])
+	sheet.queue_free()

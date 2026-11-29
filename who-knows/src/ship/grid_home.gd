@@ -109,6 +109,11 @@ func on_world() -> bool:
 func outside_refusal() -> String:
 	return ""
 
+## How deep the water is over the ground under `p` (engine position), m: 0 for
+## a base, which is never on a sea. A ship's is the world's (WorldGravity.sea_at).
+func water_depth_at(_p: Vector3) -> float:
+	return 0.0
+
 ## Why a save must wait on it (saving spec §5), or "": an airlock cycling, the
 ## quantum machine busy, or a bolt in flight.
 func home_busy() -> String:

@@ -229,15 +229,22 @@ func forward_speed() -> float:
 	return -(_hull.global_transform.basis.inverse() * _hull.linear_velocity).z
 
 ## The assist's limit `altitude` over the ground of a well whose edge is
-## `well_top` over it (§6). Pure. The cruise ceiling outside a well, on or
-## under the ground, and above the well's edge.
+## `well_top` over it (§6). Pure. The cruise ceiling outside a well and above
+## its edge. Near the ground it is stricter on every world (WADIS land spec
+## §8.5): LOW_LIMIT_MPS on or under the surface and up to LOW_UNDER over it,
+## blending to the curve above by LOW_BLEND_TO.
+const LOW_LIMIT_MPS := 70.0
+const LOW_UNDER := 50.0
+const LOW_BLEND_TO := 1000.0
+
 static func speed_limit(altitude: float, well_top: float) -> float:
 	if is_inf(altitude) or well_top <= 0.0 or altitude >= well_top:
 		return CRUISE_LIMIT_MPS
 	var a := maxf(altitude, 0.0)
 	var climb := minf(CRUISE_LIMIT_MPS + a * LIMIT_PER_M, LIMIT_CAP)
 	var fade := clampf((well_top - a) / (LIMIT_EASE * well_top), 0.0, 1.0)
-	return lerpf(CRUISE_LIMIT_MPS, climb, fade)
+	var today := lerpf(CRUISE_LIMIT_MPS, climb, fade)
+	return lerpf(LOW_LIMIT_MPS, today, smoothstep(LOW_UNDER, LOW_BLEND_TO, a))
 
 ## Entry heat (desert-world spec 6.5): speed from HEAT_FROM of the limit up
 ## to it, in air thicker than HEAT_AIR (full at HEAT_AIR_FULL). 0..1. It only
@@ -252,12 +259,12 @@ static func heat(speed: float, limit: float, air: float) -> float:
 
 ## This hull's heat now, by its own place and its own limit (never
 ## current_limit, which is the focus's). 0 with no gravity, frozen, or in warp.
-## The limit is never under cruise, so a hull slower than HEAT_FROM of cruise
-## has none: it answers before asking the world (every ship, every tick).
+## The limit is never under LOW_LIMIT_MPS, so a hull slower than HEAT_FROM of
+## that has none: it answers before asking the world (every ship, every tick).
 func entry_heat() -> float:
 	if gravity == null or _hull == null or _hull.freeze:
 		return 0.0
-	if _hull.linear_velocity.length() < HEAT_FROM * CRUISE_LIMIT_MPS:
+	if _hull.linear_velocity.length() < HEAT_FROM * LOW_LIMIT_MPS:
 		return 0.0
 	if (warp != null and warp.travelling()) or WarpArrival.of(_hull) != null:
 		return 0.0
@@ -658,7 +665,9 @@ func build_telemetry() -> VehicleTelemetry:
 	t.heading = heading
 	t.speed_locked = speed_locked
 	t.locked_speed = locked_speed
-	t.limit_raised = current_limit > CRUISE_LIMIT_MPS + 0.5
+	# Off the cruise ceiling either way: the HUD shows the limit when it rises
+	# (high in a well) and when it tightens (near the ground, §8.5).
+	t.limit_raised = absf(current_limit - CRUISE_LIMIT_MPS) > 0.5
 	t.has_energy = true
 	t.energy_label = &"QE"
 	if quantum != null:

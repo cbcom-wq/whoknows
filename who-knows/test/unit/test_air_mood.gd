@@ -9,8 +9,11 @@ var S: Dictionary = SpacePalette.STARS[0]
 const FAKE_WHERE := """extends Whereabouts
 var body: SystemBody
 var air_now := 1.0
+var altitude_now := 0.0
 func air() -> float:
 	return air_now
+func altitude() -> float:
+	return altitude_now
 func sun_up() -> float:
 	return 1.0
 func up() -> Vector3:
@@ -180,3 +183,35 @@ func test_the_halo_glows_by_the_air_and_not_in_space():
 	AirMood.apply(AirMood.mood(0.0, 1.0, P, S), r[0], r[1], r[2], halo)
 	assert_eq(halo.strength(), 0.0, "no air: today's space, no halo")
 	assert_false(halo.visible)
+
+func test_the_haze_is_todays_near_the_ground():
+	for a in [0.0, 50.0, AirMood.HAZE_FROM]:
+		assert_almost_eq(AirMood.mood(1.0, 1.0, P, S, a).fog_density, AirMood.FOG_GROUND, 1e-12)
+		assert_almost_eq(AirMood.mood(0.4, 1.0, P, S, a).fog_density, AirMood.mood(0.4, 1.0, P, S).fog_density, 1e-12)
+
+func test_the_haze_thickens_as_you_climb():
+	var low: float = AirMood.mood(1.0, 1.0, P, S, 200.0).fog_density
+	var mid: float = AirMood.mood(1.0, 1.0, P, S, 1000.0).fog_density
+	var high: float = AirMood.mood(1.0, 1.0, P, S, 3000.0).fog_density
+	assert_gt(mid, low)
+	assert_gt(high, mid)
+	assert_almost_eq(high, AirMood.FOG_GROUND * (1.0 + AirMood.HAZE_CLIMB), 1e-12)
+
+func test_the_haze_goes_with_the_air():
+	for a in [0.0, 200.0, 3000.0, 10000.0]:
+		var m := AirMood.mood(0.0, 1.0, P, S, a)
+		assert_false(m.fog, "no air, no haze at %.0f m" % a)
+		assert_eq(m.fog_density, 0.0)
+
+## The steepest the ramp may be: 2 percent of the density in ten metres (the
+## ramp's own steepest is about 1.6), far from a jump.
+const STEP_PER_10M := 0.02
+
+func test_the_haze_never_jumps():
+	var last: float = AirMood.mood(1.0, 1.0, P, S, 0.0).fog_density
+	var a := 10.0
+	while a <= 4000.0:
+		var d: float = AirMood.mood(1.0, 1.0, P, S, a).fog_density
+		assert_lt(absf(d - last), STEP_PER_10M * last, "no step at %.0f m" % a)
+		last = d
+		a += 10.0

@@ -55,6 +55,9 @@ var _ship: GridHome
 var _query: PhysicsShapeQueryParameters3D
 var _blocked_frame := -1
 var _blocked := false
+## The deep-water check's answer for one physics frame.
+var _deep_frame := -1
+var _deep := false
 ## While the viewer's camera is in the room it wears a copy of its own
 ## environment with the haze in it; the original is put back on leaving.
 var _hazed_camera: Camera3D
@@ -164,7 +167,23 @@ func world_refusal() -> String:
 		return why
 	if is_instance_valid(alcove) and alcove.way_up == AirlockAlcove.NONE:
 		return "No ramp · %d m drop" % roundi(float(alcove.hatch_plan["sill"]))
+	if _over_deep_water():
+		return "Over deep water"
 	return "Hatch blocked" if _hatch_blocked() else ""
+
+## True if the water over the ground where you would step out -- HOME_OUT
+## outside the outer hatch -- is deeper than you can stand in (Avatar.TREAD_DEPTH):
+## you would tread water beside a hatch you cannot reach (the wadis land spec
+## §7.3). Worked out once a physics frame.
+func _over_deep_water() -> bool:
+	if not is_instance_valid(alcove) or alcove.outer_hatch == null or not alcove.outer_hatch.is_inside_tree():
+		return false
+	var frame := Engine.get_physics_frames()
+	if frame != _deep_frame:
+		_deep_frame = frame
+		var hatch := alcove.outer_hatch.global_transform
+		_deep = _ship.water_depth_at(hatch * Vector3(0, 0, -HOME_OUT)) > Avatar.TREAD_DEPTH
+	return _deep
 
 ## True if an upright capsule, from just outside the outer hatch's middle out
 ## to HATCH_CLEAR, meets terrain or a rock. Only those layers are asked, so the

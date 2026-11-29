@@ -94,6 +94,10 @@ shaders. `canopy_window.gdshader` is every window's glass (§2.7). **Reach for g
 colour first.** A fourth shader needs a reason no geometry
 can meet, and the owner's approval. A test pins the list (§5).
 
+The one custom shader outside is `data/materials/exterior/ground_ease.gdshader`, which the owner
+allowed on 2026-11-20 and which is not part of the interior's budget (§3.9): it only eases the
+ground's detail in, and once eased draws exactly what `BodyLook.material(false)` does.
+
 The engine's own materials are not custom shaders and are fine: `StandardMaterial3D`, the
 built-in particle process material, `Label3D`'s text. The airlock's steam and its panels'
 readouts are built from them.
@@ -591,9 +595,19 @@ section and §3.8's exception are rules. *The desert* and *Ground cover* below a
 *Palms and the oasis* and *Brick* are phase 3's, Parts A and B (the outside; Part C's interiors
 will add to them).
 
-- **No exterior shader: engine materials only.** `Environment`, `ProceduralSkyMaterial`,
-  `StandardMaterial3D` and particles. The interior's three shaders stay the budget (§2.5); a
-  fourth, of either kind, needs the owner first.
+- **No exterior shader: engine materials only**, with one exception. `Environment`,
+  `ProceduralSkyMaterial`, `StandardMaterial3D` and particles. The interior's three shaders stay
+  the budget (§2.5); a fourth, of either kind, needs the owner first. The exception, which the
+  owner allowed on 2026-11-20, is `ground_ease.gdshader` (`WorldSurface.ground_material()`, the
+  ground chunks' material): each chunk's vertices, and their lighting, blend from the parent's drawn
+  shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
+  spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
+  `WorldSurface.EASE_TIME` (half a second) is only the backstop, sliding in a chunk shown with
+  vertices already inside its band. **Easing is all it may do:** it moves vertices and paints nothing, and
+  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
+  flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
+  checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior
+  shader (§5).
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the
@@ -639,10 +653,10 @@ the builder's, tuned from renders.
   (`DESERT_PALETTE` 8), which only the desert roll gives (`DRAWN_PALETTES` 8): warm orange sand,
   `ground_low` a14a1c; the dunes' lee faces `dust`, a little darker and redder; the mesa tops
   `ground_high`; risers, towers and steep ground `rock`; a peach horizon `sky_low` and a dusty
-  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below). The `sand`
-  palette is untouched, so worlds that already rolled it keep their look. The hex looks deep
-  because the ground's vertex colours are linear albedo: a14a1c renders as about c88050 in the
-  sun.
+  lavender-blue `sky_high`. It also carries `boulder`, `grass` and `streak` (below), `pad` and
+  `damp` (the oasis), and `sea_shallow` and `sea_deep` (the sea, below). The `sand` palette is
+  untouched, so worlds that already rolled it keep their look. The hex looks deep because the
+  ground's vertex colours are linear albedo: a14a1c renders as about c88050 in the sun.
 - **Dunes:** long parallel ridges, crests `WorldTerrain.DUNE_WAVE` 600 m apart, up to
   `DUNE_HEIGHT` 40 m, a soft windward side (about 5°) and a steep lee (about 20°,
   `DUNE_LEE` 0.18 of each wave), the crest eased over only about 7 m either side
@@ -663,6 +677,30 @@ the builder's, tuned from renders.
   (`DESERT_PATCH`): on smooth sand narrower ones read as blotches.
 - **The ground is one ground.** Dunes, mesas and towers live only in `WorldTerrain.height_at` and
   `ground_at`. Nothing else shapes it. The far mesh shows them, so a desert is orange from orbit.
+
+#### The sea
+
+WADIS's sea (the wadis land spec §7, as built; Task 21). The owner chose opaque water and "more
+green-blue, not icy" (2026-11-19). The numbers are the builder's, tuned from renders.
+
+- **The sea is drawn by the ground's chunks** (`TerrainChunkData`): every quad with a corner under
+  `WorldTerrain.sea_level` also gets two water triangles at sea level, in the same arrays and so
+  the same surface, the same material and the same easing shader as the ground. One draw, no sorting,
+  no seeing the seabed. Water vertices never ease (they stay at sea level while the ground eases
+  up or down), and a skirt hangs from the sheet's edge where the chunk ends, as the ground's does.
+  A chunk wholly more than `SEA_COLOUR_DEEP` under the sea draws its sheet and no seabed
+  (`water_only`). The water's triangles are also `water_faces`, for collision.
+- **Flat colour by depth, from the palette.** The desert palette carries `sea_shallow` (`2a7a66`, a
+  warm green-blue) and `sea_deep` (`163f5c`, a blue-teal), terrain-family colours (§2.2: used raw as
+  linear, so they render lighter than their hex; the orange light greys a duller one). A triangle takes
+  one of `SpacePalette.SHADES`' three steps from `sea_shallow` to `sea_deep` over
+  `WorldTerrain.SEA_COLOUR_DEEP` 40 m of water over the seabed (`WorldTerrain.sea_colour`): bands at
+  the shore, never a gradient. The far mesh uses the same colours, by the depth under each face's
+  middle.
+- **No waves, no transparency, no specular, no shader of its own** (§3.9): the sheet is a flat
+  facet of a sphere, so it is one colour wherever it is not changing depth.
+- **No blowing sand over open water.** `BlowingSand` stays off while the ground under the focus is
+  under the sea (altitude there is to the water): sand blows over land and beach alone.
 
 #### Ground cover
 
@@ -868,7 +906,7 @@ shader.
   `npc_looks.gd`, `droid_look.gd`, `holo_volume.gd`, `ship_computer.gd`, `hull_props.gd` or
   `hull_materials.gd` reference the grid, the layout, the builder or the dressing (the bridge
   computer's `map_page.gd` is held to the palette too);
-- the set of interior shaders changes.
+- the set of interior shaders changes, or the exterior one (`ground_ease.gdshader`) is joined by another.
 
 Other interior tests pin the rest: render layer 2 and cull mask 2, no interior shadows, colliders
 on protruding props, one light per cell, the doorway clearance, window glass in the `PORTAL`

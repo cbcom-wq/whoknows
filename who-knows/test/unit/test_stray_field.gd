@@ -12,6 +12,9 @@ class FakeGravity extends WorldGravity:
 	var air := 0.0
 	func air_at(_p: Vector3) -> float:
 		return air
+	## A body with no recipe: drag_at takes the air_at above for its drag.
+	func body_at(_p: Vector3) -> SystemBody:
+		return SystemBody.new()
 	func at(_p: Vector3) -> Vector3:
 		return g
 	func on_world_at(_p: Vector3) -> bool:
@@ -19,6 +22,8 @@ class FakeGravity extends WorldGravity:
 	func up_at(_p: Vector3) -> Vector3:
 		return Vector3.UP
 	func altitude_at(p: Vector3) -> float:
+		return p.y
+	func ground_altitude_at(p: Vector3) -> float:
 		return p.y
 	## The ground the collision has: `solid` m under the analytic ground, as
 	## at a mesa's lip (final review I1); level with it by default.

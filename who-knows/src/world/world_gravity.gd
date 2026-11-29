@@ -69,7 +69,9 @@ func up_at(p: Vector3) -> Vector3:
 		return Vector3.ZERO
 	return u.minus(b.point).normalized()
 
-## Over the terrain, as [method Whereabouts.altitude] reads it; INF outside a
+## Over the surface, as [method Whereabouts.altitude] reads it: the water over a
+## sea, the ground elsewhere (the wadis land spec §7.3). What flies asks this:
+## the speed limit, the air, the landing aid, the hostile pilot. INF outside a
 ## world's well.
 func altitude_at(p: Vector3) -> float:
 	var u := universe.to_universe(p)
@@ -78,7 +80,39 @@ func altitude_at(p: Vector3) -> float:
 		return INF
 	var local := u.minus(b.point)
 	var t := whereabouts.terrain_of(b) if whereabouts != null else null
+	return t.surface_altitude_of(local) if t != null else local.length() - b.radius
+
+## Over the ground, under any water: what stands on it asks this (loose items).
+## On a world with no sea it is altitude_at's.
+func ground_altitude_at(p: Vector3) -> float:
+	var u := universe.to_universe(p)
+	var b := _world_at(system, u)
+	if b == null:
+		return INF
+	var local := u.minus(b.point)
+	var t := whereabouts.terrain_of(b) if whereabouts != null else null
 	return t.altitude_of(local) if t != null else local.length() - b.radius
+
+## The sea at `p` (the wadis land spec §7.3), in one lookup of the ground:
+## x is the depth of the water over the ground under it, m (0 where there is no
+## sea, on a world with none and outside every well), y how far `p` is over the
+## water's surface, m (negative under it; 0 where there is no sea). What stands
+## in the sea asks this (SeaWater).
+func sea_at(p: Vector3) -> Vector2:
+	if system == null or universe == null:
+		return Vector2.ZERO
+	var u := universe.to_universe(p)
+	var b := _world_at(system, u)
+	if b == null:
+		return Vector2.ZERO
+	var t := whereabouts.terrain_of(b) if whereabouts != null else null
+	if t == null or t.sea_level == -INF:
+		return Vector2.ZERO
+	var local := u.minus(b.point)
+	if local.is_zero_approx():
+		return Vector2.ZERO
+	var ground := t.height_at(local)
+	return Vector2(maxf(t.sea_level - ground, 0.0), local.length() - (t.radius + maxf(ground, t.sea_level)))
 
 ## Over the ground the collision has (TerrainChunkData.solid_altitude_of: the
 ## finest chunk's triangle under `p`), which at a mesa's or a tower's lip sits
@@ -123,6 +157,38 @@ const DRAG_K := 1.0 / 720.0
 static func drag(air: float, v: Vector3) -> Vector3:
 	return -DRAG_K * air * v.length() * v
 
-## The drag on a body at engine position `p` moving at `v`.
+## The air hold's constant (1/m): past the limit, thick air pushes back with
+## HOLD_K x air x (speed - limit)^2, so a hull with the assist off settles near
+## the limit instead of running on (desert-world spec §8.5).
+const HOLD_K := 1.0
+
+## m/s², against `v`, past `limit`, in air of thickness `air`; zero under the
+## limit. Never more than the excess speed per tick (`dt` seconds), so it can
+## slow a body to the limit but never push it back past it. It holds the
+## avatar and loose items in air as well as hulls: drag_at adds it for all.
+static func hold(air: float, v: Vector3, limit: float, dt: float) -> Vector3:
+	var speed := v.length()
+	var excess := speed - limit
+	if air <= 0.0 or excess <= 0.0 or speed <= 0.0:
+		return Vector3.ZERO
+	var push := minf(HOLD_K * air * excess * excess, excess / dt)
+	return -v / speed * push
+
+## The drag on a body at engine position `p` moving at `v`, plus the air hold
+## past the speed limit where there is air. Hulls, the avatar and loose items
+## in air all take it (each asks here every physics tick). With no world's well
+## there is no air and so no drag and no hold, found by the one scan body_at
+## makes. (body_at only returns a body with a recipe, so a body without one is
+## a test stand-in's: it gives the drag of the air_at it overrides.)
 func drag_at(p: Vector3, v: Vector3) -> Vector3:
-	return drag(air_at(p), v)
+	var b := body_at(p)
+	if b == null:
+		return Vector3.ZERO
+	if b.recipe == null:
+		return drag(air_at(p), v)
+	var alt := altitude_at(p)
+	var air := b.recipe.air_at(alt)
+	if air <= 0.0:
+		return Vector3.ZERO
+	var limit := FlightComputer.speed_limit(alt, b.well_radius - b.radius)
+	return drag(air, v) + hold(air, v, limit, 1.0 / Engine.physics_ticks_per_second)

@@ -251,7 +251,7 @@ static func throw_speed(mass_kg: float, amount: float) -> float:
 	return lerpf(THROW_MIN, THROW_MAX, clampf(amount, 0.0, 1.0)) * heft
 
 func throw(amount: float) -> void:
-	if mode == Mode.EMPTY:
+	if mode == Mode.EMPTY or _treading():
 		return
 	var thrown := item
 	var direction := -aim().basis.z
@@ -265,9 +265,15 @@ func throw(amount: float) -> void:
 	changed.emit()
 	_report_if_outside(thrown)
 
-## Lets go, or stows the item if you are aiming at a fitting stow point.
+## Whether you are treading water: nothing is let go of, dropped or thrown,
+## for it would sink out of reach.
+func _treading() -> bool:
+	return _body is Avatar and (_body as Avatar).treading
+
+## Lets go, or stows the item if you are aiming at a fitting stow point. Not
+## while treading water: what you let go of would sink out of reach.
 func drop() -> void:
-	if mode == Mode.EMPTY:
+	if mode == Mode.EMPTY or _treading():
 		return
 	var point := stow_target()
 	var dropped := item

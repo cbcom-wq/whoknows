@@ -483,6 +483,11 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
 - **`WadooPaths`** (`wadoo_paths.gd`): an `AStarGrid2D` of `CELL` 0.5 m over the layout, walls, shells,
   palms, benches (`BENCH_CLEAR` 0.2) and the memorial solid; `route(from, to)` then a forward greedy
   tightening. Cached per layout (`WadooSite._paths_of`).
+- **The sea and walkers** (the wadis land spec §7.3): `WorldTerrain.KNEE` 0.5 m,
+  `WorldTerrain.dry_enough(dir)` (no water over the knee; always true with no sea). `WadooSite.open(p)`
+  is the paths' open ground and `dry.call(p)` when `dry` is set (cached per 1 m cell); `WadooSource`
+  sets `dry` to `terrain.dry_enough(design.local_dir(...))`. You wade and tread (`SeaWater`,
+  `Avatar.TREAD_DEPTH` 1.3); NPCs do neither, so they keep to ground this leaves open.
 - **`WadooSite`** (`wadoo_site.gd`, an `NpcSite`): `frame()` is the place node's; `alive()` while it
   exists; `up_at` away from the world's centre; `ground(p)` bilinear on a 1 m grid cached from
   `PlaceField.ground_fn`; `route` is the paths' plus a last stretch (`LAST_STRETCH` 1.2 m) onto a spot

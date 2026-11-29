@@ -141,13 +141,34 @@ var gravity: WorldGravity
 ## Away from the world's centre, in FIELD (Planetfall §11.1); +Y otherwise.
 var up := Vector3.UP
 
-## How deep the water is where you stand, m: set each physics tick by the
-## PoolWater you are in, and 0 out of it. On foot on a world it slows you.
-var wade_depth := 0.0
+## How deep the water is where you stand, m: the deeper of the PoolWater you are
+## in (written to it each physics tick, 0 out of it) and the sea under you
+## (sea_depth, SeaWater's). On foot on a world it slows you. The two never undo
+## each other: each keeps its own.
+var wade_depth: float:
+	get:
+		return maxf(_pool_depth, sea_depth)
+	set(value):
+		_pool_depth = value
+var _pool_depth := 0.0
+## The sea's depth over the ground under you, m, and whether you are treading
+## water in it (deeper than TREAD_DEPTH: you cannot stand, so the water holds
+## you with your feet TREAD_DEPTH under the surface), and how far the surface
+## is over your feet, m. Set each physics tick by SeaWater, and 0, false and 0
+## when you are not on foot in a sea.
+var sea_depth := 0.0
+var treading := false
+var surface_over_feet := 0.0
 ## The share of your speed left at WADE_DEEP metres of water (waist deep), and
 ## how deep that is.
 const WADE_SPEED := 0.55
 const WADE_DEEP := 1.0
+## Water deeper than this (chest deep, m) is treaded, not waded.
+const TREAD_DEPTH := 1.3
+## How fast the water lifts or settles you toward chest depth, per metre of
+## error (1/s), and its most, m/s.
+const TREAD_GAIN := 6.0
+const TREAD_SPEED := 4.0
 
 ## The share of your walking speed left in `depth` metres of water: all of it
 ## on dry ground, WADE_SPEED of it at WADE_DEEP and deeper.
@@ -891,13 +912,21 @@ func _field_move(g: Vector3, wish: Vector3, speed: float, delta: float) -> void:
 	velocity = field_velocity(velocity, up, wish, speed, ACCEL, g, delta)
 	if gravity != null:
 		velocity += gravity.drag_at(global_position, velocity) * delta
-	if _jump_wanted and is_on_floor():
+	if treading:
+		velocity = _treading_velocity(velocity)
+	elif _jump_wanted and is_on_floor():
 		velocity += up * JUMP_SPEED
 	_jump_wanted = false
 	_tether(delta)
 	var pushing := velocity
 	move_and_slide()
 	_push_loose_things(pushing, delta)
+
+## `v` with the part along up replaced by the water's hold: toward feet
+## TREAD_DEPTH under the surface, by at most TREAD_SPEED. No fall, no diving.
+func _treading_velocity(v: Vector3) -> Vector3:
+	var rise := surface_over_feet - TREAD_DEPTH
+	return v - up * v.dot(up) + up * clampf(rise * TREAD_GAIN, -TREAD_SPEED, TREAD_SPEED)
 
 ## `b` stood on `new_up`, keeping its heading (Planetfall §11.1): its forward
 ## laid onto the new ground, so a walk round the curve holds its line and the
