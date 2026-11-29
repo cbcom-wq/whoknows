@@ -256,9 +256,7 @@ func places() -> Array[PlaceDesign]:
 	for b in bodies:
 		if b.recipe == null:
 			continue
-		for place in b.recipe.generated_places():
-			place.body_id = b.id
-			out.append(place)
+		out.append_array(b.recipe.generated_places(b.id))
 	return out
 
 ## The system as plain text, for tests and for the owner.

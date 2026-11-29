@@ -327,3 +327,23 @@ func test_the_validator_knows_the_plan_key():
 	var fine := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": {"plan": {"buttes": 2.5}}}})
 	assert_eq(fine.problems(SystemRecipe.from_seed(1337)).size(), 0, "buttes 2.5 is a dial in its span")
 	assert_eq(SystemDesign.for_seed(1337).problems(SystemRecipe.from_seed(1337)).size(), 0)
+
+## Place ids key the place field's nodes, points and kept items, so every
+## place of a system has its own, wild oases of different desert worlds too.
+func test_place_ids_are_unique_across_desert_worlds() -> void:
+	var found := false
+	for seed_value in range(1, 400):
+		var system := SystemRecipe.from_seed(seed_value)
+		var deserts := system.bodies.filter(func(b): return b.recipe != null and b.recipe.is_desert())
+		if deserts.size() < 2:
+			continue
+		var worlds := deserts.filter(func(b): return not b.recipe.plan().wild.is_empty())
+		if worlds.size() < 2:
+			continue
+		found = true
+		var ids := {}
+		for p in system.places():
+			assert_false(ids.has(p.id), "%s twice in seed %d" % [p.id, seed_value])
+			ids[p.id] = true
+		break
+	assert_true(found, "some seed has two desert worlds with wild oases")

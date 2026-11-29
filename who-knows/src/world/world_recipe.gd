@@ -108,15 +108,21 @@ func plan() -> WorldPlan:
 
 ## The places this world's plan makes for itself (the wild oases, WorldPlan.wild),
 ## best site first; empty when it has no plan. More kinds of generated place
-## (canyon groves) join here. Their `body_id` is empty: SystemRecipe.places()
-## sets it.
-func generated_places() -> Array[PlaceDesign]:
+## (canyon groves) join here. Each is claimed by the body `body_id` the first
+## time: its `body_id` is set and its id gets the body in it (`wild_0` becomes
+## `wild_p3_0`), so ids stay unique across a system's desert worlds and the
+## same every run (the hands' `taken` is saved by place id).
+func generated_places(body_id: StringName) -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []
 	var p := plan()
 	if p == null:
 		return out
 	for o: Dictionary in p.wild:
-		out.append(o["place"])
+		var place: PlaceDesign = o["place"]
+		if place.body_id == &"":
+			place.body_id = body_id
+			place.id = StringName(String(place.id).replace("wild_", "wild_%s_" % body_id))
+		out.append(place)
 	return out
 
 ## Starts building this world's plan on a worker thread, and returns the task
