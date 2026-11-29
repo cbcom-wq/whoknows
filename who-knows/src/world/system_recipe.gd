@@ -572,8 +572,10 @@ func _make_targets() -> void:
 			t.radius = b.radius
 			t.edge = b.well_radius
 			t.limit = b.warp_limit
-			for place in places():
-				if place.body_id == b.id and place.beacon:
+			# Designed places only: a beacon is designed, and the generated ones
+			# would build every desert's plan while the system is still being made.
+			for place in (design.places_on(b.id) if design != null else ([] as Array[PlaceDesign])):
+				if place.beacon:
 					t.arrive = place.dir()
 					break
 			_targets.append(t)
