@@ -21,6 +21,9 @@ var lon := 0.0
 var heading := 0.0
 ## Whether the place shows a beacon inside its world's well.
 var beacon := false
+## A generated place's layout (a wild oasis's, WildOasis): when it is not empty,
+## layout() is this and no file is read.
+var generated_layout: Dictionary = {}
 
 ## A unit direction from the world's centre.
 func dir() -> Vector3:
@@ -42,8 +45,10 @@ func local_dir(east: float, north: float, world_radius: float) -> Vector3:
 	return (d * cos(angle) + offset / metres * sin(angle)).normalized()
 
 ## data/places/<id>.json as a Dictionary; empty when there is none, or it is
-## not one. Read once.
+## not one. Read once. A generated place's is its generated_layout.
 func layout() -> Dictionary:
+	if not generated_layout.is_empty():
+		return generated_layout
 	if _layouts.has(id):
 		return _layouts[id]
 	var out := {}

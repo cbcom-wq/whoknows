@@ -359,15 +359,24 @@ var wind_axis := Vector3.UP
 ## decides what a stamp changes.
 const STAMP_CULL_SLACK := 2.0e-3
 
-## The recipe's stamps, as this terrain's own copies (a FLATTEN's level filled
-## in), and per stamp the cosine of the angle past which it is of no concern.
+## The stamps of one place lie within this many metres of the first of them: a
+## stamp farther from its group's first starts a group of its own.
+const STAMP_GROUP := 1000.0
+
+## The recipe's stamps and then its plan's (the wild oases', WorldPlan.stamps),
+## as this terrain's own copies (a FLATTEN's level filled in), and per stamp the
+## cosine of the angle past which it is of no concern.
 var stamps: Array[TerrainStamp] = []
 var _stamp_cos: PackedFloat64Array = PackedFloat64Array()
-## One cap holding every stamp's (its centre, and the cosine of its angular
-## radius, STAMP_CULL_SLACK past the farthest): past it no stamp is of
-## concern, by one dot. Until the stamps are all taken, the whole sphere.
-var _stamps_centre := Vector3.ZERO
-var _stamps_cos := -2.0
+## The stamps in groups, a place's each (a run of `stamps` within STAMP_GROUP
+## of its first): each group's end in `stamps` (its start is the one before's
+## end), and the cap holding every stamp of it (its centre, and the cosine of
+## its angular radius, STAMP_CULL_SLACK past the farthest): past it none of
+## that group's stamps is of concern, by one dot. A group still being taken is
+## the whole sphere.
+var _group_end := PackedInt32Array()
+var _group_centre := PackedVector3Array()
+var _group_cos := PackedFloat64Array()
 
 ## A planned desert's plan (WorldRecipe.plan(), the wadis land spec §5): null on
 ## every other world, and on a desert drawn as it always was (recipe.planned
@@ -422,7 +431,9 @@ var _tower_cell: FastNoiseLite
 ## edges.
 var _tower_scale := 0.0
 
-func _init(p_recipe: WorldRecipe) -> void:
+## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
+## plan it is building, to work its wild oases' levels out over it.
+func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	recipe = p_recipe
 	radius = recipe.radius_m
 	relief = recipe.relief_m
@@ -466,7 +477,7 @@ func _init(p_recipe: WorldRecipe) -> void:
 		_tower_gap = _cells(FastNoiseLite.RETURN_DISTANCE)
 		_tower_cell = _cells(FastNoiseLite.RETURN_CELL_VALUE)
 		_tower_scale = (floorf(PI * 0.25 * radius / TOWER_WAVE) + 0.5) / (PI * 0.25)
-	plan = recipe.plan()
+	plan = p_plan if p_plan != null else recipe.plan()
 	if plan != null:
 		_map = plan.map
 		_keeps_centre = plan.keeps_centre
@@ -497,14 +508,30 @@ func _planned_range() -> void:
 		highest = maxf(highest, b.y)
 	relief = 2.0 * maxf(absf(lowest), absf(highest))
 
-## Copies the recipe's stamps, outer first, and gives each FLATTEN or MESA with
-## no level the mean of the ground under its flat part with the stamps before
-## it applied; then the cap that holds them all.
-## The copies are this terrain's own: the recipe is shared across threads and
-## stays as it was.
+## Takes the recipe's stamps, then its plan's (whose levels the plan worked out
+## once, so none is sampled for here, on whichever thread this is).
 func _take_stamps() -> void:
-	for source in recipe.stamps:
+	take_stamps(recipe.stamps)
+	if plan != null:
+		take_stamps(plan.stamps)
+
+## Copies `sources`, outer first, after the stamps already taken, and gives each
+## FLATTEN or MESA with no level the mean of the ground under its flat part with
+## the stamps before it applied; groups them (STAMP_GROUP) and caps each group.
+## Returns the copies. They are this terrain's own: a recipe or a plan is shared
+## across threads and stays as it was.
+func take_stamps(sources: Array[TerrainStamp]) -> Array[TerrainStamp]:
+	var out: Array[TerrainStamp] = []
+	var first := stamps.size()
+	for source in sources:
 		var s := source.copy()
+		if first < stamps.size() and s.metres_from(stamps[first].centre, radius) > STAMP_GROUP:
+			_seal_group(first)
+			first = stamps.size()
+		if first == stamps.size():
+			_group_end.append(first)
+			_group_centre.append(Vector3.ZERO)
+			_group_cos.append(-2.0)
 		if s.has_level() and is_nan(s.level):
 			var sum := 0.0
 			var points := s.level_samples(radius)
@@ -514,18 +541,27 @@ func _take_stamps() -> void:
 		stamps.append(s)
 		var outer := maxf(s.reach(), s.radius + TerrainStamp.CLEAR_MARGIN)
 		_stamp_cos.append(cos(minf(outer / radius + STAMP_CULL_SLACK, PI)))
+		_group_end[_group_end.size() - 1] = stamps.size()
+		out.append(s)
+	if first < stamps.size():
+		_seal_group(first)
+	return out
+
+## Caps the last group, its stamps from `first` to the last.
+func _seal_group(first: int) -> void:
 	var middle := Vector3.ZERO
-	for s in stamps:
-		middle += s.centre
+	for i in range(first, stamps.size()):
+		middle += stamps[i].centre
 	if middle.length_squared() < 1e-12:
 		return
 	var centre := middle.normalized()
 	var widest := 0.0
-	for i in stamps.size():
+	for i in range(first, stamps.size()):
 		widest = maxf(widest, centre.angle_to(stamps[i].centre) + acos(clampf(_stamp_cos[i], -1.0, 1.0)))
 	if widest + STAMP_CULL_SLACK < PI:
-		_stamps_centre = centre
-		_stamps_cos = cos(widest + STAMP_CULL_SLACK)
+		var g := _group_end.size() - 1
+		_group_centre[g] = centre
+		_group_cos[g] = cos(widest + STAMP_CULL_SLACK)
 
 ## Metres above radius at `dir`, within half the relief either way: the base
 ## ground with each stamp applied in order. At full detail, or with `quad_m` over
@@ -538,26 +574,29 @@ func height_at(dir: Vector3, quad_m := 0.0) -> float:
 	# The base ground from `dir` as given, as with no stamps: normalising it a second
 	# time would shift far ground by a rounding (bit for bit beyond a stamp's reach).
 	var h := base_height_at(dir, quad_m)
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return h
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		var m := s.metres_from(d, radius)
-		if s.kind == TerrainStamp.Kind.FLATTEN:
-			var w := s.weight(m)
-			if w > 0.0:
-				var surface := s.level + s.raise
-				if s.keep > 0.0:
-					surface += s.keep * (h - s.level)
-				h = lerpf(h, surface, w)
-		elif s.kind == TerrainStamp.Kind.MESA:
-			var w := s.fall(m, d)
-			if w > 0.0:
-				h = lerpf(h, s.level + s.height, w)
-		else:
-			h -= s.dig(m)
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				var m := s.metres_from(d, radius)
+				if s.kind == TerrainStamp.Kind.FLATTEN:
+					var w := s.weight(m)
+					if w > 0.0:
+						var surface := s.level + s.raise
+						if s.keep > 0.0:
+							surface += s.keep * (h - s.level)
+						h = lerpf(h, surface, w)
+				elif s.kind == TerrainStamp.Kind.MESA:
+					var w := s.fall(m, d)
+					if w > 0.0:
+						h = lerpf(h, s.level + s.height, w)
+				else:
+					h -= s.dig(m)
+		first = end
 	return h
 
 ## Whether `dir` is within TerrainStamp.CLEAR_MARGIN of some stamp's flat part
@@ -566,27 +605,33 @@ func stamp_clear(dir: Vector3) -> bool:
 	if stamps.is_empty():
 		return false
 	var d := dir.normalized()
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return false
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		if s.metres_from(d, radius) <= s.flat_radius(d) + TerrainStamp.CLEAR_MARGIN:
-			return true
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				if s.metres_from(d, radius) <= s.flat_radius(d) + TerrainStamp.CLEAR_MARGIN:
+					return true
+		first = end
 	return false
 
 ## The innermost stamp's ground at `d` if `d` is within its radius, else &"".
 func _stamp_ground(d: Vector3) -> StringName:
 	var found := &""
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return found
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		if s.metres_from(d, radius) <= s.flat_radius(d):
-			found = s.ground
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				if s.metres_from(d, radius) <= s.flat_radius(d):
+					found = s.ground
+		first = end
 	return found
 
 ## The ground before any stamp, metres above radius within half the relief
