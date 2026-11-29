@@ -117,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze"]:
-		print("land    no set called %s: views, flights, sea, butte, haze or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30 or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -139,6 +139,8 @@ func _run() -> void:
 		await _butte_approach()
 	if which == "haze":
 		await _haze_views()
+	if which == "haze30":
+		await _haze_views([300.0, 30.0], true)
 	await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
@@ -454,7 +456,7 @@ func _wadoo_view() -> void:
 ## From each of HAZE_HEIGHTS over the land behind a shore, over a range's spine
 ## and over the sea, looking ahead and down; and Wadoo from 3 km. The ship is held
 ## at the camera's height, so the air's mood is the one at that height.
-func _haze_views() -> void:
+func _haze_views(heights: Array[float] = HAZE_HEIGHTS, only_low := false) -> void:
 	var shore := _shore_pick()
 	var pick: PlanSite = shore[0]
 	if pick == null:
@@ -466,7 +468,7 @@ func _haze_views() -> void:
 	var land := _off(d, -fall, 12000.0)
 	var spot := _haze_range_spot()
 	print("haze    land %.1f deg sun up, range %.1f, sea %.1f" % [_sun_up(land), _sun_up(spot[0]), _sun_up(_off(d, fall, 6000.0))])
-	for h in HAZE_HEIGHTS:
+	for h in heights:
 		var ahead := HAZE_AHEAD + HAZE_AHEAD_PER_M * h
 		var tag := "%dm" % int(h)
 		var to := _off(land, -fall, ahead)
@@ -478,6 +480,8 @@ func _haze_views() -> void:
 		var out := _off(d, fall, 6000.0)
 		var over := _off(out, fall, ahead)
 		await _view("haze_sea_" + tag, out, sea + h, over, _h(over), h, true)
+	if only_low:
+		return
 	var oasis := _wadoo_dir()
 	var east := SystemDesign.frame_at(oasis, 0.0).x
 	var off := _off(oasis, east, 3000.0)

@@ -203,9 +203,9 @@ func test_the_haze_goes_with_the_air():
 		assert_false(m.fog, "no air, no haze at %.0f m" % a)
 		assert_eq(m.fog_density, 0.0)
 
-## The steepest the ramp may be: a tenth of the density in ten metres, far
-## from a jump (smoothstep's own steepest is under 2 percent).
-const STEP_PER_10M := 0.1
+## The steepest the ramp may be: 2 percent of the density in ten metres (the
+## ramp's own steepest is about 1.6), far from a jump.
+const STEP_PER_10M := 0.02
 
 func test_the_haze_never_jumps():
 	var last: float = AirMood.mood(1.0, 1.0, P, S, 0.0).fog_density
