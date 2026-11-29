@@ -100,3 +100,20 @@ func test_a_wild_oasis_changes_the_ground_only_near_it():
 		var d := place.local_dir(0.0, 400.0, t.radius)
 		assert_eq(t.height_at(d), t.base_height_at(d), "400 m from %s" % place.id)
 		assert_ne(t.height_at(place.dir()), t.base_height_at(place.dir()), "at %s's pool" % place.id)
+
+func test_generated_places_are_copies_and_leave_the_plan_alone():
+	var w := _wadis()
+	var before: Array[StringName] = []
+	for o: Dictionary in w.plan().wild:
+		before.append(o["place"].id)
+		assert_eq(o["place"].body_id, &"", "the plan's own place has no body")
+	var a := w.generated_places(&"p3")
+	var b := w.generated_places(&"p3")
+	assert_eq(a.size(), b.size())
+	for i in a.size():
+		assert_eq(a[i].id, b[i].id, "the same id every call")
+		assert_eq(a[i].id, StringName("wild_p3_%d" % i))
+		assert_eq(a[i].body_id, &"p3")
+		assert_eq(a[i].generated_layout, w.plan().wild[i]["place"].generated_layout)
+		assert_eq(w.plan().wild[i]["place"].id, before[i], "the plan's id is unchanged")
+		assert_eq(w.plan().wild[i]["place"].body_id, &"", "and its body")

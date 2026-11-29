@@ -108,20 +108,26 @@ func plan() -> WorldPlan:
 
 ## The places this world's plan makes for itself (the wild oases, WorldPlan.wild),
 ## best site first; empty when it has no plan. More kinds of generated place
-## (canyon groves) join here. Each is claimed by the body `body_id` the first
-## time: its `body_id` is set and its id gets the body in it (`wild_0` becomes
-## `wild_p3_0`), so ids stay unique across a system's desert worlds and the
-## same every run (the hands' `taken` is saved by place id).
+## (canyon groves) join here. They are copies, on the body `body_id`, with the
+## body in the id (the plan's `wild_0` is `wild_p3_0` here), so ids stay unique
+## across a system's desert worlds and the same every run (the hands' `taken`
+## is saved by place id), and the built plan is never written.
 func generated_places(body_id: StringName) -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []
 	var p := plan()
 	if p == null:
 		return out
 	for o: Dictionary in p.wild:
-		var place: PlaceDesign = o["place"]
-		if place.body_id == &"":
-			place.body_id = body_id
-			place.id = StringName(String(place.id).replace("wild_", "wild_%s_" % body_id))
+		var made: PlaceDesign = o["place"]
+		var place := PlaceDesign.new()
+		place.id = StringName(String(made.id).replace("wild_", "wild_%s_" % body_id))
+		place.name = made.name
+		place.body_id = body_id
+		place.lat = made.lat
+		place.lon = made.lon
+		place.heading = made.heading
+		place.beacon = made.beacon
+		place.generated_layout = made.generated_layout
 		out.append(place)
 	return out
 
