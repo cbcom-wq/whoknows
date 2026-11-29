@@ -31,6 +31,13 @@ extends "res://test/probes/desert_render.gd"
 #              or a slide of the drawn butte is a number (the drawn ease is the
 #              timer's, and on a tree with WorldSurface.morph_band the lesser of
 #              it and the distance's, as the shader draws it)
+#   the haze   (set `haze`, alone: not in `all`; Task 24c, spec §8.6) the haze that
+#              thickens as you climb: looking ahead and down from HAZE_HEIGHTS m
+#              over the land (haze_land_<h>m), over a range's spine (haze_range_<h>m)
+#              and over the sea (haze_sea_<h>m), and Wadoo from 3 km
+#              (haze_wadoo_3000m). The starter is held at the same height (120 m
+#              behind the camera), since the haze follows the focus, and every view
+#              is relit to the sun SUN_UP deg up, so heights compare alike.
 #
 # Each view is held by the starter 120 m behind the camera with the hull's layer
 # culled, the frame rate is read seated there, and the render is the probe's own
@@ -82,6 +89,11 @@ const BUTTE_EVERY := 0.25
 const BUTTE_SUN := 30.0
 const BUTTE_JUMP := 0.5
 const BUTTE_JUMP_FLOWN := 3.0
+## The haze views: the heights, m, and how far ahead the camera looks, m, plus
+## HAZE_AHEAD_PER_M of its height.
+const HAZE_HEIGHTS: Array[float] = [30.0, 300.0, 1000.0, 3000.0, 10000.0]
+const HAZE_AHEAD := 5000.0
+const HAZE_AHEAD_PER_M := 1.5
 ## The sheet: tiles 3 across, each this many pixels.
 const SHEET_COLUMNS := 3
 const SHEET_TILE := Vector2i(640, 360)
@@ -105,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte"]:
-		print("land    no set called %s: views, flights, sea, butte or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze"]:
+		print("land    no set called %s: views, flights, sea, butte, haze or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -125,6 +137,8 @@ func _run() -> void:
 		await _sea_views()
 	if which == "butte":
 		await _butte_approach()
+	if which == "haze":
+		await _haze_views()
 	await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
@@ -434,6 +448,53 @@ func _wadoo_view() -> void:
 	print("wadoo   pad %.0f m off the oasis's middle (inside the kept disc: weight %.2f), nearest range spine %.1f km off, sun %.1f deg up at the pad%s" % [
 		pad.angle_to(oasis) * _planet.radius, p.keep_weight(pad), near / 1000.0, _sun_up(pad), ", relit" if relit else ""])
 	await _view("wadoo_pad_1.6m", pad, _terrain.height_at(pad) + EYE, spine, _terrain.height_at(spine) * 0.5, 30.0, relit)
+
+# --- the haze --------------------------------------------------------------------
+
+## From each of HAZE_HEIGHTS over the land behind a shore, over a range's spine
+## and over the sea, looking ahead and down; and Wadoo from 3 km. The ship is held
+## at the camera's height, so the air's mood is the one at that height.
+func _haze_views() -> void:
+	var shore := _shore_pick()
+	var pick: PlanSite = shore[0]
+	if pick == null:
+		_check(false, "haze: a shore site with sea beyond it")
+		return
+	var d := pick.dir
+	var fall := _shore_fall(d)
+	var sea := _terrain.plan.sea_level
+	var land := _off(d, -fall, 12000.0)
+	var spot := _haze_range_spot()
+	print("haze    land %.1f deg sun up, range %.1f, sea %.1f" % [_sun_up(land), _sun_up(spot[0]), _sun_up(_off(d, fall, 6000.0))])
+	for h in HAZE_HEIGHTS:
+		var ahead := HAZE_AHEAD + HAZE_AHEAD_PER_M * h
+		var tag := "%dm" % int(h)
+		var to := _off(land, -fall, ahead)
+		await _view("haze_land_" + tag, land, _terrain.height_at(land) + h, to, _terrain.height_at(to), h, true)
+		var at: Vector3 = spot[0]
+		var along: Vector3 = spot[1]
+		var far := _off(at, along, ahead)
+		await _view("haze_range_" + tag, at, _terrain.height_at(at) + h, far, _terrain.height_at(far), h, true)
+		var out := _off(d, fall, 6000.0)
+		var over := _off(out, fall, ahead)
+		await _view("haze_sea_" + tag, out, sea + h, over, _h(over), h, true)
+	var oasis := _wadoo_dir()
+	var east := SystemDesign.frame_at(oasis, 0.0).x
+	var off := _off(oasis, east, 3000.0)
+	await _view("haze_wadoo_3000m", off, _terrain.height_at(off) + 3000.0, oasis, _terrain.height_at(oasis), 3000.0, true)
+
+## A point on the spine of the tallest range, and the way along it.
+func _haze_range_spot() -> Array:
+	var best := -INF
+	var out := [Vector3.UP, Vector3.RIGHT]
+	for rg: Dictionary in _terrain.plan.shapes.ranges:
+		var spine: PackedVector3Array = rg.spine
+		var hts: PackedFloat32Array = rg.height
+		for i in range(2, spine.size() - 2):
+			if hts[i] > best:
+				best = hts[i]
+				out = [spine[i], _way(spine[i - 1], spine[i + 1])]
+	return out
 
 # --- flown at the limit ----------------------------------------------------------
 
