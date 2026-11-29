@@ -58,7 +58,9 @@ If a new piece of work doesn't fit that paragraph, it's wrong, however good it l
   the oasis grass tufts included, so a hex in `OasisPalette` renders as its hex. The terrain family
   (`SpacePalette`'s ground, rock and the desert's cover grass) is used raw as linear, so it renders
   lighter and more saturated than its hex (§3.9: a14a1c reads about c88050 in the sun); the phase 2
-  look was tuned that way. Never mix them by eye: pick a new oasis colour as the colour you want
+  look was tuned that way. One exception: a canyon's green floor (`canyon_green`, with its cover
+  tufts) is `OasisPalette`'s green linearised like the oasis kit's, so it renders as the oasis's own
+  green and matches it. Never mix them by eye: pick a new oasis colour as the colour you want
   to see, a new terrain colour as a darker, deeper one.
 - **Warm neutrals dominate:** cream `TRIM`, beige `WALL`, taupe `WALL_LOW`, one terracotta `BELT`
   stripe round every wall. **Accents** (`AMBER`, `SKY`, `CORAL`, `LAVENDER`) belong on screens,

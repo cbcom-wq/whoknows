@@ -300,6 +300,11 @@ const BAND_QUADS := 2.0
 ## which stay sand (ground_low) so the green reads as a ribbon (wadis land spec
 ## §9.1). Left out on a coarse chunk whose BAND_QUADS quads are wider than it.
 const CANYON_FLOOR_SAND := 4.0
+
+## The ground key of a canyon's green floor. Not `grass`: that is the wild oases'
+## stamp ground, which keeps the desert palette's straw so the oasis's dry rim
+## dies into it. The floor draws the oasis's own green (colour_at).
+const CANYON_GREEN := &"canyon_green"
 ## A sharp shape -- a stair's riser, a sheer face, a crest -- is averaged over
 ## SHAPE_QUADS quads across it on a coarse chunk: the mean over the quad each
 ## grid point stands for, which keeps a chunk nearest the ground under it
@@ -813,8 +818,10 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
 	var ground := ground_at(d, slope, quad_m, drawn)
-	# The green ground is the oasis's, not the cover tufts' straw.
-	var base: Color = OasisPalette.GREEN_PATCH if ground == &"grass" else palette[ground]
+	# A canyon's green floor is the oasis's green, linearised as the oasis kit
+	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
+	# planets with a plan ever return it (_planned_ground); others use palette.
+	var base: Color = OasisPalette.GREEN_PATCH.srgb_to_linear() if ground == CANYON_GREEN else palette[ground]
 	if archetype == WorldRecipe.Archetype.DUNES:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
@@ -1403,7 +1410,7 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 				# where a coarse chunk's quads could not show it).
 				if past > -CANYON_FLOOR_SAND and (q <= 0.0 or CANYON_FLOOR_SAND >= BAND_QUADS * q):
 					return &"ground_low"
-				return &"grass"
+				return CANYON_GREEN
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
 			if q > 0.0:

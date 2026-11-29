@@ -21,7 +21,7 @@ extends RefCounted
 ## talus below the mesas and towers (WorldTerrain.in_talus), in larger,
 ## closer clusters, and few on the dunes. The grass is a shade of the
 ## palette's `grass`, on sand (`ground_low` and `dust`) and, in OasisPalette's green,
-## on green ground (`grass`: a canyon's floor).
+## on a canyon's green floor (`canyon_green`), linearised as the oasis kit's are.
 ##
 ## Pure, for worker threads: call RockMesh.warm() on the main thread first,
 ## and grass_mesh() too before anything draws it.
@@ -230,7 +230,7 @@ func _grass(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, 
 	clumps.fractal_type = FastNoiseLite.FRACTAL_NONE
 	var scale := terrain.radius / GRASS_CLUMP_WAVE
 	var base: Color = terrain.palette[&"grass"]
-	var green := OasisPalette.GRASS
+	var green := OasisPalette.GRASS.srgb_to_linear()
 	var stamped := not terrain.stamps.is_empty()
 	for n in _count(rng, area * GRASS_PER_100M2 / 100.0):
 		var u := rng.randf()
@@ -248,12 +248,12 @@ func _grass(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, 
 		if at.slope > GRASS_SLOPE:
 			continue
 		var kind := terrain.ground_at(at.out, at.slope)
-		if kind != &"ground_low" and kind != &"dust" and kind != &"grass":
+		if kind != &"ground_low" and kind != &"dust" and kind != WorldTerrain.CANYON_GREEN:
 			continue
 		var across := at.up.cross(Vector3.UP if absf(at.up.y) < 0.9 else Vector3.RIGHT).normalized()
 		var upright := Basis(across, at.up, across.cross(at.up)).orthonormalized()
 		var basis := Basis(at.up, spin) * upright * Basis.from_scale(Vector3.ONE * tall)
-		grass.append([Transform3D(basis, at.point), SpacePalette.shade(green if kind == &"grass" else base, shade)])
+		grass.append([Transform3D(basis, at.point), SpacePalette.shade(green if kind == WorldTerrain.CANYON_GREEN else base, shade)])
 
 ## A finest chunk's ground, as TerrainChunkData triangulates it: its grid
 ## points worked out only where asked (or read from the chunk's own grid),

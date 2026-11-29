@@ -873,7 +873,7 @@ func test_a_canyon_floor_is_green():
 			continue
 		seen[f[0]] = true
 		var g := t.ground_at(d, 0.0)
-		if g == &"grass":
+		if g == WorldTerrain.CANYON_GREEN:
 			green += 1
 		else:
 			wrong += 1
@@ -909,7 +909,7 @@ func test_the_floor_meets_the_walls_in_sand():
 			continue
 		checked += 1
 		sand += 1 if t.ground_at(edge, 0.0) == &"ground_low" else 0
-		middle += 1 if t.ground_at(f[2], 0.0) == &"grass" else 0
+		middle += 1 if t.ground_at(f[2], 0.0) == WorldTerrain.CANYON_GREEN else 0
 	gut.p("%d edge points: %d sand; %d centres green" % [checked, sand, middle])
 	assert_gt(checked, 20)
 	assert_eq(sand, checked, "edge points not sand")
@@ -919,7 +919,7 @@ func test_the_floor_meets_the_walls_in_sand():
 	var half2 := float(t.plan.shapes.canyons[f2[0]].half_floor[f2[1]])
 	var edge2 := _across(t, f2[0], f2[1], half2 - 1.0)
 	var coarse: float = WorldTerrain.CANYON_FLOOR_SAND / WorldTerrain.BAND_QUADS * 1.1
-	assert_eq(t.ground_at(edge2, 0.0, coarse), &"grass", "no sand strip on coarse quads")
+	assert_eq(t.ground_at(edge2, 0.0, coarse), WorldTerrain.CANYON_GREEN, "no sand strip on coarse quads")
 	var fine: float = WorldTerrain.CANYON_FLOOR_SAND / WorldTerrain.BAND_QUADS * 0.9
 	assert_eq(t.ground_at(edge2, 0.0, fine), &"ground_low", "the strip on fine quads")
 
@@ -955,7 +955,7 @@ func test_the_walls_keep_their_colours():
 			kinds[t.ground_at(at[0], 0.0)] = true
 	gut.p("canyon wall colours: %s" % [kinds.keys()])
 	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"))
-	assert_false(kinds.has(&"grass"), "no green on the walls")
+	assert_false(kinds.has(WorldTerrain.CANYON_GREEN), "no green on the walls")
 
 func test_heights_are_unchanged():
 	var t := _wadis()
@@ -976,7 +976,48 @@ func test_green_and_water_stay_well_under_a_quarter_of_wadis():
 	var n := 20000
 	for k in n:
 		var d := _dir(rng)
-		green += 1 if t.ground_at(d, 0.0) == &"grass" else 0
+		green += 1 if t.ground_at(d, 0.0) == WorldTerrain.CANYON_GREEN else 0
 		wet += 1 if t.plan.sea_level > t.height_at(d) else 0
 	gut.p("WADIS green %.3f%%, under the sea %.1f%% of %d directions" % [100.0 * green / n, 100.0 * wet / n, n])
 	assert_lt(float(green + wet) / n, 0.25)
+
+## True if `c` is some shade (SpacePalette.SHADES) of `base`.
+func _is_a_shade_of(c: Color, base: Color) -> bool:
+	for k in SpacePalette.SHADES.size():
+		if c.is_equal_approx(SpacePalette.shade(base, k)):
+			return true
+	return false
+
+func test_a_wild_oasis_s_green_stamp_ground_is_the_straw_it_was():
+	# As at edcb876: the green stamp's ground is `grass`, drawn from the desert
+	# palette's straw (8f6420), not the canyons' green.
+	var t := WorldTerrain.new(_wadis_recipe_for_wild())
+	assert_gt(t.plan.wild.size(), 0)
+	for o in t.plan.wild:
+		var d: Vector3 = o.place.local_dir(0.0, 30.0, t.radius)
+		assert_eq(t.ground_at(d, 0.0), &"grass")
+		assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), Color("8f6420")), "straw shade")
+
+func _wadis_recipe_for_wild() -> WorldRecipe:
+	return SystemRecipe.from_seed(1337).body(&"p3").recipe
+
+func test_a_canyon_floor_is_the_oasis_s_green_as_the_oasis_renders_it():
+	var t := _wadis()
+	var floors := _dry_floors(t)
+	var d: Vector3 = floors[0][2]
+	assert_eq(t.ground_at(d, 0.0), WorldTerrain.CANYON_GREEN)
+	assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), OasisPalette.GREEN_PATCH.srgb_to_linear()),
+		"the oasis kit's linearised green (InteriorKit.solid)")
+
+func test_other_worlds_colours_are_their_palettes():
+	var rng := RandomNumberGenerator.new(); rng.seed = 5
+	for seed_i in [1, 7, 42, 200, 1337]:
+		var r := _recipe(seed_i)
+		if r.archetype == WorldRecipe.Archetype.DUNES:
+			continue
+		var t := WorldTerrain.new(r)
+		for k in 60:
+			var d := _dir(rng)
+			var g := t.ground_at(d, 0.0)
+			assert_ne(g, WorldTerrain.CANYON_GREEN)
+			assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), t.palette[g]), "seed %d" % seed_i)
