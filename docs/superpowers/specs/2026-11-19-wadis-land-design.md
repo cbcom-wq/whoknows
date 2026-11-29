@@ -431,6 +431,28 @@ more haze over the ground the higher you are. This section has three parts.
   children, as the oasis place is today.
 - **Colours** from `OasisPalette`, as Wadoo's outside.
 
+### 9.1 Green canyon floors (added 2026-11-29)
+
+The owner asked for the desert canyons' floors to be "like the oasis, green and lush", with no
+water (the owner's pick, 2026-11-29, over a stream down each canyon).
+
+- **The ground:** every canyon's floor, from its head to its mouth, is `grass`, not `ground_low`.
+  The beach at a mouth, where the floor meets the sea's waterline, stays `damp`. *My call:* a strip
+  of sand (`ground_low`) a few metres wide at the foot of each wall, so the green reads as a
+  ribbon down the floor. The walls and their ledges keep their colours. No height changes: the
+  ground stays the same to the bit, and only its colour changes. Coarse chunks show the green
+  where the floor is at least as wide as their band rule allows, so wide canyons show as green
+  threads from the air and from orbit.
+- **Close up:** grass grows on the floor as it does on an oasis's green (`CoverField`).
+- **Palms and reeds:** *my call:* clusters of palms, with reeds at their feet, along each canyon
+  floor, generated from the canyon's own sub-seed, the same every visit. They are thickest where
+  the canyon widens, and there are none where the floor is too narrow to stand a cluster clear of
+  the walls. They load and free like the wild oases (§9, `PlaceField`), as generated places with
+  no beacon, built near the focus only.
+- **Colours** from `OasisPalette`.
+- **Budget:** the canyon routes still meet §8.1's pass line, and seated at eye height among the
+  canyon palms is at least 80 fps.
+
 ## 10. Keeping everything else the same
 
 - **Non-desert worlds** keep their ground to the bit (§8: `height_at` and `colour_at` at full

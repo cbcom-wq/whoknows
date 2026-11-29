@@ -1138,9 +1138,55 @@ func test_wild_oases_have_no_beacon():
 - [ ] **Steps 2–4:** FAIL, implement, PASS. `test_floating_origin_scene.gd` with a wild oasis loaded → PASS.
 - [ ] **Step 5: Commit.** `feat(world): wild oases load like Wadoo, with no beacon`
 
+## Task 26a: Green canyon floors (spec §9.1)
+
+**Files:** Modify `who-knows/src/world/world_terrain.gd` (`_planned_ground`), `cover_field.gd` if grass needs telling; Test `test_world_terrain.gd` (or the planned-ground test file that exists), `test_terrain_golden.gd`.
+
+**Interfaces:**
+- Consumes: `PlanShapes.canyon_parts_at(d, cell) -> Vector3` (x: distance from the path, y: the floor's half width, z: the floor's height), `_damp`, `DAMP_LOOK`, the band rule (`BAND_QUADS`).
+- Produces:
+  - A canyon's floor (`past <= 0`) is `&"grass"`. Within `CANYON_FLOOR_SAND` metres of the wall's foot (`past > -CANYON_FLOOR_SAND`) it is `&"ground_low"`, and where `_damp` holds it is `&"damp"`, as today.
+  - Starting value: `CANYON_FLOOR_SAND := 4.0`. On a coarse chunk the sand strip is left out when it is narrower than `BAND_QUADS * q`, and the floor goes green to the wall's foot.
+  - Close up, CoverField grows grass on the floor the way it does on an oasis's `grass` ground.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_a_canyon_floor_is_green`: a point on each WADIS canyon's path, away from its mouth, reads `ground_at == &"grass"`.
+  - `test_the_floor_meets_the_walls_in_sand`: just inside the floor's edge reads `&"ground_low"`.
+  - `test_a_canyon_mouth_on_the_beach_stays_damp`.
+  - `test_the_walls_keep_their_colours`.
+  - `test_heights_are_unchanged`: `height_at` at those points matches the value before this task (pin a few).
+  - `test_terrain_golden.gd` passes: Wadoo's disc is unchanged.
+- [ ] **Steps 2–4:** FAIL, implement, PASS.
+- [ ] **Step 5: Commit.** `feat(world): the canyons' floors are green`
+
+## Task 26b: Palms along the canyon floors (spec §9.1)
+
+**Files:** Create `who-knows/src/world/plan/canyon_grove.gd`; Modify `world_plan.gd`, `system_recipe.gd` (`places()`); Test new `test_canyon_grove.gd`.
+
+**Interfaces:**
+- Consumes: the canyon paths in `WorldPlan`, `WildOasis`'s layout keys (`palms` in clusters, reeds), Task 26's loading of generated places.
+- Produces:
+  - `class_name CanyonGrove extends RefCounted`.
+  - `static func make(plan: WorldPlan, canyon: int, world_seed: int) -> Array[Dictionary]` returns `{"place": PlaceDesign, "layout": Dictionary}` per cluster, drawn from `WorldSeed.rng(WorldSeed.sub(world_seed, &"canyon_grove"), StringName("c%d" % canyon))`.
+  - Places are named `grove_<canyon>_<n>`, with `beacon` false.
+  - `WorldPlan.groves: Array[Dictionary]`, and `SystemRecipe.places()` lists them after the wild oases.
+  - Starting values: a cluster every `GROVE_EVERY := Vector2(250.0, 600.0)` m along the path, 3–8 palms each, reeds at their feet. A cluster is placed only where the floor's half width is at least `GROVE_MIN_HALF := 15.0` m, and it is thicker where the floor is wider.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_groves_are_the_same_every_time`.
+  - `test_no_palm_stands_on_a_wall_or_in_water`: every palm's foot reads `&"grass"` or `&"ground_low"` on a canyon floor, and `dry_enough`.
+  - `test_no_grove_where_the_floor_is_narrow`.
+  - `test_groves_load_near_you_and_go_far_away`, as Task 26's oasis test does.
+  - `test_floating_origin_scene.gd` passes with a grove loaded.
+- [ ] **Steps 2–4:** FAIL, implement, PASS.
+- [ ] **Step 5: Measure:** `stream_probe.gd -- canyon` and `-- canyon_off` at §8.1's pass line, two runs each, with no other Godot running.
+- [ ] **Step 6: Commit.** `feat(world): palms along the canyon floors`
+
 ## Task 27: The oases' renders and Checkpoint 4
 
-- [ ] **Step 1: Renders:** a wild oasis from 2 km (green in sight), from 300 m, landed beside it, at eye height at the pool, among the palms, one with ruins; the frame rate seated at a wild oasis and on foot there: at least 80 fps.
+- [ ] **Step 1: Renders:**
+  - A wild oasis from 2 km (green in sight), from 300 m, landed beside it, at eye height at the pool, among the palms, and one with ruins. The frame rate seated at a wild oasis and on foot there: at least 80 fps.
+  - **Green canyons:** a canyon from 2 km and from orbit, flown down at 30 m, and at eye height on the floor among a grove. The frame rate seated among a grove: at least 80 fps.
 - [ ] **Step 2: Run** `oasis_render.gd`, `wadoo_play.gd` → pass (Wadoo unchanged).
 - [ ] **Step 3: Commit.** `test(world): the wild oases' renders`
 
