@@ -529,7 +529,9 @@ func _take_stamps() -> void:
 ## FLATTEN or MESA with no level the mean of the ground under its flat part with
 ## the stamps before it applied; groups them (STAMP_GROUP) and caps each group.
 ## Returns the copies. They are this terrain's own: a recipe or a plan is shared
-## across threads and stays as it was.
+## across threads and stays as it was. It changes this terrain's stamps, which
+## every height reads, so only a terrain no other thread holds yet may call it:
+## one being made (_take_stamps), or the plan build's own (WorldPlan._wild_oases).
 func take_stamps(sources: Array[TerrainStamp]) -> Array[TerrainStamp]:
 	var out: Array[TerrainStamp] = []
 	var first := stamps.size()
