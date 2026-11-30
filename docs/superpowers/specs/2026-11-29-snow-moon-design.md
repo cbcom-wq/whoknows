@@ -1,6 +1,6 @@
-# WADIS's snow moon
+# Kindl, WADIS's snow moon
 
-Status: draft for the owner, 2026-11-29; builder review folded in 2026-11-30. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
+Status: draft for the owner, 2026-11-29; builder review folded in, named Kindl, 2026-11-30. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
 
 ## 1. Why
 
@@ -16,6 +16,12 @@ can replace an existing moon."
 The snow **sets the scene**; it does not have to be fun in itself. "The other things we will build
 on the moon will make it fun." Those things are later designs. This one makes the moon: where it
 hangs, its size, its air, its snowy ground, and a quick trip there.
+
+**What it is for** (the owner, 2026-11-30): the moon is named **Kindl** and has a **Christmas
+theme**: many little Christmas towns, each themed on Christmas somewhere on Earth. The Overseers
+(the main enemy faction) have made a kind of beast, **Krampus**, and the player goes to save the
+towns from it. Each of those is a later design of its own (§3). This one must leave the land ready
+for them.
 
 ## 2. What it is today
 
@@ -64,10 +70,12 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
 - Ground that reads as snow at a glance, in the style guide's warm, dim look, from orbit to eye
   height.
 - Landable and walkable everywhere a world is today, with a few flat places.
-- A good base for what will be built there later.
+- A good base for what will be built there later: **room for many little towns** spread round
+  Kindl, on gentle ground, with crags between them rather than everywhere (§7.1).
 
 **Non-goals**
-- Gameplay on the moon: places, people, creatures, items. Later designs.
+- Gameplay on the moon: the Christmas towns, their people, Krampus, the rescue, items. Each is a
+  later design, in about that order (towns and Krampus can run side by side).
 - Snow that plays: sinking, sliding, footprints, deformation, cold. It is scenery.
 - Orbits, phases that change, day and night that move. The owner wants the moon to spin later,
   in a design of its own for every world (§6a).
@@ -137,7 +145,7 @@ The owner chose **B** on 2026-11-29.
 - **A close horizon.** On a 7 km world the horizon is about 150 m away at eye height and 1.2 km
   from 100 m up. That is part of the small-world feel, not a bug. Relief and landmarks are tuned
   for it (§7).
-- **The name** is the owner's to give. "WADIS b" until then.
+- **The name is Kindl** (the owner, 2026-11-30), set by the design's tweak.
 
 ## 6a. Where you land: the light there
 
@@ -153,6 +161,11 @@ a high sun (WADIS low or out of sight).
 **The moon will spin later** (the owner, 2026-11-30: "fix for now but we will spin later"). Days
 and orbits get a design of their own, for every world, WADIS included. Until then nothing moves.
 Nothing here may make that harder: the landing light is fixed only because the sun is.
+
+**Towns will sit in every light.** Until Kindl spins, towns spread round it stand in fixed light:
+afternoon, dusk along the terminator, and permanent night on the far half, where only their own
+Christmas lights show them. Which town goes where is the towns design's call; this one only keeps
+gentle ground in all three.
 
 ## 7. The snow style
 
@@ -173,6 +186,10 @@ shapes the ground, and the far mesh shows it.
   faces (§7.2). *Starting point:* a few hundred metres of relief at most, so a crag reads on the
   near horizon without walling it off. `RELIEF` and `RELIEF_MAX` may need a SNOW override; the
   builder's call.
+- **Room for towns:** crags gather in bands and clumps with wide gentle snowfields between, so
+  many little towns (a later design) can each find a basin or shelf a few hundred metres across,
+  in day, dusk and night alike. *Starting point:* at least 12 such snowfields spread round Kindl,
+  counted by a probe (gentle = under 8° over 300 m across). The towns design stamps them.
 - **Detail by level:** like every archetype, its height must have a mean over a quad
   (`quad_m`), as the dunes' and stairs' do, so coarse chunks and the easing shader draw it without
   shimmer or pops (wadis land spec §8.2, §8.6).
