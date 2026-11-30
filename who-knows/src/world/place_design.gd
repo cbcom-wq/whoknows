@@ -24,6 +24,10 @@ var beacon := false
 ## A generated place's layout (a wild oasis's, WildOasis): when it is not empty,
 ## layout() is this and no file is read.
 var generated_layout: Dictionary = {}
+## How near the focus the field loads this place, m, and 0 for its own default
+## (PlaceField.LOAD_WITHIN); it is freed PlaceField.FREE_EXTRA past that. A canyon
+## grove (CanyonGrove) sets it short: there are hundreds, a few hundred metres apart.
+var load_within := 0.0
 
 ## A unit direction from the world's centre.
 func dir() -> Vector3:

@@ -23,6 +23,8 @@ signal place_built(id: StringName, node: Node3D)
 
 const LOAD_WITHIN := 8000.0
 const FREE_BEYOND := 10000.0
+## A place with its own `load_within` is freed this far past it, m.
+const FREE_EXTRA := 400.0
 
 ## How far out from a pool's centre the shore is looked for, m, and the step it
 ## is looked for in.
@@ -63,6 +65,12 @@ var _places: Array[PlaceDesign] = []
 ## Place id -> the UniversePoint of the place on its floor (made on first use).
 var _points := {}
 var _loaded := {}   # StringName id -> Node3D
+## Where the focus was at the last full pass of update(), and the least distance it
+## must travel from there before any place can need loading or freeing (no place
+## can: a place `slack` metres from its trigger needs the focus to move that far).
+var _pass_at: UniversePoint = null
+var _pass_slack := 0.0
+var _pass_loaded := 0
 ## Place id -> {item id: true}: what the hands have taken from each place, and
 ## which is never put back (saved as the part "places").
 var _taken := {}
@@ -78,6 +86,7 @@ func setup(p_universe: Universe, p_system: SystemRecipe, p_whereabouts: Whereabo
 	whereabouts = p_whereabouts
 	catalog = p_catalog
 	_places = system.places()
+	_pass_at = null
 
 func _physics_process(_delta: float) -> void:
 	update()
@@ -88,16 +97,29 @@ func update() -> void:
 	if universe == null or not is_instance_valid(universe.focus) or not universe.focus.is_inside_tree():
 		return
 	var focus := universe.to_universe(universe.focus.global_position)
+	if _pass_at != null and _pass_loaded == _loaded.size() and focus.minus(_pass_at).length() < _pass_slack:
+		return
+	_pass_at = focus
+	_pass_slack = INF
 	for place in _places:
 		var body := system.body(place.body_id)
 		if body == null or body.recipe == null:
 			continue
 		var far := focus.minus(_point_of(place, body)).length()
+		var within := LOAD_WITHIN if place.load_within <= 0.0 else place.load_within
+		var beyond := FREE_BEYOND if place.load_within <= 0.0 else place.load_within + FREE_EXTRA
 		if _loaded.has(place.id):
-			if far > FREE_BEYOND:
+			if far > beyond:
 				_free(place.id)
-		elif far <= LOAD_WITHIN:
+				_pass_slack = minf(_pass_slack, far - within)
+			else:
+				_pass_slack = minf(_pass_slack, beyond - far)
+		elif far <= within:
 			_load(place, body)
+			_pass_slack = minf(_pass_slack, beyond - far)
+		else:
+			_pass_slack = minf(_pass_slack, far - within)
+	_pass_loaded = _loaded.size()
 
 ## `id`'s node, or null when it is not loaded.
 func loaded(id: StringName) -> Node3D:

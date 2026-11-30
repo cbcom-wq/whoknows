@@ -361,6 +361,9 @@ var sites: Array[PlanSite] = []
 ## The wild oases, best site first: each WildOasis.make's {"place", "stamps",
 ## "layout"}, its stamps the levelled ones in `stamps`.
 var wild: Array[Dictionary] = []
+## The palm groves along the canyon floors (§9.1), canyon by canyon, head to mouth:
+## each CanyonGrove.make's {"place", "layout", "canyon"}. They add no stamps.
+var groves: Array[Dictionary] = []
 ## The wild oases' stamps, outer first, an oasis after another, each FLATTEN's
 ## level worked out (by _wild_oases): WorldTerrain takes them after the
 ## recipe's, sampling for none.
@@ -405,7 +408,10 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 	p._keeps_cap()
 	p.sites = PlanSites.new(p).list(recipe, dirs, values)
 	PlanBounds.new(p).set_bounds(recipe, dirs, values)
-	p._wild_oases(recipe)
+	var terrain := WorldTerrain.new(recipe, p)
+	p._wild_oases(recipe, terrain)
+	for i in p.shapes.canyons.size():
+		p.groves.append_array(CanyonGrove.make(p, i, recipe.seed, terrain))
 	return p
 
 ## Makes the wild oases (`wild`) and their stamps (`stamps`): on the `oases`
@@ -413,8 +419,7 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 ## the plan as it stands without them by a terrain of its own (with the
 ## recipe's stamps, which apply first), so the same on every thread and never
 ## worked out again.
-func _wild_oases(recipe: WorldRecipe) -> void:
-	var terrain := WorldTerrain.new(recipe, self)
+func _wild_oases(recipe: WorldRecipe, terrain: WorldTerrain) -> void:
 	for site in sites:
 		if wild.size() >= dials.oases:
 			break

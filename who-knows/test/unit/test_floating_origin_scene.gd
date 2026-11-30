@@ -605,3 +605,27 @@ func test_everything_outside_is_covered_at_a_wild_oasis():
 	if surface != null:
 		surface.finish()
 	assert_eq(_uncovered(), [], "the wild place, its pieces and the ground all shift")
+
+## A canyon grove loaded (wadis land plan, §9.1): the place and its palms shift.
+func test_everything_outside_is_covered_at_a_canyon_grove():
+	var system: SystemRecipe = _root.system
+	var grove: PlaceDesign = null
+	for p in system.places():
+		if String(p.id).begins_with("grove_"):
+			grove = p
+			break
+	assert_not_null(grove, "WADIS has canyon groves")
+	if grove == null:
+		return
+	var body := system.body(grove.body_id)
+	var terrain: WorldTerrain = _root.star_system.whereabouts.terrain_of(body)
+	var d := grove.local_dir(0.0, 0.0, body.radius)
+	_ship.exterior.freeze = true
+	_ship.exterior.linear_velocity = Vector3.ZERO
+	_ship.exterior.global_position = _universe.to_engine(body.point.plus(d * (body.radius + terrain.height_at(d) + 40.0)))
+	await wait_physics_frames(3)
+	assert_not_null(_root.places.loaded(grove.id), "the grove is loaded")
+	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
+	if surface != null:
+		surface.finish()
+	assert_eq(_uncovered(), [], "the grove, its palms and the ground all shift")

@@ -110,8 +110,11 @@ func test_generated_places_are_copies_and_leave_the_plan_alone():
 	var a := w.generated_places(&"p3")
 	var b := w.generated_places(&"p3")
 	assert_eq(a.size(), b.size())
+	assert_eq(a.size(), w.plan().wild.size() + w.plan().groves.size(), "the wild oases, then the groves")
 	for i in a.size():
 		assert_eq(a[i].id, b[i].id, "the same id every call")
+		if i >= w.plan().wild.size():
+			continue
 		assert_eq(a[i].id, StringName("wild_p3_%d" % i))
 		assert_eq(a[i].body_id, &"p3")
 		assert_eq(a[i].generated_layout, w.plan().wild[i]["place"].generated_layout)
