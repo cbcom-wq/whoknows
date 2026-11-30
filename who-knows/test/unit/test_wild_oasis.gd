@@ -74,10 +74,13 @@ func test_a_wild_oasis_has_its_pieces_in_the_briefs_sizes():
 			assert_lt(stamps[i].reach(), stamps[i - 1].radius)
 		assert_true(layout.has("pool") and layout.has("palms") and layout.has("grass_ring"))
 		assert_false(layout.has("pad") or layout.has("wall") or layout.has("shells"), "no town")
-		# The palms stand out of the water, on the green.
+		# The palms stand out of the water, on the green: past the pool's own rim
+		# toward each (Task 27a: the rim is not round).
+		var place: PlaceDesign = o.place
 		for palm: Array in layout.palms:
 			var m := Vector2(float(palm[0]), float(palm[1])).length()
-			assert_between(m, pool.radius + 1.0, green.radius)
+			var toward := place.local_dir(float(palm[0]), float(palm[1]), _wadis().radius_m)
+			assert_between(m, pool.flat_radius(toward) + WildOasis.PALM_WET, green.radius)
 
 func test_wild_oases_stand_dry_of_the_sea():
 	var t := WorldTerrain.new(_wadis())
@@ -120,3 +123,74 @@ func test_generated_places_are_copies_and_leave_the_plan_alone():
 		assert_eq(a[i].generated_layout, w.plan().wild[i]["place"].generated_layout)
 		assert_eq(w.plan().wild[i]["place"].id, before[i], "the plan's id is unchanged")
 		assert_eq(w.plan().wild[i]["place"].body_id, &"", "and its body")
+
+## The rim of `pool` (a wild oasis's basin) on `n` bearings round `place`, m.
+func _rims(pool: TerrainStamp, place: PlaceDesign, n: int) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for k in n:
+		var a := TAU * k / n
+		out.append(pool.flat_radius(place.local_dir(sin(a), cos(a), _wadis().radius_m)))
+	return out
+
+## Task 27a (the owner, Checkpoint 4: "Make wild pools natural shapes"): every
+## wild pool's basin is stretched and wobbled, its rim's longest bearing at least
+## 1.25 times its shortest; the shore holds the whole of it; the palms keep out
+## of it on every bearing; and the same seed makes the same shape.
+func test_every_wild_pool_is_a_natural_shape():
+	var plan := _wadis().plan()
+	assert_eq(plan.wild.size(), 6)
+	for o: Dictionary in plan.wild:
+		var place: PlaceDesign = o.place
+		var stamps: Array = o.stamps
+		var shore: TerrainStamp = stamps[2]
+		var pool: TerrainStamp = stamps[3]
+		assert_eq(pool.kind, TerrainStamp.Kind.BASIN)
+		assert_false(pool.is_round(), "%s's pool is not round" % place.id)
+		var rims := _rims(pool, place, 360)
+		var least := INF
+		var most := 0.0
+		for rim in rims:
+			least = minf(least, rim)
+			most = maxf(most, rim)
+		gut.p("%s: rim %.1f to %.1f m (x%.2f), stretch %.2f, wobble %.2f" % [place.id, least, most, most / least, pool.stretch, pool.wobble])
+		assert_gte(most / least, 1.25, "%s: its longest bearing 1.25 times its shortest" % place.id)
+		assert_lte(most, pool.reach(), "its reach takes in its rim")
+		assert_almost_eq(shore.radius, pool.reach() + WildOasis.SHORE_PAST, 1e-9, "the shore is sized from the basin's reach")
+		assert_gte(SystemDesign.stamp_margin(shore, pool, _wadis().radius_m), 0.0, "the shore holds the whole basin")
+		for palm: Array in o.layout.palms:
+			var m := Vector2(float(palm[0]), float(palm[1])).length()
+			var toward := place.local_dir(float(palm[0]), float(palm[1]), _wadis().radius_m)
+			assert_gte(m, pool.flat_radius(toward) + WildOasis.PALM_WET, "%s: a palm out of the water" % place.id)
+
+func test_the_same_seed_makes_the_same_pool():
+	var site := _a_site()
+	for k in 10:
+		var a := WildOasis.make(site, 1337, k, _wadis().radius_m)
+		var b := WildOasis.make(site, 1337, k, _wadis().radius_m)
+		var pa: TerrainStamp = a.stamps[3]
+		var pb: TerrainStamp = b.stamps[3]
+		assert_eq([pa.stretch, pa.wobble, pa.axis, pa.heading], [pb.stretch, pb.wobble, pb.axis, pb.heading])
+		assert_eq(_rims(pa, a.place, 48), _rims(pb, b.place, 48))
+		assert_eq(a.layout, b.layout)
+
+## Over many oases, not WADIS's six alone: the rim is never round, and the
+## pool's water stands nearer its shore than Wadoo's, following it.
+func test_wild_pools_are_shaped_whatever_the_draw():
+	var site := _a_site()
+	var worst := INF
+	for k in 200:
+		var o := WildOasis.make(site, 1337, k, _wadis().radius_m)
+		var pool: TerrainStamp = o.stamps[3]
+		var rims := _rims(pool, o.place, 72)
+		var least := INF
+		var most := 0.0
+		for rim in rims:
+			least = minf(least, rim)
+			most = maxf(most, rim)
+		worst = minf(worst, most / least)
+		var pool_layout: Dictionary = o.layout.pool
+		assert_true(bool(pool_layout.get("natural", false)), "its water follows the shore")
+		assert_almost_eq(float(pool_layout.level), WildOasis.WATER_LEVEL, 1e-9)
+	gut.p("the roundest of 200 wild pools: x%.2f" % worst)
+	assert_gte(worst, 1.25, "none of them near round")
+	assert_almost_eq(WildOasis.WATER_LEVEL, -0.12, 1e-9, "the water stands near the shore")

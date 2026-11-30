@@ -299,3 +299,98 @@ func test_a_bench_is_a_seat_high():
 	assert_eq(shapes.size(), 1)
 	for s in shapes:
 		s.free()
+
+## A natural pool's shore (Task 27a): `n` bearings round its middle, bearing k
+## at TAU k / n from x toward z, wandering in and out.
+func _shore(n: int) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for k in n:
+		var a := TAU * k / n
+		out.append(7.0 + 2.2 * sin(2.0 * a + 0.4) + 0.8 * sin(3.0 * a + 1.9))
+	return out
+
+func test_a_natural_shore_reads_between_its_bearings():
+	var shore := _shore(48)
+	for k in 48:
+		assert_almost_eq(OasisLooks.shore_at(shore, TAU * k / 48.0), shore[k], 1e-9)
+		assert_almost_eq(OasisLooks.shore_at(shore, TAU * k / 48.0 - TAU), shore[k], 1e-9, "any turn")
+	var half := OasisLooks.shore_at(shore, TAU * 47.5 / 48.0)
+	assert_almost_eq(half, (shore[47] + shore[0]) * 0.5, 1e-9, "round past the last bearing to the first")
+
+## Its water is a flat faceted fan out to the shore on every bearing, in
+## OasisPalette.WATER.
+func test_a_natural_pools_water_follows_its_shore():
+	var f := Transform3D(Basis.IDENTITY, Vector3(3, 1, -2))
+	var reach := _shore(48)
+	OasisLooks.water_outline(_kit, f, reach)
+	var s := _solid()
+	var vertices: PackedVector3Array = s[0]
+	assert_eq(vertices.size(), 48 * 3, "a triangle a bearing")
+	assert_eq(_count_of(s[1], OasisPalette.WATER), vertices.size(), "all of it water")
+	var far := PackedFloat64Array()
+	far.resize(48)
+	for v in vertices:
+		assert_almost_eq(v.y, 1.0, 1e-5, "flat, at its level")
+		var d := Vector2(v.x - 3.0, v.z + 2.0)
+		if d.length() < 0.01:
+			continue
+		var k := posmod(roundi(d.angle() / TAU * 48.0), 48)
+		far[k] = maxf(far[k], d.length())
+	for k in 48:
+		assert_almost_eq(far[k], reach[k], 1e-4, "bearing %d reaches its shore" % k)
+
+## No bare band (Task 27a): round a natural pool the green patch runs down to
+## the water's edge on every bearing (and a little under it, PATCH_WET), and the
+## tufts start `inner` past it.
+func test_the_green_and_the_tufts_come_down_to_a_natural_shore():
+	var centre := Vector3(3, 0.5, -2)
+	var axes := Vector2(36, 26)
+	var shore := _shore(48)
+	var mean := 0.0
+	for s in shore:
+		mean += s
+	mean /= shore.size()
+	OasisLooks.green_patch(_kit, _flat_ground(centre, 45.0, 1.31, 0.5), centre, axes, mean, 7, shore)
+	var vertices: PackedVector3Array = _solid()[0]
+	for v in vertices:
+		var d := Vector2(v.x - centre.x, v.z - centre.z)
+		# A cut point is on its triangle's edge, where the shore is straight.
+		assert_gt(d.length(), OasisLooks.shore_at(shore, d.angle()) - OasisLooks.PATCH_WET - 0.1,
+			"no deeper under the water than PATCH_WET")
+	var gap := _shore_gap(vertices, Vector2(centre.x, centre.z), shore, 0.5)
+	gut.p("the green's edge at the water: its points at most %.2f m apart along the shore" % gap)
+	assert_lt(gap, 2.5, "the green comes to the water all round, a triangle's width at most between its points there")
+	var ring := OasisLooks.grass_ring(Transform3D(Basis.IDENTITY, centre), axes, mean, 0.3, 7,
+		func(_x: float, _z: float) -> float: return 0.5, [], shore)
+	add_child_autofree(ring)
+	var tufts: PackedVector3Array = ring.get_meta(&"tufts")
+	var near := PackedFloat64Array()
+	near.resize(8)
+	near.fill(INF)
+	for t in tufts:
+		var d := Vector2(t.x - centre.x, t.z - centre.z)
+		var past := d.length() - OasisLooks.shore_at(shore, d.angle())
+		assert_gt(past, 0.3 - 0.001, "a tuft out of the water")
+		var k := posmod(floori(d.angle() / TAU * 8.0), 8)
+		near[k] = minf(near[k], past)
+	for k in 8:
+		assert_lt(near[k], 1.0, "eighth %d: the tufts start by the water" % k)
+
+## Of `points` (x, z round `middle` in their y-up frame), those within `within` m
+## of a natural pool's water's edge (`shore`, OasisLooks.shore_at): the widest
+## gap between neighbours round the pool, m along the shore. INF with none.
+static func _shore_gap(points: PackedVector3Array, middle: Vector2, shore: PackedFloat64Array, within: float) -> float:
+	var angles := PackedFloat64Array()
+	for v in points:
+		var d := Vector2(v.x, v.z) - middle
+		if absf(d.length() - OasisLooks.shore_at(shore, d.angle())) < within:
+			angles.append(fposmod(d.angle(), TAU))
+	if angles.is_empty():
+		return INF
+	angles.sort()
+	var widest := 0.0
+	for i in angles.size():
+		var a := angles[i]
+		var b := angles[(i + 1) % angles.size()] + (TAU if i == angles.size() - 1 else 0.0)
+		widest = maxf(widest, (b - a) * OasisLooks.shore_at(shore, (a + b) * 0.5))
+	return widest

@@ -549,7 +549,8 @@ func take_stamps(sources: Array[TerrainStamp]) -> Array[TerrainStamp]:
 				sum += height_at(p)
 			s.level = sum / points.size()
 		stamps.append(s)
-		var outer := maxf(s.reach(), s.radius + TerrainStamp.CLEAR_MARGIN)
+		# Out to where stamp_clear looks: a wobbled rim's flat_radius can pass `radius`.
+		var outer := maxf(s.reach(), s.radius * (1.0 + s.wobble) + TerrainStamp.CLEAR_MARGIN)
 		_stamp_cos.append(cos(minf(outer / radius + STAMP_CULL_SLACK, PI)))
 		_group_end[_group_end.size() - 1] = stamps.size()
 		out.append(s)
@@ -605,7 +606,7 @@ func height_at(dir: Vector3, quad_m := 0.0) -> float:
 					if w > 0.0:
 						h = lerpf(h, s.level + s.height, w)
 				else:
-					h -= s.dig(m)
+					h -= s.dig(m, d)
 		first = end
 	return h
 

@@ -21,6 +21,29 @@ static func water(kit: InteriorKit, f: Transform3D, radius: float) -> void:
 	var flat := Transform3D(f.basis * Basis(Vector3.RIGHT, -PI * 0.5), f.origin)
 	kit.disc(InteriorKit.Batch.SOLID, flat, radius, InteriorKit.solid(OasisPalette.WATER))
 
+## A natural pool's water (Task 27a: a wild pool): a flat, faceted fan in the
+## frame `f`'s horizontal plane, a triangle a bearing, reaching `reach[k]` on
+## bearing k (theta TAU k / reach.size() from the frame's x toward its z, as
+## shore_at reads it), in OasisPalette.WATER.
+static func water_outline(kit: InteriorKit, f: Transform3D, reach: PackedFloat64Array) -> void:
+	var n := reach.size()
+	var colour := InteriorKit.solid(OasisPalette.WATER)
+	var up := f.basis.y.normalized()
+	for k in n:
+		var a := TAU * k / n
+		var b := TAU * (k + 1) / n
+		kit.tri(InteriorKit.Batch.SOLID, f.origin, f * (Vector3(cos(a), 0.0, sin(a)) * reach[k]),
+			f * (Vector3(cos(b), 0.0, sin(b)) * reach[(k + 1) % n]), up, colour)
+
+## How far a natural pool's shore is from its middle at angle `theta` (in the
+## horizontal plane, from x toward z): `shore`'s bearings (bearing k at TAU k /
+## shore.size()), read straight between the two either side. Pure.
+static func shore_at(shore: PackedFloat64Array, theta: float) -> float:
+	var n := shore.size()
+	var t := fposmod(theta, TAU) / TAU * n
+	var k := mini(int(t), n - 1)
+	return lerpf(shore[k], shore[(k + 1) % n], t - k)
+
 # --- the green, the gardens, the pump and the path ----------------------------
 
 ## A palm's trunk is this many chunky drums, and its crown this many fronds,
@@ -55,6 +78,9 @@ const TUFT_FADE := 20.0
 ## Its shade changes in broad, faceted patches about PATCH_WAVE m across.
 const PATCH_PROUD := 0.025
 const PATCH_SHORE := 1.5
+## Round a natural pool (Task 27a: "no bare band") the patch comes down to the
+## water instead, running PATCH_WET m under its edge, where the water hides it.
+const PATCH_WET := 0.3
 const PATCH_WAVE := 9.0
 ## The outline's wobble: [lobes round the ring, share of the ellipse's reach]:
 ## broad lobes, and (Rework 2) finer bays and tongues.
@@ -193,10 +219,12 @@ static func green_spill() -> float:
 ## collision, one a TUFT_TILE tile, each fading out round TUFT_REACH from the
 ## eye. `floor_of(x, z)` is the ground height in the frame's own terms, where
 ## each tuft stands. No tuft stands within an `avoid` circle (x, z in the
-## frame, radius): a bed, the pump, a stone. Returns a Node3D "GrassRing"
-## holding the tiles; where each tuft stands is kept as its meta `tufts`.
+## frame, radius): a bed, the pump, a stone. Round a natural pool (Task 27a)
+## `shore` holds its water's edge by bearing (shore_at), and the tufts start
+## `inner` past that instead. Returns a Node3D "GrassRing" holding the tiles;
+## where each tuft stands is kept as its meta `tufts`.
 static func grass_ring(f: Transform3D, axes: Vector2, water_radius: float, inner: float,
-		seed: int, floor_of: Callable, avoid: Array[Vector3] = []) -> Node3D:
+		seed: int, floor_of: Callable, avoid: Array[Vector3] = [], shore := PackedFloat64Array()) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var keep_out := water_radius + inner
@@ -216,7 +244,8 @@ static func grass_ring(f: Transform3D, axes: Vector2, water_radius: float, inner
 		var jitter := rng.randf_range(-FADE_JITTER, FADE_JITTER)
 		var flat := Vector2(offset.x, offset.z)
 		var inside := green_reach(axes, flat.angle(), seed) - flat.length()
-		if flat.length() <= keep_out or inside < 0.0:
+		var dry := keep_out if shore.is_empty() else shore_at(shore, flat.angle()) + inner
+		if flat.length() <= dry or inside < 0.0:
 			continue
 		# Thinner toward the edge, and drier.
 		var t := clampf(inside / TUFT_FADE_BAND, 0.0, 1.0)
@@ -308,13 +337,14 @@ static func _fade_colour(fade: float, green: Color, k: int) -> Color:
 ## world draws them), PATCH_PROUD over them. Each triangle is cut to the
 ## green: inside its outline (green_reach on the ellipse `axes` round
 ## `centre`) and out of the water (`water_radius` + PATCH_SHORE from
-## `centre`); a cut point lies on the triangle's own edge, so every vertex
+## `centre`; round a natural pool, its `shore` by bearing less PATCH_WET,
+## shore_at); a cut point lies on the triangle's own edge, so every vertex
 ## lies on the drawn ground. Its shade changes in broad patches by where each
 ## triangle lies, and (Rework 2) over its outer GREEN_FADE m it dries,
 ## through GRASS_OLIVE to GRASS_DRY_EDGE (_fade_colour). Returns every vertex
 ## laid, in the kit's space.
 static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: Vector2, water_radius: float,
-		seed: int) -> PackedVector3Array:
+		seed: int, shore_by := PackedFloat64Array()) -> PackedVector3Array:
 	var shore := water_radius + PATCH_SHORE
 	var phases := _wobble_phases(seed)
 	var lift := Vector3(0.0, PATCH_PROUD, 0.0)
@@ -328,7 +358,7 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 		for p in tri:
 			var d := Vector2(p.x - centre.x, p.z - centre.z)
 			outer.append(_reach(axes, d.angle(), phases) - d.length())
-			inner.append(d.length() - shore)
+			inner.append(_out_of_water(Vector2(p.x - centre.x, p.z - centre.z), shore, shore_by))
 		if (outer[0] < 0.0 and outer[1] < 0.0 and outer[2] < 0.0) \
 				or (inner[0] < 0.0 and inner[1] < 0.0 and inner[2] < 0.0):
 			continue
@@ -337,7 +367,7 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 			poly = _clip(poly, outer)
 			inner.clear()
 			for p in poly:
-				inner.append(Vector2(p.x - centre.x, p.z - centre.z).length() - shore)
+				inner.append(_out_of_water(Vector2(p.x - centre.x, p.z - centre.z), shore, shore_by))
 		for v in inner:
 			if v < 0.0:
 				poly = _clip(poly, inner)
@@ -365,6 +395,14 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 		for p in poly:
 			laid.append(p + lift)
 	return laid
+
+## How far `d` (from the pool's middle) is out of the water for the green
+## patch: past `shore`, or with a natural pool's `shore_by`, past its edge that
+## way less PATCH_WET.
+static func _out_of_water(d: Vector2, shore: float, shore_by: PackedFloat64Array) -> float:
+	if shore_by.is_empty():
+		return d.length() - shore
+	return d.length() - (shore_at(shore_by, d.angle()) - PATCH_WET)
 
 ## The shade (an index into SpacePalette.SHADES) of the green at `p` (from
 ## its pool's centre): broad, soft bands about PATCH_WAVE across, mostly the

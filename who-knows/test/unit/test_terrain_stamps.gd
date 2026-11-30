@@ -398,3 +398,60 @@ func test_a_long_mesa_is_an_ellipse():
 		var outer := _on_axes(mesa, 0.0, side * (lip + 2.75 + 1.0), r.radius_m)
 		var slope := atan(absf(t.height_at(inner) - t.height_at(outer)) / 2.0)
 		assert_gt(slope, WorldTerrain.ROCK_SLOPE, "mid-edge off the short side: %.1f deg" % rad_to_deg(slope))
+
+## A round BASIN digs bit for bit as it did before a basin could be shaped (Task
+## 27a), with or without the direction it is asked toward.
+func test_a_round_basin_digs_as_before():
+	var basin := _basin(&"pool", HERE, 17.0, 9.0, 1.3)
+	assert_true(basin.is_round())
+	assert_eq(basin.reach(), 17.0)
+	var way := _at(basin.centre, 13.0, 0.4, 7000.0)
+	for m: float in [0.0, 5.0, 9.0, 11.0, 13.0, 16.9, 17.0, 20.0]:
+		assert_eq(basin.dig(m, way), basin.dig(m), "the same toward a way at %.1f m" % m)
+	assert_eq(basin.dig(5.0), 1.3)
+	assert_eq(basin.dig(9.0), 1.3)
+	assert_eq(basin.dig(11.0), 1.3 * (1.0 - smoothstep(9.0, 17.0, 11.0)))
+	assert_almost_eq(basin.dig(11.0), 1.096875, 1e-12)
+	assert_almost_eq(basin.dig(13.0), 0.65, 1e-12)
+	assert_eq(basin.dig(17.0), 0.0)
+	assert_eq(basin.dig(20.0), 0.0)
+
+## A wild pool (Task 27a): a BASIN stretched and wobbled as a MESA's top is. Its
+## rim toward a way is flat_radius that way, its flat floor scaled with it, its
+## depth the same; its reach takes in every bearing's rim.
+func test_a_shaped_basin_follows_its_rim():
+	var r := _p3()
+	r.stamps.append(_flatten(&"floor", HERE, 120.0, 150.0))
+	var basin := _basin(&"pool", HERE, 10.0, 4.5, 1.1)
+	basin.stretch = 1.4
+	basin.wobble = 0.25
+	var north := (Vector3.UP - basin.centre * basin.centre.y).normalized()
+	basin.axis = north.rotated(basin.centre, -deg_to_rad(35.0))
+	r.stamps.append(basin)
+	var t := WorldTerrain.new(r)
+	assert_false(basin.is_round())
+	assert_almost_eq(basin.reach(), 10.0 * 1.25, 1e-9, "its reach is the long axis's, wobbled out")
+	var floor_h := t.height_at(_at(HERE, 40.0, 0.3, r.radius_m))
+	var least := INF
+	var most := 0.0
+	for k in 72:
+		var turn := TAU * k / 72.0
+		var way := _at(basin.centre, 1.0, turn, r.radius_m)
+		var rim := basin.flat_radius(way)
+		least = minf(least, rim)
+		most = maxf(most, rim)
+		assert_lte(rim, basin.reach(), "bearing %d's rim is within the reach" % k)
+		var flat := basin.floor_radius * rim / basin.radius
+		assert_eq(basin.dig(rim + 0.01, way), 0.0, "nothing past the rim at bearing %d" % k)
+		assert_eq(basin.dig(flat - 0.01, way), basin.depth, "the whole depth on the floor at bearing %d" % k)
+		var mid := basin.dig((flat + rim) * 0.5, way)
+		assert_between(mid, 0.0, basin.depth, "easing between at bearing %d" % k)
+		assert_almost_eq(mid, basin.depth * 0.5, 1e-9, "halfway down halfway out")
+		# And the ground itself, through the terrain.
+		assert_almost_eq(t.height_at(_at(basin.centre, flat - 0.05, turn, r.radius_m)), floor_h - basin.depth, 0.002)
+		assert_almost_eq(t.height_at(_at(basin.centre, rim + 0.05, turn, r.radius_m)), floor_h, 0.002)
+	gut.p("a shaped basin's rim: %.2f to %.2f m" % [least, most])
+	assert_gt(most / least, 1.25, "its rim is far from round")
+	assert_eq(basin.dig(3.0), basin.depth, "asked toward no way it is round")
+	var c := basin.copy()
+	assert_eq(c.flat_radius(_at(basin.centre, 1.0, 0.7, r.radius_m)), basin.flat_radius(_at(basin.centre, 1.0, 0.7, r.radius_m)), "a copy keeps its shape")

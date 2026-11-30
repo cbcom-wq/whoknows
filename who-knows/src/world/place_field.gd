@@ -33,6 +33,11 @@ const SHORE_STEP := 0.25
 ## The water disc reaches this far past the shore, m: under the ground there,
 ## so the disc's facets never leave a gap at the bank.
 const SHORE_LAP := 0.6
+## A natural pool's shore (its layout's `natural`, Task 27a: a wild pool) is
+## found on SHORE_BEARINGS bearings, each to within SHORE_STEP halved
+## SHORE_SPLITS times.
+const SHORE_BEARINGS := 48
+const SHORE_SPLITS := 5
 ## Metres between the stones of a path, and between the joints of the pump's pipe.
 const STONE_STEP := 0.9
 const PIPE_STEP := 1.5
@@ -210,7 +215,8 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	var water_radius := 0.0
 	if layout.has("pool"):
 		water_radius = _build_pool(place, terrain, layout["pool"], node)
-	# the water's edge, for those who walk the place (WadooSite)
+	# the water's edge, for those who walk the place (WadooSite); round a
+	# natural pool, the mean of its shore (its meta `shore` holds every bearing's)
 	node.set_meta(&"water_radius", water_radius)
 	_build_village(place, terrain, layout, node, water_radius)
 	if layout.has("ledge"):
@@ -232,7 +238,8 @@ func _start_grove(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary,
 
 ## The pool: its water, a flat faceted disc at its level, and the area that
 ## slows you in it. Returns the water's edge: how far from the pool's centre
-## the ground comes up to the water level, m.
+## the ground comes up to the water level, m. A natural pool (its `natural`,
+## Task 27a) is _build_natural_pool's.
 func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, node: Node3D) -> float:
 	var at: Array = pool.get("at", [0, 0])
 	var east := float(at[0])
@@ -241,6 +248,8 @@ func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, no
 	var ground := func(x_z: Vector2) -> float:
 		return on_ground(place, terrain, x_z.x, -x_z.y).y
 	var centre := Vector2(east, -north)
+	if bool(pool.get("natural", false)):
+		return _build_natural_pool(centre, level, ground, node)
 	var shore := 0.0
 	while shore < SHORE_SEARCH and float(ground.call(centre + Vector2(shore, 0.0))) < level:
 		shore += SHORE_STEP
@@ -252,6 +261,68 @@ func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, no
 	kit.commit()
 	node.add_child(PoolWater.make(centre, shore + SHORE_LAP, level, ground))
 	return shore
+
+## A natural pool (Task 27a: a wild pool, whose basin is stretched and wobbled):
+## its shore found on every bearing (shore_of), its water a faceted fan out to
+## it at its level reaching SHORE_LAP past it each way (OasisLooks.water_outline),
+## and the area that slows you in it out to its farthest. The shore is kept as
+## the place's meta `shore` (bearing k at TAU k / SHORE_BEARINGS from x toward z,
+## as OasisLooks.shore_at reads it), where the green and the tufts come down to
+## it. Returns the mean of the shore (the place's `water_radius`).
+func _build_natural_pool(centre: Vector2, level: float, ground: Callable, node: Node3D) -> float:
+	var shore := shore_of(ground, centre, level)
+	var reach := PackedFloat64Array()
+	var mean := 0.0
+	for s in shore:
+		reach.append(s + SHORE_LAP)
+		mean += s
+	mean /= shore.size()
+	var holder := Node3D.new()
+	holder.name = "Pool"
+	node.add_child(holder)
+	var kit := OasisLooks.kit_under(holder)
+	OasisLooks.water_outline(kit, Transform3D(Basis.IDENTITY, Vector3(centre.x, level, centre.y)), reach)
+	kit.commit()
+	var farthest := 0.0
+	for r in reach:
+		farthest = maxf(farthest, r)
+	node.add_child(PoolWater.make(centre, farthest, level, ground))
+	node.set_meta(&"shore", shore)
+	return mean
+
+## How far out from `centre` (x, z in a place's frame) the ground `ground(x_z)`
+## first comes up to `level` on each of SHORE_BEARINGS bearings (bearing k at
+## TAU k / SHORE_BEARINGS from x toward z), m, to SHORE_STEP / 2^SHORE_SPLITS
+## (never short of it: the ground there is at or over the level). Each bearing
+## is bracketed from the last's shore by SHORE_STEP, out or in, then halved, so
+## a pool costs a few hundred heights, not a march from the middle each way.
+static func shore_of(ground: Callable, centre: Vector2, level: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var last := 0.0
+	for k in SHORE_BEARINGS:
+		var theta := TAU * k / SHORE_BEARINGS
+		var way := Vector2(cos(theta), sin(theta))
+		# [wet, dry]: under the level at `wet` (or the middle), at or over it at `dry`.
+		var wet := last
+		var dry := last
+		if float(ground.call(centre + way * last)) < level:
+			while dry < SHORE_SEARCH and float(ground.call(centre + way * dry)) < level:
+				wet = dry
+				dry += SHORE_STEP
+		else:
+			while wet > 0.0 and float(ground.call(centre + way * wet)) >= level:
+				dry = wet
+				wet = maxf(wet - SHORE_STEP, 0.0)
+		if wet < dry:
+			for i in SHORE_SPLITS:
+				var mid := (wet + dry) * 0.5
+				if float(ground.call(centre + way * mid)) < level:
+					wet = mid
+				else:
+					dry = mid
+		out.append(dry)
+		last = dry
+	return out
 
 ## The green and the village outside: palms (trunks solid), the grass ring,
 ## gardens, the pump and its pipe, the path, the brick shells (Rework 1: twelve,
@@ -376,17 +447,20 @@ func _build_village(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionar
 		var floor_of := func(x: float, z: float) -> float:
 			return (ground.call(x, -z) as Vector3).y
 		var size := Vector2(float(axes[0]), float(axes[1]))
+		# A natural pool's shore by bearing (_build_natural_pool), or none.
+		var shore: PackedFloat64Array = node.get_meta(&"shore", PackedFloat64Array())
 		node.add_child(OasisLooks.grass_ring(Transform3D(Basis.IDENTITY, centre),
-			size, water_radius, float(ring.get("inner", 1.5)), hash(String(place.id)), floor_of, avoid))
-		_build_green(place, terrain, node, centre, size, water_radius)
+			size, water_radius, float(ring.get("inner", 1.5)), hash(String(place.id)), floor_of, avoid, shore))
+		_build_green(place, terrain, node, centre, size, water_radius, shore)
 
 ## The green patch under the grass ring: its own mesh "GreenPatch", lit as the
 ## ground is (BodyLook's material), laid on the finest ground's own triangles
 ## round the pool, raised where a coarser chunk's lie higher
-## (ground_triangles, GREEN_COARSER). Every vertex laid is kept as its meta
-## `laid` (a headless test reads them).
+## (ground_triangles, GREEN_COARSER), down to a natural pool's `shore` when
+## it has one. Every vertex laid is kept as its meta `laid` (a headless test
+## reads them).
 func _build_green(place: PlaceDesign, terrain: WorldTerrain, node: Node3D, centre: Vector3, axes: Vector2,
-		water_radius: float) -> void:
+		water_radius: float, shore := PackedFloat64Array()) -> void:
 	var holder := Node3D.new()
 	holder.name = "GreenPatch"
 	node.add_child(holder)
@@ -396,7 +470,7 @@ func _build_green(place: PlaceDesign, terrain: WorldTerrain, node: Node3D, centr
 	var east := centre.x
 	var north := -centre.z
 	var laid := OasisLooks.green_patch(kit, ground_triangles(place, terrain, east, north, reach, GREEN_COARSER),
-		centre, axes, water_radius, hash(String(place.id)))
+		centre, axes, water_radius, hash(String(place.id)), shore)
 	for m in kit.commit():
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.set_meta(&"laid", laid)
@@ -1066,7 +1140,7 @@ static func floor_height(terrain: WorldTerrain, d: Vector3) -> float:
 	var h := terrain.height_at(d)
 	for s in terrain.stamps:
 		if s.kind == TerrainStamp.Kind.BASIN:
-			h += s.dig(s.metres_from(d, terrain.radius))
+			h += s.dig(s.metres_from(d, terrain.radius), d)
 	return h
 
 static func _in_frame(place: PlaceDesign, terrain: WorldTerrain, from_centre: Vector3) -> Vector3:

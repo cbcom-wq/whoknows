@@ -1236,3 +1236,77 @@ func test_wild_oases_have_no_beacon():
 			n += 1
 			assert_false(p.beacon)
 	assert_gt(n, 0)
+
+## Task 27a (the owner, Checkpoint 4: "Make wild pools natural shapes"): a wild
+## oasis's water follows its basin's shore on every bearing (kept as the place's
+## meta `shore`), standing over the ground just inside it and under the ground
+## just outside; the green patch comes down to the water's edge on every bearing
+## (no bare band); and the tufts start within 1 m of it.
+func test_a_wild_pool_follows_its_shore_and_the_green_comes_to_it():
+	var wild := _wild()
+	await _hold_over_wild(wild, 0.0, 40.0)
+	var node: Node3D = _root.places.loaded(wild.id)
+	assert_not_null(node, "loaded")
+	if node == null:
+		return
+	var shore: PackedFloat64Array = node.get_meta(&"shore", PackedFloat64Array())
+	assert_eq(shore.size(), PlaceField.SHORE_BEARINGS, "a shore on every bearing")
+	if shore.is_empty():
+		return
+	var least := INF
+	var most := 0.0
+	var mean := 0.0
+	for s in shore:
+		least = minf(least, s)
+		most = maxf(most, s)
+		mean += s
+	mean /= shore.size()
+	gut.p("%s's shore: %.2f to %.2f m from its middle" % [wild.id, least, most])
+	assert_gt(most / least, 1.15, "it wanders in and out")
+	assert_almost_eq(float(node.get_meta(&"water_radius")), mean, 1e-6, "water_radius is the mean shore")
+	var level := PlaceField.floor_at(wild, _terrain, 0, 0).y + float(wild.layout()["pool"]["level"])
+	var ground := func(p: Vector2) -> float: return PlaceField.on_ground(wild, _terrain, p.x, -p.y).y
+	for k in shore.size():
+		var theta := TAU * k / shore.size()
+		var way := Vector2(cos(theta), sin(theta))
+		assert_lt(float(ground.call(way * (shore[k] - 0.05))), level, "bearing %d: wet just inside" % k)
+		assert_gt(float(ground.call(way * (shore[k] + 0.05))), level, "bearing %d: dry just outside" % k)
+	var water := node.get_node("PoolWater") as PoolWater
+	var cylinder := (water.get_child(0) as CollisionShape3D).shape as CylinderShape3D
+	assert_gte(cylinder.radius, most + PlaceField.SHORE_LAP - 1e-6, "the slowing area covers the whole pool")
+	# The green patch's edge by the water: its cut points lie within 0.5 m of the
+	# water's edge, no more than a ground triangle apart all the way round.
+	var laid: PackedVector3Array = node.get_node("GreenPatch").get_meta(&"laid")
+	var gap := _shore_gap(laid, Vector2.ZERO, shore, 0.5)
+	assert_lt(gap, 2.5, "the green comes to the water's edge on every bearing")
+	for v in laid:
+		var d := Vector2(v.x, v.z)
+		assert_gt(d.length(), OasisLooks.shore_at(shore, d.angle()) - OasisLooks.PATCH_WET - 0.15, "no deeper under the water than PATCH_WET")
+	var tufts: PackedVector3Array = node.get_node("GrassRing").get_meta(&"tufts")
+	var first := INF
+	for t in tufts:
+		var d := Vector2(t.x, t.z)
+		var past := d.length() - OasisLooks.shore_at(shore, d.angle())
+		assert_gt(past, 0.0, "no tuft in the water")
+		first = minf(first, past)
+	gut.p("the green's points at the water at most %.2f m apart round it; the first tuft %.2f m past it" % [gap, first])
+	assert_lt(first, 1.0, "the tufts start within 1 m of the water")
+
+## Of `points` (x, z round `middle` in their y-up frame), those within `within` m
+## of a natural pool's water's edge (`shore`, OasisLooks.shore_at): the widest
+## gap between neighbours round the pool, m along the shore. INF with none.
+static func _shore_gap(points: PackedVector3Array, middle: Vector2, shore: PackedFloat64Array, within: float) -> float:
+	var angles := PackedFloat64Array()
+	for v in points:
+		var d := Vector2(v.x, v.z) - middle
+		if absf(d.length() - OasisLooks.shore_at(shore, d.angle())) < within:
+			angles.append(fposmod(d.angle(), TAU))
+	if angles.is_empty():
+		return INF
+	angles.sort()
+	var widest := 0.0
+	for i in angles.size():
+		var a := angles[i]
+		var b := angles[(i + 1) % angles.size()] + (TAU if i == angles.size() - 1 else 0.0)
+		widest = maxf(widest, (b - a) * OasisLooks.shore_at(shore, (a + b) * 0.5))
+	return widest

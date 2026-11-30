@@ -1073,21 +1073,24 @@ func _wild_pick() -> Dictionary:
 		var layout: Dictionary = o.layout
 		var ruined := layout.has("yards")
 		var pool_r := 0.0
+		var pool: TerrainStamp = null
 		for s: TerrainStamp in o.stamps:
 			if s.kind == TerrainStamp.Kind.BASIN:
 				pool_r = s.radius
+				pool = s
 		var green_r: float = layout.grass_ring.axes[0]
 		lines.append("%s%s%s" % [id, " ruins" if ruined else "", "" if lit else " unlit"])
 		var score := (100.0 if lit else 0.0) + (10.0 if ruined else 0.0)
 		if score > best_score:
 			best_score = score
-			best = {"k": k, "id": id, "place": g, "layout": layout, "pool_r": pool_r, "green_r": green_r,
+			best = {"k": k, "id": id, "place": g, "layout": layout, "pool_r": pool_r, "pool": pool, "green_r": green_r,
 				"relit": not lit, "way": way, "ruined": ruined}
 	if best.is_empty():
 		_check(false, "oases: a wild oasis in the plan")
 		return best
-	print("oases   %d wild oases (%s); the views are of %s: pool %.1f m, green %.0f m, %d palms, ruins %s, sun %.1f deg up%s" % [
-		p.wild.size(), ", ".join(lines), best.id, best.pool_r, best.green_r, (best.layout.palms as Array).size(),
+	var shaped: TerrainStamp = best.pool
+	print("oases   %d wild oases (%s); the views are of %s: pool %.1f m (stretch %.2f, wobble %.2f, reach %.1f m), green %.0f m, %d palms, ruins %s, sun %.1f deg up%s" % [
+		p.wild.size(), ", ".join(lines), best.id, best.pool_r, shaped.stretch, shaped.wobble, shaped.reach(), best.green_r, (best.layout.palms as Array).size(),
 		"yes" if best.ruined else "no", _sun_up(best.place.dir()), ", RELIT" if best.relit else ""])
 	return best
 
@@ -1305,8 +1308,11 @@ func _wild_foot() -> void:
 	for q: Array in palms:
 		pm += Vector2(q[0], q[1])
 	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
-	await _afoot_view("oasis_pool_1.6m" + _relit_tag(relit), g, away * (float(_wild.pool_r) + 2.5), -away, 0.0, "at the pool's edge, looking across the water")
-	var spot := _palm_spot(palms, float(_wild.pool_r) + 3.0)
+	# Task 27a: the pool's rim is not round; stand past it that way.
+	var pool: TerrainStamp = _wild.pool
+	var rim := pool.flat_radius(g.local_dir(away.x, away.y, _terrain.radius))
+	await _afoot_view("oasis_pool_1.6m" + _relit_tag(relit), g, away * (rim + 2.5), -away, 0.0, "at the pool's edge, looking across the water")
+	var spot := _palm_spot(palms, pool.reach() + 3.0)
 	await _afoot_view("oasis_palms_1.6m" + _relit_tag(relit), g, spot[0], spot[1], 8.0, "among the palms (%d near)" % int(spot[2]))
 	if _wild.ruined:
 		var run: Dictionary = (_wild.layout.yards as Array)[0]
