@@ -444,8 +444,8 @@ water (the owner's pick, 2026-11-29, over a stream down each canyon).
   where the floor is at least as wide as their band rule allows, so wide canyons show as green
   threads from the air and from orbit.
 - **Close up:** grass grows on the floor as it does on an oasis's green (`CoverField`).
-- **Palms and reeds:** *my call:* clusters of palms, with reeds at their feet, along each canyon
-  floor, generated from the canyon's own sub-seed, the same every visit. They are thickest where
+- **Palms:** *my call:* clusters of palms along each canyon floor (reeds at their feet only if the
+  renders want them, as for the wild oases in §9: no reed piece exists yet, amended 2026-11-29), generated from the canyon's own sub-seed, the same every visit. They are thickest where
   the canyon widens, and there are none where the floor is too narrow to stand a cluster clear of
   the walls. They load and free like the wild oases (§9, `PlaceField`), as generated places with
   no beacon, built near the focus only.
