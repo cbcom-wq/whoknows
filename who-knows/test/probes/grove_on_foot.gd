@@ -5,7 +5,7 @@ extends "res://test/probes/stream_probe.gd"
 # SECONDS, facing along the canyon, for the groves with the most palms. Run WITHOUT
 # --headless, with no other Godot running:
 #
-#   godot --path who-knows --resolution 1280x720 --script res://test/probes/grove_seated.gd
+#   godot --path who-knows --resolution 1280x720 --script res://test/probes/grove_on_foot.gd
 #
 # Prints one `fps` line per grove (and the palms loaded round you) and a verdict
 # against FPS_FLOOR.
@@ -57,8 +57,8 @@ func _run() -> void:
 			palms = node.get_node("Palms").get_child_count()
 		var fps := await _fps(SECONDS)
 		worst = minf(worst, fps)
-		print("fps     %.1f seated-height among %s (%d palms of %d built), over %.0f s %s" % [fps, g.id, palms,
+		print("fps     %.1f on foot among %s (%d palms of %d built), over %.0f s %s" % [fps, g.id, palms,
 			g.layout()["palms"].size(), SECONDS, _ms()])
-	print("verdict grove_seated %s (worst %.1f of %.0f)" % ["PASS" if worst >= FPS_FLOOR else "fails", worst, FPS_FLOOR])
+	print("verdict grove_on_foot %s (worst %.1f of %.0f)" % ["PASS" if worst >= FPS_FLOOR else "fails", worst, FPS_FLOOR])
 	_let_go()
 	quit(0)
