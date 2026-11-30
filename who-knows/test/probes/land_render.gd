@@ -1014,6 +1014,10 @@ var _wild := {}
 var _green := {}
 var _afoot := false
 
+## "_relit" for a view taken under a moved star, else nothing (every such view says so in its name).
+func _relit_tag(relit: bool) -> String:
+	return "_relit" if relit else ""
+
 func _world_place(id: StringName) -> PlaceDesign:
 	for p: PlaceDesign in (_scene.get("system") as SystemRecipe).places():
 		if p.id == id:
@@ -1153,7 +1157,7 @@ func _wild_seated() -> void:
 	await _view("oasis_2km", _off(c, way, OASES_BACK), _h(_off(c, way, OASES_BACK)) + OASES_BACK, c, _terrain.height_at(c), 40.0, relit)
 	await _view("oasis_300m", _off(c, way, OASES_NEAR_UP * 2.0), _h(_off(c, way, OASES_NEAR_UP * 2.0)) + OASES_NEAR_UP, c, _terrain.height_at(c), 40.0, relit)
 	var restore := _star_for(relit, c, _off(c, way, 100.0))
-	await _seated_at("oasis_seated", _wild.id, c, -way, "at the wild oasis, %.0f m up, the nose to it" % SEAT_OVER)
+	await _seated_at("oasis_seated" + _relit_tag(_wild.relit), _wild.id, c, -way, "at the wild oasis, %.0f m up, the nose to it" % SEAT_OVER)
 	await _land_beside()
 	restore.call()
 
@@ -1172,13 +1176,13 @@ func _land_beside() -> void:
 	if not await _land_here(d, nose, "oasis"):
 		return
 	await _seconds(1.0)
-	_fps_by["oasis_landed"] = await _reading_for("seated at the helm of the starter landed beside the wild oasis", 4.0)
+	_fps_by["oasis_landed" + _relit_tag(_wild.relit)] = await _reading_for("seated at the helm of the starter landed beside the wild oasis", 4.0)
 	var side := Vector2(-away.y, away.x)
 	var cam2 := spot + side * 45.0 + away * 5.0
 	var cam := _at(g, cam2.x, cam2.y)
 	var eye := _pt(cam, _terrain.height_at(cam) + 3.0)
 	var aim := _pt(_at(g, spot.x * 0.55, spot.y * 0.55), _terrain.height_at(d) + 3.0)
-	await _camera_shot("oasis_landed", Transform3D(Basis.looking_at(aim - eye, _up(eye)), eye))
+	await _camera_shot("oasis_landed" + _relit_tag(_wild.relit), Transform3D(Basis.looking_at(aim - eye, _up(eye)), eye))
 
 func _green_seated() -> void:
 	var g: PlaceDesign = _green.place
@@ -1191,7 +1195,7 @@ func _green_seated() -> void:
 	await _view("canyon_green_2km", cam, _h(cam) + OASES_BACK, c, float(cn.floor[_green.idx]), 40.0, relit)
 	# From orbit: over the grove, WADIS from 3 and 1.5 radii off.
 	for radii in GREEN_ORBITS:
-		var shot_name := "canyon_green_orbit_%sr" % str(radii).replace(".", "_")
+		var shot_name := "canyon_green_orbit_%sr%s" % [str(radii).replace(".", "_"), _relit_tag(relit)]
 		var restore := _star_for(relit, c, _off(c, way, 1000.0))
 		await _hold_at(c, _planet.radius * (radii - 1.0), _green.tang)
 		_fps_by[shot_name] = await _reading_for("seated, WADIS from %.1f radii off over a green canyon" % radii, 3.0)
@@ -1200,10 +1204,10 @@ func _green_seated() -> void:
 		restore.call()
 	# Flown down at 30 m at the speed limit, the grove a third of the way down the run.
 	var restore := _star_for(relit, c, _off(c, way, 1000.0))
-	await _fly_route("canyon_flown_30m", path, maxi(int(_green.idx) - GREEN_RUN_UP, 0), FLIGHT_WINDOW, 30.0)
+	await _fly_route("canyon_flown_30m" + _relit_tag(relit), path, maxi(int(_green.idx) - GREEN_RUN_UP, 0), FLIGHT_WINDOW, 30.0)
 	restore.call()
 	var restore2 := _star_for(relit, c, _off(c, way, 100.0))
-	await _seated_at("canyon_grove_seated", _green.id, c, _green.tang, "among the grove, %.0f m up, the nose down the canyon" % GROVE_OVER, GROVE_BACK, GROVE_OVER, GROVE_PITCH)
+	await _seated_at("canyon_grove_seated" + _relit_tag(relit), _green.id, c, _green.tang, "among the grove, %.0f m up, the nose down the canyon" % GROVE_OVER, GROVE_BACK, GROVE_OVER, GROVE_PITCH)
 	restore2.call()
 
 ## [spot, face, how many palms are within PALM_NEIGHBOURS] on a PALM_GRID m grid
@@ -1301,16 +1305,16 @@ func _wild_foot() -> void:
 	for q: Array in palms:
 		pm += Vector2(q[0], q[1])
 	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
-	await _afoot_view("oasis_pool_1.6m", g, away * (float(_wild.pool_r) + 2.5), -away, 0.0, "at the pool's edge, looking across the water")
+	await _afoot_view("oasis_pool_1.6m" + _relit_tag(relit), g, away * (float(_wild.pool_r) + 2.5), -away, 0.0, "at the pool's edge, looking across the water")
 	var spot := _palm_spot(palms, float(_wild.pool_r) + 3.0)
-	await _afoot_view("oasis_palms_1.6m", g, spot[0], spot[1], 8.0, "among the palms (%d near)" % int(spot[2]))
+	await _afoot_view("oasis_palms_1.6m" + _relit_tag(relit), g, spot[0], spot[1], 8.0, "among the palms (%d near)" % int(spot[2]))
 	if _wild.ruined:
 		var run: Dictionary = (_wild.layout.yards as Array)[0]
 		var pts: Array = run.points
 		var p0 := Vector2(pts[0][0], pts[0][1])
 		var p1 := Vector2(pts[1][0], pts[1][1])
 		var stand := p0 + (-p0).normalized() * 7.0 + (p1 - p0).normalized() * 2.0
-		await _afoot_view("oasis_ruins_1.6m", g, stand, (p0 + p1) * 0.5 - stand, -6.0, "at the ruins, %.1f m high" % float(run.height))
+		await _afoot_view("oasis_ruins_1.6m" + _relit_tag(relit), g, stand, (p0 + p1) * 0.5 - stand, -6.0, "at the ruins, %.1f m high" % float(run.height))
 	else:
 		_check(false, "oasis_ruins: the oasis chosen has ruins")
 	restore.call()
@@ -1323,8 +1327,8 @@ func _green_foot() -> void:
 	var t: Vector3 = _green.tang
 	var along := Vector2(t.dot(frame.x), -t.dot(frame.z))
 	var spot := _palm_spot(_green.layout.palms, 0.0)
-	await _afoot_view("canyon_floor_grove_1.6m", g, spot[0], spot[1], 6.0, "on the canyon floor among the grove (%d palms near)" % int(spot[2]))
-	await _afoot_view("canyon_floor_along_1.6m", g, -along.normalized() * GROVE_BEFORE, along, 3.0, "on the canyon floor, looking along it to the grove")
+	await _afoot_view("canyon_floor_grove_1.6m" + _relit_tag(relit), g, spot[0], spot[1], 6.0, "on the canyon floor among the grove (%d palms near)" % int(spot[2]))
+	await _afoot_view("canyon_floor_along_1.6m" + _relit_tag(relit), g, -along.normalized() * GROVE_BEFORE, along, 3.0, "on the canyon floor, looking along it to the grove")
 	restore.call()
 
 # --- the sheet -------------------------------------------------------------------
