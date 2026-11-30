@@ -104,7 +104,7 @@ func test_stamps_land_on_the_recipe() -> void:
 	# The offset really is 12 m east and 7 m south of the place, in metres on the ground.
 	var off := (want - place.dir()) * recipe.radius_m
 	assert_almost_eq(off.length(), Vector2(12.0, 7.0).length(), 0.01)
-	assert_eq(system.places().size(), 1)
+	assert_eq(system.places().filter(func(p): return not (String(p.id).begins_with("wild_") or String(p.id).begins_with("grove_"))).size(), 1, "the designed place, then any wild ones and groves")
 	assert_eq(design.problems(system), PackedStringArray())
 
 func test_problems_name_the_body() -> void:
@@ -327,3 +327,23 @@ func test_the_validator_knows_the_plan_key():
 	var fine := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": {"plan": {"buttes": 2.5}}}})
 	assert_eq(fine.problems(SystemRecipe.from_seed(1337)).size(), 0, "buttes 2.5 is a dial in its span")
 	assert_eq(SystemDesign.for_seed(1337).problems(SystemRecipe.from_seed(1337)).size(), 0)
+
+## Place ids key the place field's nodes, points and kept items, so every
+## place of a system has its own, wild oases of different desert worlds too.
+func test_place_ids_are_unique_across_desert_worlds() -> void:
+	var found := false
+	for seed_value in range(1, 400):
+		var system := SystemRecipe.from_seed(seed_value)
+		var deserts := system.bodies.filter(func(b): return b.recipe != null and b.recipe.is_desert())
+		if deserts.size() < 2:
+			continue
+		var worlds := deserts.filter(func(b): return not b.recipe.plan().wild.is_empty())
+		if worlds.size() < 2:
+			continue
+		found = true
+		var ids := {}
+		for p in system.places():
+			assert_false(ids.has(p.id), "%s twice in seed %d" % [p.id, seed_value])
+			ids[p.id] = true
+		break
+	assert_true(found, "some seed has two desert worlds with wild oases")

@@ -658,6 +658,10 @@ and flat-coloured. The generator can roll it for any world.
   colours (§6.3).
 - **The far mesh shows it** (`BodyLook` samples `WorldTerrain`), so a desert looks like a desert
   from orbit.
+- **Since 2026-11-19 a desert has a world plan** (`docs/superpowers/specs/2026-11-19-wadis-land-design.md`):
+  one sea, mountain ranges, plateau country, canyons with green floors, lone buttes and wild
+  oases, decided for the whole world and drawn at every distance. Its dunes, mesas and towers are
+  these; Wadoo's disc keeps this section's ground to the bit.
 
 ### 7.3 Ground cover
 
@@ -877,6 +881,10 @@ what happens when a ship or the avatar touches it, and a sea that fits the flat-
 isn't out of reach, just the biggest single piece. This design builds what the ocean world will
 stand on (gravity, landing, air, ground cover, authoring, a small pool), so the ocean is a design
 of its own next.
+
+*Update (2026-11-30):* a sea now exists, smaller than the ocean world: WADIS has one sea basin,
+with beaches, a shelf and a deep floor, drawn by the ground's own chunks, wadable at the shore and
+not sailable (the wadis land spec §7). The planet-wide ocean world is still its own design.
 
 ## 14. The designer's calls
 

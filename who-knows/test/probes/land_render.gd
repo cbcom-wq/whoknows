@@ -117,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30"]:
-		print("land    no set called %s: views, flights, sea, butte, haze, haze30 or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -137,6 +137,8 @@ func _run() -> void:
 		await _sea_views()
 	if which == "butte":
 		await _butte_approach()
+	if which == "oases":
+		await _oases()
 	if which == "haze":
 		await _haze_views()
 	if which == "haze30":
@@ -526,7 +528,7 @@ func _flights() -> void:
 ## the highest ground within `window` samples either side, LAND_FLIGHT_SECONDS;
 ## the frame rate over the flight, and a render at the end. A route's points
 ## are directions; it is walked along the ground between them.
-func _fly_route(shot_name: String, points: PackedVector3Array, from: int, window: int) -> void:
+func _fly_route(shot_name: String, points: PackedVector3Array, from: int, window: int, clearance := FLIGHT_OVER) -> void:
 	var step := ROUTE_STEP
 	var dirs := PackedVector3Array()
 	var total := 0.0
@@ -550,12 +552,12 @@ func _fly_route(shot_name: String, points: PackedVector3Array, from: int, window
 			hi = maxf(hi, ground[j])
 		height.append(hi)
 	var computer := _starter.flight_computer
-	await _hold_at(dirs[0], height[0] + FLIGHT_OVER - ground[0], _way(dirs[0], dirs[1]))
+	await _hold_at(dirs[0], height[0] + clearance - ground[0], _way(dirs[0], dirs[1]))
 	await _seconds(1.0)
 	var limit := computer.speed_limit_now()
 	var cap := FlightComputer.CRUISE_LIMIT_MPS
 	print("flight  %s: %.0f m of route (%.0f m of ground flown at most), the speed limit %.1f m/s %.0f m over the ground (cruise %.0f, plus 1/%.0f per m), %.0f m over the highest ground within %d samples" % [
-		shot_name, total, limit * LAND_FLIGHT_SECONDS, limit, FLIGHT_OVER, cap, 1.0 / FlightComputer.LIMIT_PER_M, FLIGHT_OVER, win])
+		shot_name, total, limit * LAND_FLIGHT_SECONDS, limit, clearance, cap, 1.0 / FlightComputer.LIMIT_PER_M, clearance, win])
 	var flown := [0.0, INF, -INF]
 	var fly := func() -> void:
 		flown[0] = float(flown[0]) + limit / Engine.physics_ticks_per_second
@@ -564,7 +566,7 @@ func _fly_route(shot_name: String, points: PackedVector3Array, from: int, window
 		var t := clampf(f - i, 0.0, 1.0)
 		var dir := dirs[i].slerp(dirs[i + 1], t)
 		var nose := _way(dir, dirs[mini(i + 2, dirs.size() - 1)])
-		var h := lerpf(height[i], height[i + 1], t) + FLIGHT_OVER
+		var h := lerpf(height[i], height[i + 1], t) + clearance
 		_starter.exterior.global_transform = Transform3D(_level(dir, nose),
 			_centre() + dir * (_planet.radius + h + _starter.stance_depth()))
 		var over := _alt(_starter)
@@ -975,6 +977,365 @@ func _drawn_height(d: Vector3) -> float:
 	if absf(across) < 1e-9:
 		return NAN
 	return normal.dot(c[0]) / across - _planet.radius
+
+# --- the wild oases and the green canyons (Task 27, Checkpoint 4) --------------------
+
+## The oasis views stand OASES_BACK m back from the place and as far up (45 deg
+## down, 2 km off by the slant); the close one OASES_NEAR_UP up and twice that back. The camera
+## stands round SUN_ROUND deg from the sun's way, so the place is side-lit.
+const OASES_BACK := 1414.0
+const OASES_NEAR_UP := 300.0
+## A canyon view at 2 km, and the orbits, in radii off.
+const GREEN_ORBITS: Array[float] = [3.0, 1.5]
+## The ship held over a place for the seated frame rate: this high, this far back,
+## its nose pitched down this many deg.
+const SEAT_OVER := 25.0
+const SEAT_BACK := 60.0
+const SEAT_PITCH := 12.0
+## The same over a canyon grove, whose palms stand in a patch 50 m wide on a
+## floor hundreds of metres wide: nearer and lower.
+const GROVE_BACK := 30.0
+const GROVE_OVER := 10.0
+const GROVE_PITCH := 5.0
+## On the floor, looking along the canyon: this far before the grove's middle, m.
+const GROVE_BEFORE := 30.0
+## A wild oasis's landing spot: this far past the green's edge, m. A canyon's
+## flight: how far before the grove it starts, in route points.
+const LAND_PAST_GREEN := 25.0
+const GREEN_RUN_UP := 12
+## On foot: a stand spot is searched this far round each palm, on this grid, m, and
+## stands no nearer a trunk than PALM_CLEAR m.
+const PALM_SEARCH := 6.0
+const PALM_GRID := 2.0
+const PALM_CLEAR := 1.6
+const PALM_NEIGHBOURS := 9.0
+
+var _wild := {}
+var _green := {}
+var _afoot := false
+
+## "_relit" for a view taken under a moved star, else nothing (every such view says so in its name).
+func _relit_tag(relit: bool) -> String:
+	return "_relit" if relit else ""
+
+func _world_place(id: StringName) -> PlaceDesign:
+	for p: PlaceDesign in (_scene.get("system") as SystemRecipe).places():
+		if p.id == id:
+			return p
+	return null
+
+## The direction `east`, `north` m from a place's middle.
+func _at(g: PlaceDesign, east: float, north: float) -> Vector3:
+	return g.local_dir(east, north, _planet.radius)
+
+## The unit tangent at the place's point `from` toward its point `to` (both [east, north]).
+func _look(g: PlaceDesign, from: Vector2, to: Vector2) -> Vector3:
+	return _way(_at(g, from.x, from.y), _at(g, to.x, to.y))
+
+## The place is loaded and its palms all grown (a grove grows 2 a tick).
+func _place_ready(id: StringName, limit := 25.0) -> bool:
+	var places := _scene.get("places") as PlaceField
+	var ok := await _until(func() -> bool: return places.loaded(id) != null and places._growing.is_empty(), limit)
+	_check(ok, "place %s loaded and grown within %.0f s" % [id, limit])
+	if ok:
+		await _frames(3)
+	return ok
+
+func _oases() -> void:
+	_wild = _wild_pick()
+	_green = _green_pick()
+	if not _wild.is_empty():
+		await _wild_seated()
+	if not _green.is_empty():
+		await _green_seated()
+	if not _wild.is_empty():
+		await _wild_foot()
+	if not _green.is_empty():
+		await _green_foot()
+
+## The wild oasis every oasis view is of: the first in daylight (the sun up over it
+## and over the camera's place 2 km off) with ruins, else a lit one, else one with
+## ruins (relit), else the first. {k, id, place, layout, pool_r, green_r, relit, way}.
+func _wild_pick() -> Dictionary:
+	var p := _terrain.plan
+	var best := {}
+	var best_score := -INF
+	var lines: Array[String] = []
+	for k in p.wild.size():
+		var o: Dictionary = p.wild[k]
+		var id := StringName("wild_%s_%d" % [_planet.id, k])
+		var g := _world_place(id)
+		if g == null:
+			continue
+		var d := g.dir()
+		var way := _sun_way_at(d).rotated(d, deg_to_rad(SUN_ROUND))
+		var lit := _lit(d) and _lit(_off(d, way, OASES_BACK))
+		var layout: Dictionary = o.layout
+		var ruined := layout.has("yards")
+		var pool_r := 0.0
+		var pool: TerrainStamp = null
+		for s: TerrainStamp in o.stamps:
+			if s.kind == TerrainStamp.Kind.BASIN:
+				pool_r = s.radius
+				pool = s
+		var green_r: float = layout.grass_ring.axes[0]
+		lines.append("%s%s%s" % [id, " ruins" if ruined else "", "" if lit else " unlit"])
+		var score := (100.0 if lit else 0.0) + (10.0 if ruined else 0.0)
+		if score > best_score:
+			best_score = score
+			best = {"k": k, "id": id, "place": g, "layout": layout, "pool_r": pool_r, "pool": pool, "green_r": green_r,
+				"relit": not lit, "way": way, "ruined": ruined}
+	if best.is_empty():
+		_check(false, "oases: a wild oasis in the plan")
+		return best
+	var shaped: TerrainStamp = best.pool
+	print("oases   %d wild oases (%s); the views are of %s: pool %.1f m (stretch %.2f, wobble %.2f, reach %.1f m), green %.0f m, %d palms, ruins %s, sun %.1f deg up%s" % [
+		p.wild.size(), ", ".join(lines), best.id, best.pool_r, shaped.stretch, shaped.wobble, shaped.reach(), best.green_r, (best.layout.palms as Array).size(),
+		"yes" if best.ruined else "no", _sun_up(best.place.dir()), ", RELIT" if best.relit else ""])
+	return best
+
+## The canyon with the most palm groves (in daylight if any), its grove with the most
+## palms in daylight, and the canyon's route point nearest it.
+## {n, path, grove, id, place, layout, idx, tang, relit, way}.
+func _green_pick() -> Dictionary:
+	var p := _terrain.plan
+	var count := {}
+	for gr: Dictionary in p.groves:
+		count[gr.canyon] = int(count.get(gr.canyon, 0)) + 1
+	if count.is_empty():
+		_check(false, "green: a canyon with palm groves in the plan")
+		return {}
+	var best := {}
+	var best_score := -INF
+	for gr: Dictionary in p.groves:
+		var n: int = gr.canyon
+		var local: PlaceDesign = gr.place
+		var id := StringName(String(local.id).replace("grove_", "grove_%s_" % _planet.id))
+		var g := _world_place(id)
+		if g == null:
+			continue
+		var path: PackedVector3Array = p.shapes.canyons[n].path
+		var idx := 0
+		var near := INF
+		for i in path.size():
+			var a := path[i].angle_to(g.dir())
+			if a < near:
+				near = a
+				idx = i
+		var tang := _way(path[maxi(idx - 3, 0)], path[mini(idx + 3, path.size() - 1)])
+		var way := (-tang).rotated(g.dir(), deg_to_rad(30.0))
+		var lit := _lit(g.dir()) and _lit(_off(g.dir(), way, OASES_BACK))
+		var palms := (gr.layout.palms as Array).size()
+		var score := (1000.0 if lit else 0.0) + 100.0 * int(count[n]) + palms
+		if score > best_score:
+			best_score = score
+			best = {"n": n, "path": path, "id": id, "place": g, "layout": gr.layout, "idx": idx, "tang": tang,
+				"relit": not lit, "way": way, "palms": palms}
+	var c: Dictionary = p.shapes.canyons[best.n]
+	print("green   canyon %d (%d groves of %d in all): the grove %s, %d palms, at route point %d of %d, floor %.0f m wide, sun %.1f deg up%s" % [
+		best.n, int(count[best.n]), p.groves.size(), best.id, best.palms, best.idx, best.path.size(),
+		2.0 * float(c.half_floor[best.idx]), _sun_up(best.place.dir()), ", RELIT" if best.relit else ""])
+	return best
+
+## The ship held SEAT_OVER m up SEAT_BACK m back from `d` along `way`, nosed along it
+## and pitched down, and the frame rate seated there, with the render from the helm.
+func _seated_at(shot_name: String, id: StringName, d: Vector3, way: Vector3, what: String,
+		back := SEAT_BACK, over := SEAT_OVER, pitch := SEAT_PITCH) -> void:
+	var from := _off(d, -way, back)
+	await _hold_at(from, over, way, Basis(Vector3.RIGHT, -deg_to_rad(pitch)))
+	await _place_ready(id)
+	await _seconds(1.0)
+	_print_palms(shot_name, (_scene.get("places") as PlaceField).loaded(id), _starter.canopy_camera.global_position, _starter.canopy_camera)
+	_fps_by[shot_name] = await _reading_for("seated %s" % what, 4.0)
+	await _shot(shot_name)
+
+func _wild_seated() -> void:
+	var g: PlaceDesign = _wild.place
+	var c := g.dir()
+	var way: Vector3 = _wild.way
+	var relit: bool = _wild.relit
+	# The place is loaded and built before the camera comes (it stays loaded for 8 km).
+	await _hold_at(_off(c, -way, SEAT_BACK), SEAT_OVER, way)
+	await _place_ready(_wild.id)
+	await _view("oasis_2km", _off(c, way, OASES_BACK), _h(_off(c, way, OASES_BACK)) + OASES_BACK, c, _terrain.height_at(c), 40.0, relit)
+	await _view("oasis_300m", _off(c, way, OASES_NEAR_UP * 2.0), _h(_off(c, way, OASES_NEAR_UP * 2.0)) + OASES_NEAR_UP, c, _terrain.height_at(c), 40.0, relit)
+	var restore := _star_for(relit, c, _off(c, way, 100.0))
+	await _seated_at("oasis_seated" + _relit_tag(_wild.relit), _wild.id, c, -way, "at the wild oasis, %.0f m up, the nose to it" % SEAT_OVER)
+	await _land_beside()
+	restore.call()
+
+## Landed beside the oasis: LAND_PAST_GREEN m past the green's edge, on the side away
+## from the palms, the nose to the pool; the frame rate seated, and a render from
+## 30 m off its flank with the oasis beyond it.
+func _land_beside() -> void:
+	var g: PlaceDesign = _wild.place
+	var pm := Vector2.ZERO
+	for q: Array in _wild.layout.palms:
+		pm += Vector2(q[0], q[1])
+	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
+	var spot: Vector2 = away * (float(_wild.green_r) + LAND_PAST_GREEN)
+	var d := _at(g, spot.x, spot.y)
+	var nose := _look(g, spot, Vector2.ZERO)
+	if not await _land_here(d, nose, "oasis"):
+		return
+	await _seconds(1.0)
+	_fps_by["oasis_landed" + _relit_tag(_wild.relit)] = await _reading_for("seated at the helm of the starter landed beside the wild oasis", 4.0)
+	var side := Vector2(-away.y, away.x)
+	var cam2 := spot + side * 45.0 + away * 5.0
+	var cam := _at(g, cam2.x, cam2.y)
+	var eye := _pt(cam, _terrain.height_at(cam) + 3.0)
+	var aim := _pt(_at(g, spot.x * 0.55, spot.y * 0.55), _terrain.height_at(d) + 3.0)
+	await _camera_shot("oasis_landed" + _relit_tag(_wild.relit), Transform3D(Basis.looking_at(aim - eye, _up(eye)), eye))
+
+func _green_seated() -> void:
+	var g: PlaceDesign = _green.place
+	var c := g.dir()
+	var relit: bool = _green.relit
+	var path: PackedVector3Array = _green.path
+	var cn: Dictionary = _terrain.plan.shapes.canyons[_green.n]
+	var way: Vector3 = _green.way
+	var cam := _off(c, way, OASES_BACK)
+	await _view("canyon_green_2km", cam, _h(cam) + OASES_BACK, c, float(cn.floor[_green.idx]), 40.0, relit)
+	# From orbit: over the grove, WADIS from 3 and 1.5 radii off.
+	for radii in GREEN_ORBITS:
+		var shot_name := "canyon_green_orbit_%sr%s" % [str(radii).replace(".", "_"), _relit_tag(relit)]
+		var restore := _star_for(relit, c, _off(c, way, 1000.0))
+		await _hold_at(c, _planet.radius * (radii - 1.0), _green.tang)
+		_fps_by[shot_name] = await _reading_for("seated, WADIS from %.1f radii off over a green canyon" % radii, 3.0)
+		var at := _centre() + c * (_planet.radius * radii)
+		await _bare_shot(shot_name, Transform3D(Basis.looking_at(_centre() - at, _green.tang), at))
+		restore.call()
+	# Flown down at 30 m at the speed limit, the grove a third of the way down the run.
+	var restore := _star_for(relit, c, _off(c, way, 1000.0))
+	await _fly_route("canyon_flown_30m" + _relit_tag(relit), path, maxi(int(_green.idx) - GREEN_RUN_UP, 0), FLIGHT_WINDOW, 30.0)
+	restore.call()
+	var restore2 := _star_for(relit, c, _off(c, way, 100.0))
+	await _seated_at("canyon_grove_seated" + _relit_tag(relit), _green.id, c, _green.tang, "among the grove, %.0f m up, the nose down the canyon" % GROVE_OVER, GROVE_BACK, GROVE_OVER, GROVE_PITCH)
+	restore2.call()
+
+## [spot, face, how many palms are within PALM_NEIGHBOURS] on a PALM_GRID m grid
+## round each palm: not within `keep_out` m of the place's middle, nor PALM_CLEAR of a
+## trunk, the most palms near; facing `want` if given, else toward the palms near.
+func _palm_spot(palms: Array, keep_out: float, want := Vector2.ZERO) -> Array:
+	var pts: Array[Vector2] = []
+	for q: Array in palms:
+		pts.append(Vector2(q[0], q[1]))
+	var best := [Vector2.ZERO, Vector2.UP, -1]
+	var steps := int(PALM_SEARCH / PALM_GRID)
+	for a in pts:
+		for ix in range(-steps, steps + 1):
+			for iy in range(-steps, steps + 1):
+				var s := a + Vector2(ix, iy) * PALM_GRID
+				if s.length() < keep_out:
+					continue
+				var nearest := INF
+				var n := 0
+				var mean := Vector2.ZERO
+				for b in pts:
+					var m := s.distance_to(b)
+					nearest = minf(nearest, m)
+					if m < PALM_NEIGHBOURS:
+						n += 1
+						mean += b - s
+				if nearest < PALM_CLEAR or n <= int(best[2]):
+					continue
+				var face := want if want != Vector2.ZERO else (mean.normalized() if mean.length() > 0.5 else Vector2.UP)
+				best = [s, face, n]
+	return best
+
+## You on foot at `spot`, [east, north] m from `g`'s middle, facing `face`, the head
+## `pitch` deg up; the place built and grown, the frame rate there, and the render.
+## The ship is held 120 m behind you. The first call steps you out into the field.
+func _afoot_view(shot_name: String, g: PlaceDesign, spot: Vector2, face: Vector2, pitch: float, what: String) -> void:
+	var d := _at(g, spot.x, spot.y)
+	var way := _look(g, spot, spot + face.normalized() * 20.0)
+	await _hold_at(_off(d, -way, 120.0), 30.0, way)
+	if not _afoot:
+		_director.stand_now()
+		await _frames(3)
+		var feet := _centre() + d * (_ground_r(d) + 0.1)
+		_avatar.enter_field(_starter.outside, Transform3D(_level(d, way), feet), Vector3.ZERO, _starter.exterior)
+		_moved()
+		_afoot = true
+	_avatar.set_head_pitch(0.0)
+	await _stand_far(d, way)
+	await _place_ready(g.id)
+	await _seconds(1.0)
+	_avatar.set_head_pitch(deg_to_rad(pitch))
+	await _seconds(0.5)
+	var node: Node3D = (_scene.get("places") as PlaceField).loaded(g.id)
+	print("foot    %s: %.1f m from the place's middle, eye %.2f m over the ground, the place has %d children; sun %.1f deg up" % [
+		shot_name, spot.length(), _gravity.altitude_at(_avatar.camera.global_position),
+		node.get_child_count() if node != null else -1, _sun_up(d)])
+	_print_palms(shot_name, node, _avatar.camera.global_position, _avatar.camera)
+	_fps_by[shot_name] = await _reading_for("on foot %s" % what, 5.0)
+	await _shot(shot_name)
+
+## Where the palms of a place stand from `eye`: how many trunks it has built, the
+## nearest's distance, and how far its foot is over (+) or under (-) the ground there.
+func _print_palms(shot_name: String, node: Node3D, eye: Vector3, cam: Camera3D = null) -> void:
+	if node == null or not node.has_node("Palms"):
+		print("palms   %s: no Palms node" % shot_name)
+		return
+	var near := INF
+	var foot_over := 0.0
+	var seen := 0
+	var n := 0
+	for c in node.get_node("Palms").get_children():
+		if not c is CollisionShape3D:
+			continue
+		n += 1
+		var shape := c.shape as CapsuleShape3D
+		var mid := (c as Node3D).global_position
+		var axis := (c as Node3D).global_basis.y.normalized()
+		var foot := mid - axis * shape.height * 0.5
+		var m := foot.distance_to(eye)
+		if cam != null and not cam.is_position_behind(foot) and cam.is_position_in_frustum(foot):
+			seen += 1
+		if m < near:
+			near = m
+			foot_over = _gravity.altitude_at(foot)
+	print("palms   %s: %d trunks, the nearest %.1f m from the eye, its foot %.2f m over the ground%s" % [shot_name, n, near, foot_over,
+		", %d feet in the camera's frustum" % seen if cam != null else ""])
+
+func _wild_foot() -> void:
+	var g: PlaceDesign = _wild.place
+	var relit: bool = _wild.relit
+	var palms: Array = _wild.layout.palms
+	var restore := _star_for(relit, g.dir(), _off(g.dir(), _wild.way, 100.0))
+	# At the pool's edge, on the side away from the palms, looking across the water.
+	var pm := Vector2.ZERO
+	for q: Array in palms:
+		pm += Vector2(q[0], q[1])
+	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
+	# Task 27a: the pool's rim is not round; stand past it that way.
+	var pool: TerrainStamp = _wild.pool
+	var rim := pool.flat_radius(g.local_dir(away.x, away.y, _terrain.radius))
+	await _afoot_view("oasis_pool_1.6m" + _relit_tag(relit), g, away * (rim + 2.5), -away, 0.0, "at the pool's edge, looking across the water")
+	var spot := _palm_spot(palms, pool.reach() + 3.0)
+	await _afoot_view("oasis_palms_1.6m" + _relit_tag(relit), g, spot[0], spot[1], 8.0, "among the palms (%d near)" % int(spot[2]))
+	if _wild.ruined:
+		var run: Dictionary = (_wild.layout.yards as Array)[0]
+		var pts: Array = run.points
+		var p0 := Vector2(pts[0][0], pts[0][1])
+		var p1 := Vector2(pts[1][0], pts[1][1])
+		var stand := p0 + (-p0).normalized() * 7.0 + (p1 - p0).normalized() * 2.0
+		await _afoot_view("oasis_ruins_1.6m" + _relit_tag(relit), g, stand, (p0 + p1) * 0.5 - stand, -6.0, "at the ruins, %.1f m high" % float(run.height))
+	else:
+		_check(false, "oasis_ruins: the oasis chosen has ruins")
+	restore.call()
+
+func _green_foot() -> void:
+	var g: PlaceDesign = _green.place
+	var relit: bool = _green.relit
+	var restore := _star_for(relit, g.dir(), _off(g.dir(), _green.way, 100.0))
+	var frame := g.frame()
+	var t: Vector3 = _green.tang
+	var along := Vector2(t.dot(frame.x), -t.dot(frame.z))
+	var spot := _palm_spot(_green.layout.palms, 0.0)
+	await _afoot_view("canyon_floor_grove_1.6m" + _relit_tag(relit), g, spot[0], spot[1], 6.0, "on the canyon floor among the grove (%d palms near)" % int(spot[2]))
+	await _afoot_view("canyon_floor_along_1.6m" + _relit_tag(relit), g, -along.normalized() * GROVE_BEFORE, along, 3.0, "on the canyon floor, looking along it to the grove")
+	restore.call()
 
 # --- the sheet -------------------------------------------------------------------
 

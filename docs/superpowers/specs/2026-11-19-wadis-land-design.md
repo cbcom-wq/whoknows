@@ -397,15 +397,20 @@ more haze over the ground the higher you are. This section has three parts.
   merge move nothing. The band ends before the chunk's own split distance, so it is fully its own
   shape before its children come. Hovering still, nothing moves. The eye is the camera, handed to
   the shader as a uniform and not read from the pass, so the shadow pass eases the same way. The
-  timer stays as a backstop: a chunk built late, inside its band, is drawn at the lesser of the
-  two, so it still slides in rather than pops.
+  timer stays as a backstop: a chunk built late, inside its band, and a new chunk's nearest
+  strip (its band's near end lies past its parent's split) are drawn at the lesser of the two,
+  so they slide in rather than pop.
 - **Normals ease with the shape:** each chunk carries its parent's normal beside its parent's
   shape. This settles Checkpoint 2's "normals are not eased".
-- **Steep ground gets detail sooner.** The split distance grows with how steep a node's ground is
-  (the plan's least and most height under it against its edge), so buttes, cliffs and canyon walls
-  refine from further off. Flat ground may split later to pay for it. This holds on planned deserts
-  only; rock worlds keep today's rule. It must still meet §8.1's pass line on every route, and
-  range, assist off, must not read lower than its Checkpoint 2 worst second.
+- **Steep ground gets detail sooner: parked** at the owner's word on 2026-11-29, on branch
+  `park-24b` (plan Task 24b), and not part of what was built. The idea: the split distance grows
+  with how steep a node's ground is (the plan's least and most height under it against its edge),
+  so buttes, cliffs and canyon walls refine from further off, and flat ground splits later to pay
+  for it, on planned deserts only. The rule worked but failed its gate of two clean probe runs: a
+  canyon frame regressed to 133–148 ms, and plateau scarps and sea cliffs got their detail later
+  than before. Today every world keeps the one split rule. Resumed, it must still meet §8.1's pass
+  line on every route, and range, assist off, must not read lower than its Checkpoint 2 worst
+  second.
 - **Haze thickens as you climb** (the owner's pick, 2026-11-28, over haze drawn by the ground
   shader alone). The existing haze (AirMood's even exponential fog) grows denser with altitude over
   the surface, and still goes with the air at the edge of space. Everything hazes alike: ground,
@@ -419,7 +424,8 @@ more haze over the ground the higher you are. This section has three parts.
   sites first.
 - **What:** each is generated from its site's own sub-seed, the same every visit:
   - stamps like Wadoo's, minus the town: a floor that keeps some of the land's roll, a spring
-    pool (a basin, 8–25 m across) with its `PoolWater`;
+    pool (a basin 8–25 m long before its wobble, up to about 32 m with it, and narrower across:
+    stretched 1–1.6 times, a little more where a draw comes out nearly round) with its `PoolWater`;
   - a green ring and grass thicker near the water;
   - palms in clusters (`OasisLooks`' palms), some reeds by the water if renders want them;
   - in about one oasis in three, a few old walls half buried in the sand (`OasisLooks`' brick
@@ -429,7 +435,35 @@ more haze over the ground the higher you are. This section has three parts.
 - **How they load:** as generated places beside the designed ones (`PlaceField`), built near the
   focus and freed far away, each a member of `Universe.EXTERIOR_SPACE` with its pieces as
   children, as the oasis place is today.
+- **Wild pools are natural shapes** (the owner, 2026-11-30, at Checkpoint 4: "Make wild pools
+  natural shapes. Keep Wadoo as is."). A round basin only 8-25 m across left a bare `damp` bank
+  that drew pale and read as a concrete ring. A BASIN stamp now stretches and wobbles like a MESA
+  (`dig(m, dir)`), the water follows the shore by bearing (`OasisLooks.water_outline`) and stands
+  0.12 m under it, and the green and tufts reach the water. Wadoo's pool stays round and
+  unchanged. No reeds anywhere (§9.1).
 - **Colours** from `OasisPalette`, as Wadoo's outside.
+
+### 9.1 Green canyon floors (added 2026-11-29)
+
+The owner asked for the desert canyons' floors to be "like the oasis, green and lush", with no
+water (the owner's pick, 2026-11-29, over a stream down each canyon).
+
+- **The ground:** every canyon's floor, from its head to its mouth, is `grass`, not `ground_low`.
+  The beach at a mouth, where the floor meets the sea's waterline, stays `damp`. *My call:* a strip
+  of sand (`ground_low`) a few metres wide at the foot of each wall, so the green reads as a
+  ribbon down the floor. The walls and their ledges keep their colours. No height changes: the
+  ground stays the same to the bit, and only its colour changes. Coarse chunks show the green
+  where the floor is at least as wide as their band rule allows, so wide canyons show as green
+  threads from the air and from orbit.
+- **Close up:** grass grows on the floor as it does on an oasis's green (`CoverField`).
+- **Palms:** *my call:* clusters of palms along each canyon floor (reeds at their feet only if the
+  renders want them, as for the wild oases in §9: no reed piece exists yet, amended 2026-11-29), generated from the canyon's own sub-seed, the same every visit. They are thickest where
+  the canyon widens, and there are none where the floor is too narrow to stand a cluster clear of
+  the walls. They load and free like the wild oases (§9, `PlaceField`), as generated places with
+  no beacon, built near the focus only.
+- **Colours** from `OasisPalette`.
+- **Budget:** the canyon routes still meet §8.1's pass line, and seated at eye height among the
+  canyon palms is at least 80 fps.
 
 ## 10. Keeping everything else the same
 
@@ -512,9 +546,29 @@ a later effort:
   play.
 - **Raising the limit:** only 70 was measured. A faster value needs fps headroom first.
 
-**Checkpoint 3 (2026-11-28), so far.** Before judging the sea, the owner asked for the ground to
-come into focus unseen and for haze that thickens as you climb (§8.6, Part 3b of the plan). The
-sea's colours and shores are shown again with that work, at Checkpoint 3b.
+**Checkpoints 3 (2026-11-28) and 3b, what the owner decided.** Before judging the sea, the owner
+asked for the ground to come into focus unseen and for haze that thickens as you climb (§8.6, Part
+3b of the plan). At Checkpoint 3b the owner saw the ground come into focus by distance (Task 24a)
+and the haze thicken with altitude (Task 24c), and parked "steep ground gets detail sooner" (Task
+24b) on branch `park-24b` on 2026-11-29. These are left as open questions, carried forward:
+- the sea's colours (`sea_shallow` 2a7a66, `sea_deep` 163f5c);
+- its shores;
+- the haze's strength;
+- the colour of a triangle switching at once at a split (the shape eases, the colour does not).
+
+**Checkpoint 4 (2026-11-30), what the owner decided.** The wild oases and the green canyon floors
+with their palms were shown. The owner asked why the wild pools were perfectly round with "a
+concrete ring" and ruled: "Make wild pools natural shapes. Keep Wadoo as is." (§9). With that done
+they accepted the checkpoint, leaving these as they stand:
+- a wild oasis is a small olive spot from 2 km;
+- the canyon wall's foot shows stair-stepped bands at 2 km;
+- canyons cannot be made out from 3 world radii (their green threads show from 1.5);
+- no reeds (§9.1).
+Frame rates (1280 x 720, floor 80): wild oasis views 118-250 fps; seated 109-160 and on foot
+220-244 over the `oases` set; canyon groves seated 107-120. Known failures that are not this
+branch's, all the same on `main`: the probe's `canyon` route with the assist off (worst second
+74.7-78.2, main-thread hitches), `test_a_desert_looks_sandy_from_afar` on seeds 1 and 200 (0.594
+and 0.584 against 0.6), and three hall checks of `wadoo_play`.
 
 ## 13. Approaches
 

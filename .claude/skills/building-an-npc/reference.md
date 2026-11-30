@@ -488,6 +488,10 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
   is the paths' open ground and `dry.call(p)` when `dry` is set (cached per 1 m cell); `WadooSource`
   sets `dry` to `terrain.dry_enough(design.local_dir(...))`. You wade and tread (`SeaWater`,
   `Avatar.TREAD_DEPTH` 1.3); NPCs do neither, so they keep to ground this leaves open.
+- **Wild oases and canyon groves have no people** (`WildOasis`, `CanyonGrove`, the wadis land spec
+  §9): generated places with no population and no `WadooSource`. Their pools are natural shapes and
+  shallow, so a walker's `dry_enough` rule would only ever apply to the sea; if a population is
+  ever put on one, give it a `dry` of its own and the place's own id (`wild_<body>_<k>`).
 - **`WadooSite`** (`wadoo_site.gd`, an `NpcSite`): `frame()` is the place node's; `alive()` while it
   exists; `up_at` away from the world's centre; `ground(p)` bilinear on a 1 m grid cached from
   `PlaceField.ground_fn`; `route` is the paths' plus a last stretch (`LAST_STRETCH` 1.2 m) onto a spot

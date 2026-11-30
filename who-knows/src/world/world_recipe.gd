@@ -106,6 +106,44 @@ func plan() -> WorldPlan:
 	_plan_lock.unlock()
 	return out
 
+## The places this world's plan makes for itself: the wild oases (WorldPlan.wild),
+## best site first, then the canyon groves (WorldPlan.groves); empty when it has
+## no plan. They are copies, on the body `body_id`, with the
+## body in the id (the plan's `wild_0` is `wild_p3_0` here), so ids stay unique
+## across a system's desert worlds and the same every run (the hands' `taken`
+## is saved by place id), and the built plan is never written.
+func generated_places(body_id: StringName) -> Array[PlaceDesign]:
+	var out: Array[PlaceDesign] = []
+	var p := plan()
+	if p == null:
+		return out
+	for o: Dictionary in p.wild:
+		var made: PlaceDesign = o["place"]
+		var place := PlaceDesign.new()
+		place.id = StringName(String(made.id).replace("wild_", "wild_%s_" % body_id))
+		place.name = made.name
+		place.body_id = body_id
+		place.lat = made.lat
+		place.lon = made.lon
+		place.heading = made.heading
+		place.beacon = made.beacon
+		place.generated_layout = made.generated_layout
+		out.append(place)
+	for g: Dictionary in p.groves:
+		var made: PlaceDesign = g["place"]
+		var place := PlaceDesign.new()
+		place.id = StringName(String(made.id).replace("grove_", "grove_%s_" % body_id))
+		place.name = made.name
+		place.body_id = body_id
+		place.lat = made.lat
+		place.lon = made.lon
+		place.heading = made.heading
+		place.beacon = made.beacon
+		place.generated_layout = made.generated_layout
+		place.load_within = made.load_within
+		out.append(place)
+	return out
+
 ## Starts building this world's plan on a worker thread, and returns the task
 ## to wait on (WorkerThreadPool.wait_for_task_completion), or -1 when there is
 ## nothing to start: not a planned desert, or its plan is already built. The

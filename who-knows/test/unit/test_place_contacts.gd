@@ -95,6 +95,6 @@ func test_no_beacon_without_one() -> void:
 	var design := SystemDesign.from_data({"seed": 4242, "bodies": {str(planet.id): {
 		"places": [{"id": "camp", "name": "CAMP", "lat": 10.0, "lon": 20.0, "heading": 0.0, "beacon": false}]}}}, "test")
 	var system := SystemRecipe.with_design(4242, design)
-	assert_eq(system.places().size(), 1)
+	assert_eq(system.places().filter(func(p): return p.generated_layout.is_empty()).size(), 1, "the one designed place; wild oases and groves are generated")
 	var none := PlaceContacts.new(system)
 	assert_eq(none.contacts(system.body(planet.id).point, 1.0e9, 0.0).size(), 0)

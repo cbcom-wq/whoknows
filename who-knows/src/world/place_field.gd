@@ -23,6 +23,8 @@ signal place_built(id: StringName, node: Node3D)
 
 const LOAD_WITHIN := 8000.0
 const FREE_BEYOND := 10000.0
+## A place with its own `load_within` is freed this far past it, m.
+const FREE_EXTRA := 400.0
 
 ## How far out from a pool's centre the shore is looked for, m, and the step it
 ## is looked for in.
@@ -31,6 +33,11 @@ const SHORE_STEP := 0.25
 ## The water disc reaches this far past the shore, m: under the ground there,
 ## so the disc's facets never leave a gap at the bank.
 const SHORE_LAP := 0.6
+## A natural pool's shore (its layout's `natural`, Task 27a: a wild pool) is
+## found on SHORE_BEARINGS bearings, each to within SHORE_STEP halved
+## SHORE_SPLITS times.
+const SHORE_BEARINGS := 48
+const SHORE_SPLITS := 5
 ## Metres between the stones of a path, and between the joints of the pump's pipe.
 const STONE_STEP := 0.9
 const PIPE_STEP := 1.5
@@ -63,6 +70,24 @@ var _places: Array[PlaceDesign] = []
 ## Place id -> the UniversePoint of the place on its floor (made on first use).
 var _points := {}
 var _loaded := {}   # StringName id -> Node3D
+## Where the focus was at the last full pass of update(), and the least distance it
+## must travel from there before any place can need loading or freeing (no place
+## can: a place `slack` metres from its trigger needs the focus to move that far).
+var _pass_at: UniversePoint = null
+var _pass_slack := 0.0
+var _pass_loaded := 0
+## The places still being built (_grow), oldest first: jobs {node, id, step, ...},
+## where step(job, deadline) works on the job until the clock (Time.get_ticks_usec)
+## reaches `deadline` and says whether it is done. A grove grows PALM_BATCH palms a
+## physics tick (about 9 ms for six palms, of a 12 ms frame); a wild oasis
+## (_wild_step: 0.6 to 1.6 s of work on WADIS, the final review found, built in
+## one frame) works BUILD_MS a tick, a piece at a time.
+var _growing: Array[Dictionary] = []
+const PALM_BATCH := 2
+const BUILD_MS := 3.0
+## A wild oasis's green is laid this many ground triangles a piece.
+const GREEN_SLICE := 64
+enum WildStage { SHORE, WATER, PIECES, RING, GROUND, GREEN, DONE }
 ## Place id -> {item id: true}: what the hands have taken from each place, and
 ## which is never put back (saved as the part "places").
 var _taken := {}
@@ -78,9 +103,31 @@ func setup(p_universe: Universe, p_system: SystemRecipe, p_whereabouts: Whereabo
 	whereabouts = p_whereabouts
 	catalog = p_catalog
 	_places = system.places()
+	_pass_at = null
 
 func _physics_process(_delta: float) -> void:
 	update()
+	_grow()
+
+## Works on the oldest place still being built, for BUILD_MS at most past its first
+## piece; a place freed meanwhile, or freed and loaded again (its node not the one
+## loaded now), is dropped.
+func _grow() -> void:
+	var deadline := Time.get_ticks_usec() + int(BUILD_MS * 1000.0)
+	while not _growing.is_empty():
+		var job: Dictionary = _growing[0]
+		var node: Node3D = job["node"]
+		if not is_instance_valid(node) or _loaded.get(job["id"]) != node:
+			_growing.pop_front()
+			continue
+		if (job["step"] as Callable).call(job, deadline):
+			_growing.pop_front()
+		return
+
+## The place `id` is loaded and still being built (a grove's palms, a wild oasis).
+func building(id: StringName) -> bool:
+	var node := loaded(id)
+	return node != null and _growing.any(func(j: Dictionary) -> bool: return j["node"] == node)
 
 ## Loads each place within LOAD_WITHIN of the focus and frees one beyond
 ## FREE_BEYOND.
@@ -88,16 +135,29 @@ func update() -> void:
 	if universe == null or not is_instance_valid(universe.focus) or not universe.focus.is_inside_tree():
 		return
 	var focus := universe.to_universe(universe.focus.global_position)
+	if _pass_at != null and _pass_loaded == _loaded.size() and focus.minus(_pass_at).length() < _pass_slack:
+		return
+	_pass_at = focus
+	_pass_slack = INF
 	for place in _places:
 		var body := system.body(place.body_id)
 		if body == null or body.recipe == null:
 			continue
 		var far := focus.minus(_point_of(place, body)).length()
+		var within := LOAD_WITHIN if place.load_within <= 0.0 else place.load_within
+		var beyond := FREE_BEYOND if place.load_within <= 0.0 else place.load_within + FREE_EXTRA
 		if _loaded.has(place.id):
-			if far > FREE_BEYOND:
+			if far > beyond:
 				_free(place.id)
-		elif far <= LOAD_WITHIN:
+				_pass_slack = minf(_pass_slack, far - within)
+			else:
+				_pass_slack = minf(_pass_slack, beyond - far)
+		elif far <= within:
 			_load(place, body)
+			_pass_slack = minf(_pass_slack, beyond - far)
+		else:
+			_pass_slack = minf(_pass_slack, far - within)
+	_pass_loaded = _loaded.size()
 
 ## `id`'s node, or null when it is not loaded.
 func loaded(id: StringName) -> Node3D:
@@ -148,10 +208,17 @@ func _free(id: StringName) -> void:
 func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	var terrain := whereabouts.terrain_of(body)
 	var layout := place.layout()
+	if place.load_within > 0.0:
+		_start_grove(place, terrain, layout, node)
+		return
+	if not place.generated_layout.is_empty():
+		_growing.append(_wild_job(place, terrain, layout, node))
+		return
 	var water_radius := 0.0
 	if layout.has("pool"):
 		water_radius = _build_pool(place, terrain, layout["pool"], node)
-	# the water's edge, for those who walk the place (WadooSite)
+	# the water's edge, for those who walk the place (WadooSite); round a
+	# natural pool, the mean of its shore (its meta `shore` holds every bearing's)
 	node.set_meta(&"water_radius", water_radius)
 	_build_village(place, terrain, layout, node, water_radius)
 	if layout.has("ledge"):
@@ -159,17 +226,173 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	_build_tracks(place, terrain, layout, node)
 	_build_items(place, terrain, layout, node)
 
+## A grove (a place with its own `load_within`): palms and nothing else, standing on
+## the ground of their layout points like a village's, built a batch a tick (_grow).
+func _start_grove(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> void:
+	node.set_meta(&"water_radius", 0.0)
+	var trunks := _solid_body(node, "Palms")
+	_growing.append({"node": node, "id": place.id, "step": _grove_step, "ground": ground_fn(place, terrain),
+		"palms": layout.get("palms", []), "next": 0, "trunks": trunks})
+
+## A grove's next PALM_BATCH palms, one kit "Palms<first>"; true when all are grown.
+func _grove_step(job: Dictionary, _deadline: int) -> bool:
+	var node: Node3D = job["node"]
+	var palms: Array = job["palms"]
+	var from: int = job["next"]
+	var to := mini(from + PALM_BATCH, palms.size())
+	var holder := Node3D.new()
+	holder.name = "Palms%d" % from
+	node.add_child(holder)
+	var kit := OasisLooks.kit_under(holder)
+	var ground: Callable = job["ground"]
+	var trunks: StaticBody3D = job["trunks"]
+	for i in range(from, to):
+		var f := Transform3D(Basis.IDENTITY, ground.call(float(palms[i][0]), float(palms[i][1])))
+		var variety := float((i * 37 + 13) % 100) / 100.0
+		OasisLooks.palm(kit, f, variety)
+		trunks.add_child(OasisLooks.palm_collider(f, variety))
+	kit.commit()
+	job["next"] = to
+	return to >= palms.size()
+
+## A wild oasis (a generated place, WildOasis: a natural pool, palms, a grass ring
+## and the green under it, maybe ruins) as a job for _grow (the final review, I2:
+## built at once it cost 0.6 to 1.6 s of one frame on WADIS). Its pieces, in the
+## order _build makes Wadoo's: the pool's shore a bearing a piece, then its water;
+## each palm, each ruin's wall run and each heap of rubble a piece (the Village);
+## the grass ring a tuft or a tile a piece (OasisLooks.GrassRing); the green's
+## ground a grid point or a row a piece (GroundTriangles), then the green laid
+## GREEN_SLICE triangles a piece and made last. Built over ticks or at once (a
+## deadline never reached), it comes out the same.
+func _wild_job(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> Dictionary:
+	var water := _pool_of(place, terrain, layout["pool"])
+	return {"node": node, "id": place.id, "step": _wild_step, "place": place, "terrain": terrain,
+		"layout": layout, "stage": WildStage.SHORE, "next": 0, "centre": water["centre"], "level": water["level"],
+		"ground": water["ground"], "shore": PackedFloat64Array(), "last": 0.0}
+
+## Works on a wild oasis's job, a piece at a time, until the clock reaches
+## `deadline` (at least one piece); true when it is whole. A ruin's piece (a wall
+## run or a heap of rubble: 5 to 10 ms on WADIS) is built in a step of its own,
+## never after other pieces.
+func _wild_step(job: Dictionary, deadline: int) -> bool:
+	var first := true
+	while job["stage"] != WildStage.DONE:
+		var alone := _wild_alone(job)
+		if alone and not first:
+			break
+		_wild_piece(job, deadline)
+		first = false
+		if alone or Time.get_ticks_usec() >= deadline:
+			break
+	return job["stage"] == WildStage.DONE
+
+## The job's next piece is a ruin's, built alone.
+static func _wild_alone(job: Dictionary) -> bool:
+	return job["stage"] == WildStage.PIECES and int(job["next"]) >= int(job["ruins_from"]) \
+		and int(job["next"]) < (job["pieces"] as Array).size()
+
+func _wild_piece(job: Dictionary, deadline: int) -> void:
+	var place: PlaceDesign = job["place"]
+	var terrain: WorldTerrain = job["terrain"]
+	var layout: Dictionary = job["layout"]
+	var node: Node3D = job["node"]
+	var k: int = job["next"]
+	match job["stage"]:
+		WildStage.SHORE:
+			var shore: PackedFloat64Array = job["shore"]
+			job["last"] = _shore_bearing(job["ground"], job["centre"], job["level"], k, job["last"])
+			shore.append(job["last"])
+			job["shore"] = shore
+			job["next"] = k + 1
+			if k + 1 >= SHORE_BEARINGS:
+				job["stage"] = WildStage.WATER
+		WildStage.WATER:
+			var water_radius := _natural_water(job["shore"], job["centre"], job["level"], job["ground"], node)
+			node.set_meta(&"water_radius", water_radius)
+			job["water_radius"] = water_radius
+			job["village"] = _village_start(node)
+			job["pieces"] = _wild_pieces(place, terrain, layout, node, job["village"])
+			job["ruins_from"] = (layout.get("palms", []) as Array).size()
+			job["next"] = 0
+			job["stage"] = WildStage.PIECES
+		WildStage.PIECES:
+			var pieces: Array[Callable] = job["pieces"]
+			if k < pieces.size():
+				pieces[k].call()
+				job["next"] = k + 1
+			else:
+				_village_finish(job["village"])
+				var ring := _ring_of(place, terrain, layout, node)
+				job["ring"] = ring
+				job["tufts"] = OasisLooks.GrassRing.new(Transform3D(Basis.IDENTITY, ring["centre"]), ring["axes"],
+					job["water_radius"], ring["inner"], hash(String(place.id)), ring["floor_of"],
+					job["village"]["avoid"], ring["shore"])
+				job["stage"] = WildStage.RING
+		WildStage.RING:
+			var tufts: OasisLooks.GrassRing = job["tufts"]
+			if tufts.step(deadline):
+				node.add_child(tufts.ring)
+				var centre: Vector3 = job["ring"]["centre"]
+				job["triangles"] = GroundTriangles.new(place, terrain, centre.x, -centre.z,
+					_green_reach(job["ring"]["axes"]), GREEN_COARSER)
+				job["stage"] = WildStage.GROUND
+		WildStage.GROUND:
+			var triangles: GroundTriangles = job["triangles"]
+			if triangles.step(deadline):
+				job["green"] = _green_kit(node)
+				job["laid"] = PackedVector3Array()
+				job["next"] = 0
+				job["stage"] = WildStage.GREEN
+		WildStage.GREEN:
+			var all: Array = (job["triangles"] as GroundTriangles).triangles
+			var laid: PackedVector3Array = job["laid"]
+			if k < all.size():
+				var ring: Dictionary = job["ring"]
+				laid.append_array(OasisLooks.green_patch(job["green"], all.slice(k, k + GREEN_SLICE), ring["centre"],
+					ring["axes"], job["water_radius"], hash(String(place.id)), ring["shore"]))
+				job["laid"] = laid
+				job["next"] = k + GREEN_SLICE
+			else:
+				_green_done(job["green"], laid)
+				job["stage"] = WildStage.DONE
+
+## A wild oasis's village pieces, each a Callable that builds one into the village
+## `v` (_village_start): every palm, then every ruin's wall run (`yards`) and heap
+## of rubble, as _build_village and _build_brick make them.
+func _wild_pieces(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D,
+		v: Dictionary) -> Array[Callable]:
+	var pieces: Array[Callable] = []
+	var palms: Array = layout.get("palms", [])
+	if not palms.is_empty():
+		var trunks := _solid_body(node, "Palms")
+		var ground := ground_fn(place, terrain)
+		for i in palms.size():
+			pieces.append(_village_palm.bind(v, trunks, ground, palms, i))
+	var yards: Array = layout.get("yards", [])
+	var rubble: Array = layout.get("rubble", [])
+	if not yards.is_empty() or not rubble.is_empty():
+		var brick := _solid_body(node, "Brick")
+		node.set_meta(&"rooms", {})
+		var add := func(shapes: Array[CollisionShape3D]) -> void:
+			for c in shapes:
+				brick.add_child(c)
+		for k in yards.size():
+			pieces.append(_brick_yard.bind(place, terrain, yards[k], k, v["kit"], add, v["mark"], v["avoid"]))
+		for k in rubble.size():
+			pieces.append(_brick_rubble.bind(place, terrain, rubble[k], k, v["kit"], v["mark"]))
+	return pieces
+
 ## The pool: its water, a flat faceted disc at its level, and the area that
 ## slows you in it. Returns the water's edge: how far from the pool's centre
-## the ground comes up to the water level, m.
+## the ground comes up to the water level, m. A natural pool (its `natural`,
+## Task 27a) is _build_natural_pool's.
 func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, node: Node3D) -> float:
-	var at: Array = pool.get("at", [0, 0])
-	var east := float(at[0])
-	var north := float(at[1])
-	var level := floor_at(place, terrain, east, north).y + float(pool.get("level", -0.3))
-	var ground := func(x_z: Vector2) -> float:
-		return on_ground(place, terrain, x_z.x, -x_z.y).y
-	var centre := Vector2(east, -north)
+	var water := _pool_of(place, terrain, pool)
+	var centre: Vector2 = water["centre"]
+	var level: float = water["level"]
+	var ground: Callable = water["ground"]
+	if bool(pool.get("natural", false)):
+		return _build_natural_pool(centre, level, ground, node)
 	var shore := 0.0
 	while shore < SHORE_SEARCH and float(ground.call(centre + Vector2(shore, 0.0))) < level:
 		shore += SHORE_STEP
@@ -181,6 +404,87 @@ func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, no
 	kit.commit()
 	node.add_child(PoolWater.make(centre, shore + SHORE_LAP, level, ground))
 	return shore
+
+## A layout's `pool` in its place's frame: {"centre": its middle (x, z), "level":
+## its water's height, "ground": Callable(x_z) -> the ground's height there}.
+static func _pool_of(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary) -> Dictionary:
+	var at: Array = pool.get("at", [0, 0])
+	var east := float(at[0])
+	var north := float(at[1])
+	var ground := func(x_z: Vector2) -> float:
+		return on_ground(place, terrain, x_z.x, -x_z.y).y
+	return {"centre": Vector2(east, -north), "ground": ground,
+		"level": floor_at(place, terrain, east, north).y + float(pool.get("level", -0.3))}
+
+## A natural pool (Task 27a: a wild pool, whose basin is stretched and wobbled):
+## its shore found on every bearing (shore_of), then its water (_natural_water).
+## Returns the mean of the shore (the place's `water_radius`).
+func _build_natural_pool(centre: Vector2, level: float, ground: Callable, node: Node3D) -> float:
+	return _natural_water(shore_of(ground, centre, level), centre, level, ground, node)
+
+## A natural pool's water round its `shore`: a faceted fan out to it at its level
+## reaching SHORE_LAP past it each way (OasisLooks.water_outline), and the area
+## that slows you in it out to its farthest. The shore is kept as the place's
+## meta `shore` (bearing k at TAU k / SHORE_BEARINGS from x toward z, as
+## OasisLooks.shore_at reads it), where the green and the tufts come down to it.
+## Returns the mean of the shore.
+func _natural_water(shore: PackedFloat64Array, centre: Vector2, level: float, ground: Callable, node: Node3D) -> float:
+	var reach := PackedFloat64Array()
+	var mean := 0.0
+	for s in shore:
+		reach.append(s + SHORE_LAP)
+		mean += s
+	mean /= shore.size()
+	var holder := Node3D.new()
+	holder.name = "Pool"
+	node.add_child(holder)
+	var kit := OasisLooks.kit_under(holder)
+	OasisLooks.water_outline(kit, Transform3D(Basis.IDENTITY, Vector3(centre.x, level, centre.y)), reach)
+	kit.commit()
+	var farthest := 0.0
+	for r in reach:
+		farthest = maxf(farthest, r)
+	node.add_child(PoolWater.make(centre, farthest, level, ground))
+	node.set_meta(&"shore", shore)
+	return mean
+
+## How far out from `centre` (x, z in a place's frame) the ground `ground(x_z)`
+## first comes up to `level` on each of SHORE_BEARINGS bearings (bearing k at
+## TAU k / SHORE_BEARINGS from x toward z), m, to SHORE_STEP / 2^SHORE_SPLITS
+## (never short of it: the ground there is at or over the level). Each bearing
+## is bracketed from the last's shore by SHORE_STEP, out or in, then halved, so
+## a pool costs a few hundred heights, not a march from the middle each way.
+static func shore_of(ground: Callable, centre: Vector2, level: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var last := 0.0
+	for k in SHORE_BEARINGS:
+		last = _shore_bearing(ground, centre, level, k, last)
+		out.append(last)
+	return out
+
+## shore_of's bearing `k`, bracketed from `last`, the bearing before's shore.
+static func _shore_bearing(ground: Callable, centre: Vector2, level: float, k: int, last: float) -> float:
+	var theta := TAU * k / SHORE_BEARINGS
+	var way := Vector2(cos(theta), sin(theta))
+	# [wet, dry]: under the level at `wet` (or the middle), at or over it at `dry`.
+	var wet := last
+	var dry := last
+	if float(ground.call(centre + way * last)) < level:
+		while dry < SHORE_SEARCH and float(ground.call(centre + way * dry)) < level:
+			wet = dry
+			dry += SHORE_STEP
+	else:
+		while wet > 0.0 and float(ground.call(centre + way * wet)) >= level:
+			dry = wet
+			wet = maxf(wet - SHORE_STEP, 0.0)
+	if wet < dry:
+		for i in SHORE_SPLITS:
+			var mid := (wet + dry) * 0.5
+			if float(ground.call(centre + way * mid)) < level:
+				wet = mid
+			else:
+				dry = mid
+	return dry
 
 ## The green and the village outside: palms (trunks solid), the grass ring,
 ## gardens, the pump and its pipe, the path, the brick shells (Rework 1: twelve,
@@ -195,29 +499,15 @@ func _build_pool(place: PlaceDesign, terrain: WorldTerrain, pool: Dictionary, no
 func _build_village(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D,
 		water_radius: float) -> void:
 	var ground := ground_fn(place, terrain)
-	var holder := Node3D.new()
-	holder.name = "Village"
-	node.add_child(holder)
-	var kit := OasisLooks.kit_under(holder)
-	kit.keep_arrays = true
-	var avoid: Array[Vector3] = []
-	var marks := []
-	var mark := func(kind: String, id: String, from: int, floor_y := NAN, more := {}) -> void:
-		marks.append([kind, id, from, kit.vertex_count(InteriorKit.Batch.SOLID), floor_y, more])
+	var v := _village_start(node)
+	var kit: InteriorKit = v["kit"]
+	var avoid: Array[Vector3] = v["avoid"]
+	var mark: Callable = v["mark"]
 	var palms: Array = layout.get("palms", [])
 	if not palms.is_empty():
-		var trunks := StaticBody3D.new()
-		trunks.name = "Palms"
-		trunks.collision_layer = BodyProxy.LAYER
-		trunks.collision_mask = 0
-		node.add_child(trunks)
+		var trunks := _solid_body(node, "Palms")
 		for i in palms.size():
-			var from := kit.vertex_count(InteriorKit.Batch.SOLID)
-			var f := Transform3D(Basis.IDENTITY, ground.call(float(palms[i][0]), float(palms[i][1])))
-			var variety := float((i * 37 + 13) % 100) / 100.0
-			OasisLooks.palm(kit, f, variety)
-			trunks.add_child(OasisLooks.palm_collider(f, variety))
-			mark.call("palm", "palm_%d" % i, from)
+			_village_palm(v, trunks, ground, palms, i)
 	var gardens: Array = layout.get("gardens", [])
 	for i in gardens.size():
 		var g: Dictionary = gardens[i]
@@ -282,53 +572,108 @@ func _build_village(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionar
 		OasisLooks.path(kit, stones, float(path.get("width", 1.4)))
 		mark.call("path", "path", from)
 	_build_brick(place, terrain, layout, node, kit, mark, avoid)
+	_village_finish(v)
+	if layout.has("grass_ring") and layout.has("pool"):
+		var ring := _ring_of(place, terrain, layout, node)
+		node.add_child(OasisLooks.grass_ring(Transform3D(Basis.IDENTITY, ring["centre"]), ring["axes"], water_radius,
+			ring["inner"], hash(String(place.id)), ring["floor_of"], avoid, ring["shore"]))
+		_build_green(place, terrain, node, ring["centre"], ring["axes"], water_radius, ring["shore"])
+
+## The village's holder "Village" under `node`, its kit (one for every solid) and
+## what _build_village keeps as it goes: {"holder", "kit", "marks" (each piece's
+## [kind, id, first vertex, last, floor, more]), "mark": Callable(kind, id, first
+## vertex, floor = NAN, more = {}) that marks the piece just built, "avoid": the
+## circles the grass keeps out of, [x, z, radius]}.
+static func _village_start(node: Node3D) -> Dictionary:
+	var holder := Node3D.new()
+	holder.name = "Village"
+	node.add_child(holder)
+	var kit := OasisLooks.kit_under(holder)
+	kit.keep_arrays = true
+	var avoid: Array[Vector3] = []
+	var marks := []
+	var mark := func(kind: String, id: String, from: int, floor_y := NAN, more := {}) -> void:
+		marks.append([kind, id, from, kit.vertex_count(InteriorKit.Batch.SOLID), floor_y, more])
+	return {"holder": holder, "kit": kit, "marks": marks, "mark": mark, "avoid": avoid}
+
+## Palm `i` of `palms` ([east, north] each) into the village `v`, on `ground`
+## (ground_fn), its trunk solid on `trunks`.
+static func _village_palm(v: Dictionary, trunks: StaticBody3D, ground: Callable, palms: Array, i: int) -> void:
+	var kit: InteriorKit = v["kit"]
+	var from := kit.vertex_count(InteriorKit.Batch.SOLID)
+	var f := Transform3D(Basis.IDENTITY, ground.call(float(palms[i][0]), float(palms[i][1])))
+	var variety := float((i * 37 + 13) % 100) / 100.0
+	OasisLooks.palm(kit, f, variety)
+	trunks.add_child(OasisLooks.palm_collider(f, variety))
+	(v["mark"] as Callable).call("palm", "palm_%d" % i, from)
+
+## The village `v` made: its kit committed, and each piece's kind, id, lowest
+## vertex and floor kept as the holder's meta `pieces`.
+static func _village_finish(v: Dictionary) -> void:
+	var kit: InteriorKit = v["kit"]
 	kit.commit()
 	var positions := PackedVector3Array()
 	if kit.arrays.has(InteriorKit.Batch.SOLID):
 		positions = kit.arrays[InteriorKit.Batch.SOLID][Mesh.ARRAY_VERTEX]
 	var pieces := []
-	for m: Array in marks:
+	for m: Array in v["marks"]:
 		var lowest := INF
-		for v in range(m[2], mini(m[3], positions.size())):
-			lowest = minf(lowest, positions[v].y)
+		for i in range(m[2], mini(m[3], positions.size())):
+			lowest = minf(lowest, positions[i].y)
 		var piece := {"kind": m[0], "id": m[1], "lowest": lowest}
 		if not is_nan(m[4]):
 			piece["floor"] = m[4]
 		piece.merge(m[5])
 		pieces.append(piece)
-	holder.set_meta(&"pieces", pieces)
-	if layout.has("grass_ring") and layout.has("pool"):
-		var ring: Dictionary = layout["grass_ring"]
-		var axes: Array = ring.get("axes", [36, 26])
-		var at: Array = layout["pool"].get("at", [0, 0])
-		var centre: Vector3 = ground.call(float(at[0]), float(at[1]))
-		var floor_of := func(x: float, z: float) -> float:
-			return (ground.call(x, -z) as Vector3).y
-		var size := Vector2(float(axes[0]), float(axes[1]))
-		node.add_child(OasisLooks.grass_ring(Transform3D(Basis.IDENTITY, centre),
-			size, water_radius, float(ring.get("inner", 1.5)), hash(String(place.id)), floor_of, avoid))
-		_build_green(place, terrain, node, centre, size, water_radius)
+	(v["holder"] as Node3D).set_meta(&"pieces", pieces)
+
+## The grass ring of a layout's `grass_ring` round its `pool`, in the place's
+## frame: {"centre": the pool's middle on the ground, "axes": the ring's ellipse,
+## "inner": how far past the water its tufts start, "floor_of": Callable(x, z) ->
+## the ground's height, "shore": a natural pool's shore by bearing (`node`'s meta
+## `shore`, _natural_water), or none}.
+static func _ring_of(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> Dictionary:
+	var ground := ground_fn(place, terrain)
+	var ring: Dictionary = layout["grass_ring"]
+	var axes: Array = ring.get("axes", [36, 26])
+	var at: Array = layout["pool"].get("at", [0, 0])
+	var floor_of := func(x: float, z: float) -> float:
+		return (ground.call(x, -z) as Vector3).y
+	return {"centre": ground.call(float(at[0]), float(at[1])), "axes": Vector2(float(axes[0]), float(axes[1])),
+		"inner": float(ring.get("inner", 1.5)), "floor_of": floor_of,
+		"shore": node.get_meta(&"shore", PackedFloat64Array())}
 
 ## The green patch under the grass ring: its own mesh "GreenPatch", lit as the
 ## ground is (BodyLook's material), laid on the finest ground's own triangles
 ## round the pool, raised where a coarser chunk's lie higher
-## (ground_triangles, GREEN_COARSER). Every vertex laid is kept as its meta
-## `laid` (a headless test reads them).
+## (ground_triangles, GREEN_COARSER), down to a natural pool's `shore` when
+## it has one. Every vertex laid is kept as its meta `laid` (a headless test
+## reads them).
 func _build_green(place: PlaceDesign, terrain: WorldTerrain, node: Node3D, centre: Vector3, axes: Vector2,
-		water_radius: float) -> void:
+		water_radius: float, shore := PackedFloat64Array()) -> void:
+	var kit := _green_kit(node)
+	var laid := OasisLooks.green_patch(kit, ground_triangles(place, terrain, centre.x, -centre.z, _green_reach(axes),
+		GREEN_COARSER), centre, axes, water_radius, hash(String(place.id)), shore)
+	_green_done(kit, laid)
+
+## How far either way of the pool's middle the green's ground is gathered, m.
+static func _green_reach(axes: Vector2) -> Vector2:
+	return axes * (1.0 + OasisLooks.green_spill()) + Vector2.ONE * GREEN_MARGIN
+
+## The green patch's holder "GreenPatch" under `node`, and its kit, lit as the ground is.
+static func _green_kit(node: Node3D) -> InteriorKit:
 	var holder := Node3D.new()
 	holder.name = "GreenPatch"
 	node.add_child(holder)
 	var kit := OasisLooks.kit_under(holder)
 	kit.materials[InteriorKit.Batch.SOLID] = BodyLook.material(false)
-	var reach := axes * (1.0 + OasisLooks.green_spill()) + Vector2.ONE * GREEN_MARGIN
-	var east := centre.x
-	var north := -centre.z
-	var laid := OasisLooks.green_patch(kit, ground_triangles(place, terrain, east, north, reach, GREEN_COARSER),
-		centre, axes, water_radius, hash(String(place.id)))
+	return kit
+
+## The green patch made, casting no shadow, every vertex `laid` kept as its holder's meta.
+static func _green_done(kit: InteriorKit, laid: PackedVector3Array) -> void:
 	for m in kit.commit():
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	holder.set_meta(&"laid", laid)
+	kit.root.set_meta(&"laid", laid)
 
 ## The ledge's dressing (Rework 2): the stair up its village side and the rocks
 ## at its foot (OasisLooks.ledge), on the ground its MESA stamp (the layout's
@@ -445,30 +790,12 @@ func _build_brick(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary,
 	node.set_meta(&"rooms", rooms)
 	var yards: Array = layout.get("yards", [])
 	for k in yards.size():
-		var from := kit.vertex_count(InteriorKit.Batch.SOLID)
-		var y: Dictionary = yards[k]
-		var run := PackedVector2Array()
-		for p: Array in y["points"]:
-			run.append(Vector2(float(p[0]), float(p[1])))
-		var points := wall_points(place, terrain, run)
-		var height := float(y.get("height", YARD_HEIGHT))
-		var variety := 0.17 + 0.23 * k
-		BrickShell.wall(kit, points, height, variety)
-		add.call(BrickShell.wall_shapes(points, height, variety))
-		_keep_grass_off(points, avoid)
-		mark.call("yard", str(y.get("id", "yard_%d" % k)), from)
+		_brick_yard(place, terrain, yards[k], k, kit, add, mark, avoid)
 	if wall.has("ring"):
 		_build_ring_wall(place, terrain, wall, node, kit, mark, avoid)
 	var rubble: Array = layout.get("rubble", [])
 	for k in rubble.size():
-		var from := kit.vertex_count(InteriorKit.Batch.SOLID)
-		var r: Dictionary = rubble[k]
-		var at: Array = r["at"]
-		var spread: Array = r.get("spread", [4, 4])
-		var f := Transform3D(Basis.IDENTITY, on_ground(place, terrain, float(at[0]), float(at[1])))
-		BrickShell.rubble(kit, f, Vector2(float(spread[0]), float(spread[1])), int(r.get("count", 30)), 0.43 + 0.1 * k,
-			_floor_in(place, terrain, f))
-		mark.call("rubble", "rubble_%d" % k, from)
+		_brick_rubble(place, terrain, rubble[k], k, kit, mark)
 	var sails: Array = layout.get("sails", [])
 	for k in sails.size():
 		var from := kit.vertex_count(InteriorKit.Batch.SOLID)
@@ -511,6 +838,33 @@ func _build_brick(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary,
 			var p := MemorialLilies.foot_of(Vector2(float(at[0]), float(at[1])), radius, k, stones)
 			feet.append(on_ground(place, terrain, p.x, p.y))
 		node.add_child(MemorialLilies.make(f, radius, stones, feet))
+
+## Yard wall `k`, `y` (its `points`, [east, north] each, and `height`), into `kit`,
+## its solids through `add`, the grass kept off it (`avoid`).
+static func _brick_yard(place: PlaceDesign, terrain: WorldTerrain, y: Dictionary, k: int, kit: InteriorKit,
+		add: Callable, mark: Callable, avoid: Array[Vector3]) -> void:
+	var from := kit.vertex_count(InteriorKit.Batch.SOLID)
+	var run := PackedVector2Array()
+	for p: Array in y["points"]:
+		run.append(Vector2(float(p[0]), float(p[1])))
+	var points := wall_points(place, terrain, run)
+	var height := float(y.get("height", YARD_HEIGHT))
+	var variety := 0.17 + 0.23 * k
+	BrickShell.wall(kit, points, height, variety)
+	add.call(BrickShell.wall_shapes(points, height, variety))
+	_keep_grass_off(points, avoid)
+	mark.call("yard", str(y.get("id", "yard_%d" % k)), from)
+
+## Heap of rubble `k`, `r` (its `at`, `spread` and `count`), into `kit`.
+static func _brick_rubble(place: PlaceDesign, terrain: WorldTerrain, r: Dictionary, k: int, kit: InteriorKit,
+		mark: Callable) -> void:
+	var from := kit.vertex_count(InteriorKit.Batch.SOLID)
+	var at: Array = r["at"]
+	var spread: Array = r.get("spread", [4, 4])
+	var f := Transform3D(Basis.IDENTITY, on_ground(place, terrain, float(at[0]), float(at[1])))
+	BrickShell.rubble(kit, f, Vector2(float(spread[0]), float(spread[1])), int(r.get("count", 30)), 0.43 + 0.1 * k,
+		_floor_in(place, terrain, f))
+	mark.call("rubble", "rubble_%d" % k, from)
 
 ## The ground under a wall's line `run` ([east, north] m), in the place's
 ## frame, about every WALL_STEP: where its foot goes.
@@ -862,117 +1216,13 @@ static func ground_fn(place: PlaceDesign, terrain: WorldTerrain) -> Callable:
 ## or over the finest's where the ground bends, and whose corners are at the
 ## detail they draw, TerrainChunkData.quad_m_of), so what lies on them lies
 ## on every one. The grid is the face's under the point; a rectangle across a
-## cube face's edge is not handled (the oasis is far from one). Pure.
+## cube face's edge is not handled (the oasis is far from one). Pure. All at
+## once: GroundTriangles works the same out a piece at a time.
 static func ground_triangles(place: PlaceDesign, terrain: WorldTerrain, east: float, north: float,
 		half: Vector2, coarser := 0) -> Array:
-	var depth := CubeSphere.depth_for(terrain.radius)
-	var fuv := CubeSphere.face_uv(place.local_dir(east, north, terrain.radius))
-	var face := int(fuv.x)
-	var last := (1 << depth) * CubeSphere.QUADS
-	var step := 2.0 / last
-	var gi := floori((fuv.y + 1.0) / step)
-	var gj := floori((fuv.z + 1.0) / step)
-	var inverse := place.frame().inverse()
-	var origin := origin_of(place, terrain)
-	# The rectangle in grid steps: one step along i and along j, in east and
-	# north metres, inverted at the rectangle's corners (the grid is near
-	# enough even over 100 m).
-	var p0 := _grid_corner(terrain, face, depth, gi, gj, inverse, origin)
-	var di := _grid_corner(terrain, face, depth, gi + 1, gj, inverse, origin) - p0
-	var dj := _grid_corner(terrain, face, depth, gi, gj + 1, inverse, origin) - p0
-	var to_grid := Transform2D(Vector2(di.x, -di.z), Vector2(dj.x, -dj.z), Vector2.ZERO).affine_inverse()
-	var lo := Vector2(INF, INF)
-	var hi := -lo
-	for sx in [-1.0, 1.0]:
-		for sy in [-1.0, 1.0]:
-			var g := to_grid * Vector2(east + sx * half.x - p0.x, north + sy * half.y + p0.z)
-			lo = lo.min(g)
-			hi = hi.max(g)
-	# The quads looked at, and every corner they and their coarser quads need,
-	# in one flat grid (a coarser chunk's grid points are every 2nd, 4th... of
-	# the finest's).
-	var m_most := 1 << coarser
-	var qi0 := maxi(gi + floori(lo.x) - 2, 0)
-	var qj0 := maxi(gj + floori(lo.y) - 2, 0)
-	var qi1 := mini(gi + ceili(hi.x) + 2, last)
-	var qj1 := mini(gj + ceili(hi.y) + 2, last)
-	var ci0 := floori(float(qi0) / m_most) * m_most
-	var cj0 := floori(float(qj0) / m_most) * m_most
-	var w := mini(ceili(float(qi1 + 1) / m_most) * m_most, last) - ci0 + 1
-	var h := mini(ceili(float(qj1 + 1) / m_most) * m_most, last) - cj0 + 1
-	var us := PackedFloat64Array()
-	for i in w:
-		us.append(_grid_uv(depth, ci0 + i))
-	var vs := PackedFloat64Array()
-	for j in h:
-		vs.append(_grid_uv(depth, cj0 + j))
-	var grid := PackedVector3Array()
-	grid.resize(w * h)
-	for j in h:
-		for i in w:
-			var d := CubeSphere.direction(face, us[i], vs[j])
-			grid[j * w + i] = inverse * (d * (terrain.radius + terrain.height_at(d)) - origin)
-	# Each corner raised, where it must be, onto the ground drawn up to
-	# `coarser` levels coarser: a coarser quad's diagonal runs along the
-	# finest's, so within a finest triangle the coarser ground is flat, and a
-	# triangle whose corners lie on or over it lies on or over it all through.
-	var raised := grid.duplicate()
-	var corners := PackedVector3Array()
-	corners.resize(w * h)
-	for level in range(1, coarser + 1):
-		var m := 1 << level
-		# The coarser chunks' own corners, every m'th of the finest's, at the
-		# detail they are drawn at (a coarser chunk leaves out detail its quads
-		# cannot show).
-		var q := TerrainChunkData.quad_m_of(terrain, depth - level)
-		for b in range(0, h, m):
-			for a in range(0, w, m):
-				var d := CubeSphere.direction(face, us[a], vs[b])
-				corners[b * w + a] = inverse * (d * (terrain.radius + terrain.height_at(d, q)) - origin)
-		for j in h:
-			for i in w:
-				var a := floori(float(i) / m) * m
-				var b := floori(float(j) / m) * m
-				if a + m >= w or b + m >= h:
-					continue
-				var p := grid[j * w + i]
-				var c00 := corners[b * w + a]
-				var c11 := corners[(b + m) * w + a + m]
-				var other := corners[b * w + a + m] if i - a >= j - b else corners[(b + m) * w + a]
-				var normal := (c11 - c00).cross(other - c00)
-				if absf(normal.y) > 1e-9:
-					var y := c00.y - (normal.x * (p.x - c00.x) + normal.z * (p.z - c00.z)) / normal.y
-					if y > raised[j * w + i].y:
-						raised[j * w + i] = Vector3(p.x, y, p.z)
-	var inside := PackedByteArray()
-	inside.resize(w * h)
-	for k in w * h:
-		var c := grid[k]
-		inside[k] = 1 if absf(c.x - east) <= half.x and absf(-c.z - north) <= half.y else 0
-	var out := []
-	for j in range(qj0 - cj0, mini(qj1 - cj0, h - 1)):
-		for i in range(qi0 - ci0, mini(qi1 - ci0, w - 1)):
-			var k := j * w + i
-			if inside[k] + inside[k + 1] + inside[k + w] + inside[k + w + 1] > 0:
-				out.append(PackedVector3Array([raised[k], raised[k + 1], raised[k + w + 1]]))
-				out.append(PackedVector3Array([raised[k], raised[k + w + 1], raised[k + w]]))
-	return out
-
-## Grid point `i`, `j` (counted over the whole face) of the finest chunks of
-## `face`, in a place's frame (`inverse` of its basis, `origin` its point on
-## the world's axes), worked out as the chunk holding it does: its rect's
-## start plus whole steps, at height_at.
-static func _grid_corner(terrain: WorldTerrain, face: int, depth: int, i: int, j: int, inverse: Basis,
-		origin: Vector3) -> Vector3:
-	var d := CubeSphere.direction(face, _grid_uv(depth, i), _grid_uv(depth, j))
-	return inverse * (d * (terrain.radius + terrain.height_at(d)) - origin)
-
-## The face coordinate of finest grid line `i`, as its chunk works it out.
-static func _grid_uv(depth: int, i: int) -> float:
-	var n := CubeSphere.QUADS
-	var c := clampi(floori(float(i) / n), 0, (1 << depth) - 1)
-	var rect := CubeSphere.node_rect(Vector4i(0, depth, c, 0))
-	return rect.x + (i - c * n) * (rect.z / n)
+	var job := GroundTriangles.new(place, terrain, east, north, half, coarser)
+	job.step(GroundTriangles.ALL)
+	return job.triangles
 
 ## The same point with any basin dug out of it: the level of the floor there
 ## (the stamps' FLATTENs), which a pool's water level is measured from.
@@ -995,7 +1245,7 @@ static func floor_height(terrain: WorldTerrain, d: Vector3) -> float:
 	var h := terrain.height_at(d)
 	for s in terrain.stamps:
 		if s.kind == TerrainStamp.Kind.BASIN:
-			h += s.dig(s.metres_from(d, terrain.radius))
+			h += s.dig(s.metres_from(d, terrain.radius), d)
 	return h
 
 static func _in_frame(place: PlaceDesign, terrain: WorldTerrain, from_centre: Vector3) -> Vector3:

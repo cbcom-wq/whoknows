@@ -18,7 +18,12 @@ var _out := ""
 var _fails := 0
 
 func _initialize() -> void:
-	_out = OS.get_cmdline_user_args()[0]
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty():
+		print("usage   godot --path who-knows --resolution 1280x720 --script <abs path>/test/probes/fleet_play.gd -- <abs out dir>")
+		quit(2)
+		return
+	_out = args[0]
 	var scene: Node = load("res://scenes/flight_test.tscn").instantiate()
 	scene.save_enabled = false
 	root.add_child(scene)

@@ -75,7 +75,12 @@ func test_the_oasis_is_placed() -> void:
 	# Rework 1, round 2: the floor, the pool's bank, the pad, the pool, the
 	# ledge, one under each of the five compounds and one under each of the three
 	# gardens; Rework 2: and the pool's level shore.
-	assert_eq(_terrain.stamps.size(), 14, "fourteen stamps")
+	var wild := 0
+	for s in _terrain.stamps:
+		if String(s.id).begins_with("wild_"):
+			wild += 1
+	assert_gt(wild, 0, "the wild oases' stamps are there too")
+	assert_eq(_terrain.stamps.size() - wild, 14, "Wadoo's own fourteen stamps")
 	var ids: Array[StringName] = [&"oasis_floor", &"pool_bank", &"pad", &"pool_shore", &"pool", &"ledge"]
 	var layout := _place.layout()
 	for s: Dictionary in layout.get("shells", []):

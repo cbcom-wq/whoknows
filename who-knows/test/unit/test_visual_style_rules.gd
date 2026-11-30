@@ -190,3 +190,20 @@ func test_the_grounds_easing_shader_is_the_only_exterior_shader():
 			shaders.append(file)
 	assert_eq(shaders, ["ground_ease.gdshader"],
 		"an exterior shader needs the owner's approval -- docs/design/visual-style.md §3.9")
+
+## A canyon's green floor draws the oasis's green linearised as the oasis kit does
+## (InteriorKit.solid), so it matches it (the guide, §2.2).
+func test_a_canyon_floor_is_drawn_as_the_oasis_green() -> void:
+	var t := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3").recipe)
+	var c: Dictionary = t.plan.shapes.canyons[0]
+	var path: PackedVector3Array = c.path
+	for i in range(2, path.size() - 2):
+		if t.ground_at(path[i], 0.0) == WorldTerrain.CANYON_GREEN:
+			var col := t.colour_at(path[i], 0.0, 10.0)
+			var linear := OasisPalette.GREEN_PATCH.srgb_to_linear()
+			var ok := false
+			for k in SpacePalette.SHADES.size():
+				ok = ok or col.is_equal_approx(SpacePalette.shade(linear, k))
+			assert_true(ok)
+			return
+	pending("canyon 0 has no green floor point")

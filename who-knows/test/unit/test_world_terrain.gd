@@ -844,3 +844,204 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 		for q: float in [5.0, 40.0, 300.0, 3000.0]:
 			var h := t.height_at(d, q)
 			assert_true(h >= t.lowest - 0.01 and h <= t.highest + 0.01, "%.1f m at a quad of %.0f m" % [h, q])
+
+## Green canyon floors (wadis land spec §9.1).
+const PINNED_HEIGHTS := [222.648, 275.984, 222.648, 275.563, 222.648, 275.86, 222.648, 276.102, 222.648, 275.526, 222.648, 275.981]
+
+## Each path point of WADIS's canyons whose floor is wide and lies clear of the
+## sea's damp band: [canyon, point, the point's direction].
+func _dry_floors(t: WorldTerrain) -> Array:
+	var out := []
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in range(2, path.size() - 2, 2):
+			if float(c.half_floor[i]) > WorldTerrain.CANYON_FLOOR_SAND * 3.0 \
+					and float(c.floor[i]) - t.plan.sea_level > WorldTerrain.DAMP_BAND.y + 5.0:
+				out.append([n, i, path[i]])
+	return out
+
+func test_a_canyon_floor_is_green():
+	var t := _wadis()
+	var floors := _dry_floors(t)
+	var seen := {}
+	var green := 0
+	var wrong := 0
+	for f: Array in floors:
+		var d: Vector3 = f[2]
+		if t.plan.keep_weight(d) > 0.0:
+			continue
+		seen[f[0]] = true
+		var g := t.ground_at(d, 0.0)
+		if g == WorldTerrain.CANYON_GREEN:
+			green += 1
+		else:
+			wrong += 1
+	gut.p("%d floor points on %d canyons: %d grass, %d not" % [green + wrong, seen.size(), green, wrong])
+	assert_gt(seen.size(), 1, "canyons with a dry, wide floor")
+	assert_gt(green, 20)
+	assert_eq(wrong, 0, "floor points not grass")
+	# Its colour is a green, not the sand's.
+	var d0: Vector3 = floors[0][2]
+	var col := t.colour_at(d0, 0.0, 10.0)
+	assert_gt(col.g, col.r, "green over red")
+
+## A point `m` metres from path point `i` of canyon `n`, across the floor.
+func _across(t: WorldTerrain, n: int, i: int, m: float) -> Vector3:
+	var path: PackedVector3Array = t.plan.shapes.canyons[n].path
+	var side := path[i].cross(path[i + 1] - path[i]).normalized()
+	var axis := path[i].cross(side).normalized()
+	return path[i].rotated(axis, m / t.radius)
+
+func test_the_floor_meets_the_walls_in_sand():
+	var t := _wadis()
+	var sand := 0
+	var middle := 0
+	var checked := 0
+	for f: Array in _dry_floors(t):
+		var c: Dictionary = t.plan.shapes.canyons[f[0]]
+		var half := float(c.half_floor[f[1]])
+		var edge := _across(t, f[0], f[1], half - 1.0)
+		if t.plan.keep_weight(edge) > 0.0 or t.plan.shapes.canyon_parts_at(edge, t.plan.map.cell_number(edge)).x >= INF:
+			continue
+		var parts := t.plan.shapes.canyon_parts_at(edge, t.plan.map.cell_number(edge))
+		if parts.x - parts.y > 0.0 or parts.x - parts.y < -WorldTerrain.CANYON_FLOOR_SAND:
+			continue
+		checked += 1
+		sand += 1 if t.ground_at(edge, 0.0) == &"ground_low" else 0
+		middle += 1 if t.ground_at(f[2], 0.0) == WorldTerrain.CANYON_GREEN else 0
+	gut.p("%d edge points: %d sand; %d centres green" % [checked, sand, middle])
+	assert_gt(checked, 20)
+	assert_eq(sand, checked, "edge points not sand")
+	assert_eq(middle, checked, "centres not green")
+	# On a coarse chunk whose band rule leaves the strip out, the floor is green to the wall's foot.
+	var f2: Array = _dry_floors(t)[0]
+	var half2 := float(t.plan.shapes.canyons[f2[0]].half_floor[f2[1]])
+	var edge2 := _across(t, f2[0], f2[1], half2 - 1.0)
+	var coarse: float = WorldTerrain.CANYON_FLOOR_SAND / WorldTerrain.BAND_QUADS * 1.1
+	assert_eq(t.ground_at(edge2, 0.0, coarse), WorldTerrain.CANYON_GREEN, "no sand strip on coarse quads")
+	var fine: float = WorldTerrain.CANYON_FLOOR_SAND / WorldTerrain.BAND_QUADS * 0.9
+	assert_eq(t.ground_at(edge2, 0.0, fine), &"ground_low", "the strip on fine quads")
+
+func test_a_canyon_mouth_on_the_beach_stays_damp():
+	var t := _wadis()
+	var beach := 0
+	var wet := 0
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in path.size():
+			var d := path[i]
+			if t.plan.keep_weight(d) > 0.0:
+				continue
+			var parts := t.plan.shapes.canyon_parts_at(d, t.plan.map.cell_number(d))
+			if parts.x - parts.y > 0.0:
+				continue
+			var h := t.height_at(d)
+			if h >= t.plan.sea_level - WorldTerrain.DAMP_BAND.x and h <= t.plan.sea_level + WorldTerrain.DAMP_BAND.y:
+				beach += 1
+				wet += 1 if t.ground_at(d, 0.0) == &"damp" else 0
+	gut.p("%d canyon floor points on the beach, %d damp" % [beach, wet])
+	assert_gt(beach, 0, "a canyon floor reaches the beach")
+	assert_eq(wet, beach)
+
+func test_the_walls_keep_their_colours():
+	var t := _wadis()
+	var c: Dictionary = t.plan.shapes.canyons[0]
+	var i := (c.path as PackedVector3Array).size() / 2
+	var kinds := {}
+	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+		if float(at[1]) > 0.0:
+			kinds[t.ground_at(at[0], 0.0)] = true
+	gut.p("canyon wall colours: %s" % [kinds.keys()])
+	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"))
+	assert_false(kinds.has(WorldTerrain.CANYON_GREEN), "no green on the walls")
+
+func test_heights_are_unchanged():
+	var t := _wadis()
+	var got := []
+	for f: Array in _dry_floors(t).filter(func(f): return f[1] % 3 == 0).slice(0, 6):
+		got.append(snappedf(t.height_at(f[2]), 0.001))
+		got.append(snappedf(t.height_at(_across(t, f[0], f[1], float(t.plan.shapes.canyons[f[0]].half_floor[f[1]]) + 40.0)), 0.001))
+	gut.p("PIN %s" % [got])
+	assert_eq(got.size(), PINNED_HEIGHTS.size())
+	for k in got.size():
+		assert_almost_eq(float(got[k]), float(PINNED_HEIGHTS[k]), 0.002, "pinned height %d" % k)
+
+func test_green_and_water_stay_well_under_a_quarter_of_wadis():
+	var t := _wadis()
+	var rng := RandomNumberGenerator.new(); rng.seed = 99
+	var green := 0
+	var wet := 0
+	var n := 20000
+	for k in n:
+		var d := _dir(rng)
+		green += 1 if t.ground_at(d, 0.0) == WorldTerrain.CANYON_GREEN else 0
+		wet += 1 if t.plan.sea_level > t.height_at(d) else 0
+	gut.p("WADIS green %.3f%%, under the sea %.1f%% of %d directions" % [100.0 * green / n, 100.0 * wet / n, n])
+	assert_lt(float(green + wet) / n, 0.25)
+
+## True if `c` is some shade (SpacePalette.SHADES) of `base`.
+func _is_a_shade_of(c: Color, base: Color) -> bool:
+	for k in SpacePalette.SHADES.size():
+		if c.is_equal_approx(SpacePalette.shade(base, k)):
+			return true
+	return false
+
+func test_a_wild_oasis_s_green_stamp_ground_is_the_straw_it_was():
+	# As at edcb876: the green stamp's ground is `grass`, drawn from the desert
+	# palette's straw (8f6420), not the canyons' green.
+	var t := WorldTerrain.new(_wadis_recipe_for_wild())
+	assert_gt(t.plan.wild.size(), 0)
+	for o in t.plan.wild:
+		var d: Vector3 = o.place.local_dir(0.0, 30.0, t.radius)
+		assert_eq(t.ground_at(d, 0.0), &"grass")
+		assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), Color("8f6420")), "straw shade")
+
+func _wadis_recipe_for_wild() -> WorldRecipe:
+	return SystemRecipe.from_seed(1337).body(&"p3").recipe
+
+func test_a_canyon_floor_is_the_oasis_s_green_as_the_oasis_renders_it():
+	var t := _wadis()
+	var floors := _dry_floors(t)
+	var d: Vector3 = floors[0][2]
+	assert_eq(t.ground_at(d, 0.0), WorldTerrain.CANYON_GREEN)
+	assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), OasisPalette.GREEN_PATCH.srgb_to_linear()),
+		"the oasis kit's linearised green (InteriorKit.solid)")
+
+func test_other_worlds_colours_are_their_palettes():
+	var rng := RandomNumberGenerator.new(); rng.seed = 5
+	for seed_i in [1, 7, 42, 200, 1337]:
+		var r := _recipe(seed_i)
+		if r.archetype == WorldRecipe.Archetype.DUNES:
+			continue
+		var t := WorldTerrain.new(r)
+		for k in 60:
+			var d := _dir(rng)
+			var g := t.ground_at(d, 0.0)
+			assert_ne(g, WorldTerrain.CANYON_GREEN)
+			assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), t.palette[g]), "seed %d" % seed_i)
+
+## The final review's T1: on a coarse chunk a plateau's terraces were averaged over
+## a climb worked out as (top - base) / (1 - u), which runs away as u nears 1 where
+## a plateau stands whole to the water (its base at the cliff's foot): at face 3,
+## u 1/16, v 1/8, a depth-1 chunk's grid point on WADIS (quad 2680 m), the ground
+## read -6.9e8 m. Every coarse chunk's ground stays within the terrain's bounds;
+## that point among them, and the chunks' grid points over every face.
+func test_a_coarse_chunk_s_plateau_stays_within_the_bounds():
+	var t := _wadis()
+	var depth_max := CubeSphere.depth_for(t.radius)
+	var d := CubeSphere.direction(3, 1.0 / 16.0, 1.0 / 8.0)
+	for depth in [1, 2, 3]:
+		var h := t.height_at(d, TerrainChunkData.quad_m_of(t, depth))
+		gut.p("face 3, u 1/16, v 1/8 at depth %d: %.2f m (the finest %.2f)" % [depth, h, t.height_at(d)])
+		assert_between(h, t.lowest, t.highest, "within the bounds at depth %d" % depth)
+	var worst := 0.0
+	for face in CubeSphere.FACES:
+		for i in 33:
+			for j in 33:
+				var at := CubeSphere.direction(face, -1.0 + i / 16.0, -1.0 + j / 16.0)
+				for depth in [1, 2, 3, depth_max - 2]:
+					var h := t.height_at(at, TerrainChunkData.quad_m_of(t, depth))
+					worst = maxf(worst, maxf(t.lowest - h, h - t.highest))
+	assert_lte(worst, 1.0, "no coarse ground past the bounds (worst %.1f m past)" % worst)

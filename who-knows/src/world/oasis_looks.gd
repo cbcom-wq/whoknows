@@ -21,6 +21,29 @@ static func water(kit: InteriorKit, f: Transform3D, radius: float) -> void:
 	var flat := Transform3D(f.basis * Basis(Vector3.RIGHT, -PI * 0.5), f.origin)
 	kit.disc(InteriorKit.Batch.SOLID, flat, radius, InteriorKit.solid(OasisPalette.WATER))
 
+## A natural pool's water (Task 27a: a wild pool): a flat, faceted fan in the
+## frame `f`'s horizontal plane, a triangle a bearing, reaching `reach[k]` on
+## bearing k (theta TAU k / reach.size() from the frame's x toward its z, as
+## shore_at reads it), in OasisPalette.WATER.
+static func water_outline(kit: InteriorKit, f: Transform3D, reach: PackedFloat64Array) -> void:
+	var n := reach.size()
+	var colour := InteriorKit.solid(OasisPalette.WATER)
+	var up := f.basis.y.normalized()
+	for k in n:
+		var a := TAU * k / n
+		var b := TAU * (k + 1) / n
+		kit.tri(InteriorKit.Batch.SOLID, f.origin, f * (Vector3(cos(a), 0.0, sin(a)) * reach[k]),
+			f * (Vector3(cos(b), 0.0, sin(b)) * reach[(k + 1) % n]), up, colour)
+
+## How far a natural pool's shore is from its middle at angle `theta` (in the
+## horizontal plane, from x toward z): `shore`'s bearings (bearing k at TAU k /
+## shore.size()), read straight between the two either side. Pure.
+static func shore_at(shore: PackedFloat64Array, theta: float) -> float:
+	var n := shore.size()
+	var t := fposmod(theta, TAU) / TAU * n
+	var k := mini(int(t), n - 1)
+	return lerpf(shore[k], shore[(k + 1) % n], t - k)
+
 # --- the green, the gardens, the pump and the path ----------------------------
 
 ## A palm's trunk is this many chunky drums, and its crown this many fronds,
@@ -55,6 +78,9 @@ const TUFT_FADE := 20.0
 ## Its shade changes in broad, faceted patches about PATCH_WAVE m across.
 const PATCH_PROUD := 0.025
 const PATCH_SHORE := 1.5
+## Round a natural pool (Task 27a: "no bare band") the patch comes down to the
+## water instead, running PATCH_WET m under its edge, where the water hides it.
+const PATCH_WET := 0.3
 const PATCH_WAVE := 9.0
 ## The outline's wobble: [lobes round the ring, share of the ellipse's reach]:
 ## broad lobes, and (Rework 2) finer bays and tongues.
@@ -193,66 +219,163 @@ static func green_spill() -> float:
 ## collision, one a TUFT_TILE tile, each fading out round TUFT_REACH from the
 ## eye. `floor_of(x, z)` is the ground height in the frame's own terms, where
 ## each tuft stands. No tuft stands within an `avoid` circle (x, z in the
-## frame, radius): a bed, the pump, a stone. Returns a Node3D "GrassRing"
-## holding the tiles; where each tuft stands is kept as its meta `tufts`.
+## frame, radius): a bed, the pump, a stone. Round a natural pool (Task 27a)
+## `shore` holds its water's edge by bearing (shore_at), and the tufts start
+## `inner` past that instead. Returns a Node3D "GrassRing" holding the tiles;
+## where each tuft stands is kept as its meta `tufts`.
 static func grass_ring(f: Transform3D, axes: Vector2, water_radius: float, inner: float,
-		seed: int, floor_of: Callable, avoid: Array[Vector3] = []) -> Node3D:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	var keep_out := water_radius + inner
-	var spill := 1.0 + green_spill()
-	var area := PI * axes.x * axes.y * spill * spill - PI * keep_out * keep_out
-	var tiles := {}   # Vector2i -> [transforms, colours]
-	var feet := PackedVector3Array()
-	for i in int(maxf(area, 0.0) * TUFTS_PER_M2):
-		var rho := sqrt(rng.randf()) * spill
-		var theta := rng.randf() * TAU
-		var offset := Vector3(axes.x * rho * cos(theta), 0.0, axes.y * rho * sin(theta))
-		var yaw := rng.randf() * TAU
-		var height := rng.randf_range(TUFT_HEIGHT.x, TUFT_HEIGHT.y)
-		var width := rng.randf_range(0.9, 1.4)
-		var k := rng.randi_range(0, SpacePalette.SHADES.size() - 1)
-		var keep := rng.randf()
-		var jitter := rng.randf_range(-FADE_JITTER, FADE_JITTER)
+		seed: int, floor_of: Callable, avoid: Array[Vector3] = [], shore := PackedFloat64Array()) -> Node3D:
+	var job := GrassRing.new(f, axes, water_radius, inner, seed, floor_of, avoid, shore)
+	job.step(GrassRing.ALL)
+	return job.ring
+
+## grass_ring worked out a piece at a time (the WADIS land plan's final review,
+## I2: a wild oasis's ring stands 3,000 to 9,000 tufts, each on the ground, too
+## much for one frame). Made with grass_ring's arguments; each step(deadline)
+## stands a tuft (or a stray or clump past the edge) or makes a tile, until the
+## clock (Time.get_ticks_usec) reaches `deadline`, always at least one, and says
+## when it is done; `ring` is then grass_ring's answer, the same however the work
+## was cut (one generator draws every roll, in the same order).
+class GrassRing:
+	extends RefCounted
+
+	## A deadline never reached: step(ALL) works to the end.
+	const ALL := 1 << 62
+
+	enum Stage { TUFTS, STRAYS, TILES, DONE }
+
+	## The Node3D "GrassRing", once done.
+	var ring: Node3D
+
+	var _f: Transform3D
+	var _axes: Vector2
+	var _inner: float
+	var _seed: int
+	var _floor_of: Callable
+	var _avoid: Array[Vector3]
+	var _shore: PackedFloat64Array
+	var _rng := RandomNumberGenerator.new()
+	var _keep_out: float
+	var _spill: float
+	var _count: int
+	var _tiles := {}   # Vector2i -> [transforms, colours]
+	var _feet := PackedVector3Array()
+	var _keys: Array = []
+	var _stage := Stage.TUFTS
+	var _next := 0
+
+	func _init(f: Transform3D, axes: Vector2, water_radius: float, inner: float, seed: int, floor_of: Callable,
+			avoid: Array[Vector3] = [], shore := PackedFloat64Array()) -> void:
+		_f = f
+		_axes = axes
+		_inner = inner
+		_seed = seed
+		_floor_of = floor_of
+		_avoid = avoid
+		_shore = shore
+		_rng.seed = seed
+		_keep_out = water_radius + inner
+		_spill = 1.0 + OasisLooks.green_spill()
+		var area := PI * axes.x * axes.y * _spill * _spill - PI * _keep_out * _keep_out
+		_count = int(maxf(area, 0.0) * TUFTS_PER_M2)
+
+	## Works until the clock reaches `deadline` (at least one piece); true when done.
+	func step(deadline: int) -> bool:
+		while _stage != Stage.DONE:
+			_piece()
+			if Time.get_ticks_usec() >= deadline:
+				break
+		return _stage == Stage.DONE
+
+	func _piece() -> void:
+		match _stage:
+			Stage.TUFTS:
+				if _next < _count:
+					_ring_tuft()
+				_next += 1
+				if _next >= _count:
+					_stage = Stage.STRAYS
+					_next = 0
+			Stage.STRAYS:
+				_stray(_next)
+				_next += 1
+				if _next >= STRAYS + STRAY_CLUMPS:
+					_stage = Stage.TILES
+					_next = 0
+					ring = Node3D.new()
+					ring.name = "GrassRing"
+					# Where each tuft stands, kept here too: a MultiMesh reads back nothing
+					# without a renderer (the headless tests).
+					ring.set_meta(&"tufts", _feet)
+					_keys = _tiles.keys()
+					_keys.sort()
+			Stage.TILES:
+				if _next < _keys.size():
+					ring.add_child(_tile(_keys[_next]))
+				_next += 1
+				if _next >= _keys.size():
+					_stage = Stage.DONE
+
+	## One roll of the ring's tufts: kept, or not, by where it falls.
+	func _ring_tuft() -> void:
+		var rho := sqrt(_rng.randf()) * _spill
+		var theta := _rng.randf() * TAU
+		var offset := Vector3(_axes.x * rho * cos(theta), 0.0, _axes.y * rho * sin(theta))
+		var yaw := _rng.randf() * TAU
+		var height := _rng.randf_range(TUFT_HEIGHT.x, TUFT_HEIGHT.y)
+		var width := _rng.randf_range(0.9, 1.4)
+		var k := _rng.randi_range(0, SpacePalette.SHADES.size() - 1)
+		var keep := _rng.randf()
+		var jitter := _rng.randf_range(-FADE_JITTER, FADE_JITTER)
 		var flat := Vector2(offset.x, offset.z)
-		var inside := green_reach(axes, flat.angle(), seed) - flat.length()
-		if flat.length() <= keep_out or inside < 0.0:
-			continue
+		var inside := OasisLooks.green_reach(_axes, flat.angle(), _seed) - flat.length()
+		var dry := _keep_out if _shore.is_empty() else OasisLooks.shore_at(_shore, flat.angle()) + _inner
+		if flat.length() <= dry or inside < 0.0:
+			return
 		# Thinner toward the edge, and drier.
 		var t := clampf(inside / TUFT_FADE_BAND, 0.0, 1.0)
 		if keep > TUFT_KEEP.x + TUFT_KEEP.y * t * t:
-			continue
-		_tuft(tiles, feet, f, offset, yaw, Vector3(width, height, width), _fade_colour(inside / GREEN_FADE + jitter,
-			OasisPalette.GRASS, k), avoid, floor_of)
-	# The strays past the edge: singles, and a few clumps.
-	for i in STRAYS + STRAY_CLUMPS:
-		var theta := rng.randf() * TAU
-		var out := lerpf(STRAY_OUT.x, STRAY_OUT.y, pow(rng.randf(), 1.5))
-		var r := green_reach(axes, theta, seed) + out
+			return
+		_tuft(offset, yaw, Vector3(width, height, width), OasisLooks._fade_colour(inside / GREEN_FADE + jitter,
+			OasisPalette.GRASS, k))
+
+	## Stray `i` past the edge: a single, or (the last STRAY_CLUMPS) a clump.
+	func _stray(i: int) -> void:
+		var theta := _rng.randf() * TAU
+		var out := lerpf(STRAY_OUT.x, STRAY_OUT.y, pow(_rng.randf(), 1.5))
+		var r := OasisLooks.green_reach(_axes, theta, _seed) + out
 		var middle := Vector2(cos(theta), sin(theta)) * r
-		var n := 1 if i < STRAYS else rng.randi_range(CLUMP_TUFTS.x, CLUMP_TUFTS.y)
+		var n := 1 if i < STRAYS else _rng.randi_range(CLUMP_TUFTS.x, CLUMP_TUFTS.y)
 		for j in n:
 			var p := middle
 			if n > 1:
-				p += Vector2.from_angle(rng.randf() * TAU) * CLUMP_RADIUS * sqrt(rng.randf())
-			var height := rng.randf_range(TUFT_HEIGHT.x, lerpf(TUFT_HEIGHT.x, TUFT_HEIGHT.y, 0.6))
-			var width := rng.randf_range(0.8, 1.2)
-			var colour := OasisPalette.GRASS_DRY_EDGE if rng.randf() < 0.7 else OasisPalette.GRASS_OLIVE
-			_tuft(tiles, feet, f, Vector3(p.x, 0.0, p.y), rng.randf() * TAU, Vector3(width, height, width),
-				InteriorKit.solid(SpacePalette.shade(colour, rng.randi_range(0, SpacePalette.SHADES.size() - 1))),
-				avoid, floor_of)
-	var ring := Node3D.new()
-	ring.name = "GrassRing"
-	## Where each tuft stands, kept here too: a MultiMesh reads back nothing
-	## without a renderer (the headless tests).
-	ring.set_meta(&"tufts", feet)
-	var keys := tiles.keys()
-	keys.sort()
-	for tile: Vector2i in keys:
-		var transforms: Array = tiles[tile][0]
-		var colours: Array = tiles[tile][1]
-		# Each tile's node at its tufts' middle, so the visibility range is
-		# measured to where its tufts are.
+				p += Vector2.from_angle(_rng.randf() * TAU) * CLUMP_RADIUS * sqrt(_rng.randf())
+			var height := _rng.randf_range(TUFT_HEIGHT.x, lerpf(TUFT_HEIGHT.x, TUFT_HEIGHT.y, 0.6))
+			var width := _rng.randf_range(0.8, 1.2)
+			var colour := OasisPalette.GRASS_DRY_EDGE if _rng.randf() < 0.7 else OasisPalette.GRASS_OLIVE
+			_tuft(Vector3(p.x, 0.0, p.y), _rng.randf() * TAU, Vector3(width, height, width),
+				InteriorKit.solid(SpacePalette.shade(colour, _rng.randi_range(0, SpacePalette.SHADES.size() - 1))))
+
+	## One tuft at `offset` in the frame into its tile (unless it stands in an
+	## `avoid` circle), on the ground `floor_of` gives.
+	func _tuft(offset: Vector3, yaw: float, scale: Vector3, colour: Color) -> void:
+		var at: Vector3 = _f * offset
+		for a in _avoid:
+			if Vector2(at.x - a.x, at.z - a.y).length() < a.z:
+				return
+		at.y = float(_floor_of.call(at.x, at.z))
+		var tile := Vector2i(floori(offset.x / TUFT_TILE), floori(offset.z / TUFT_TILE))
+		if not _tiles.has(tile):
+			_tiles[tile] = [[], []]
+		_tiles[tile][0].append(Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), at))
+		_tiles[tile][1].append(colour)
+		_feet.append(at)
+
+	## The tufts of `tile` as one MultiMesh, its node at their middle, so the
+	## visibility range is measured to where its tufts are.
+	func _tile(tile: Vector2i) -> MultiMeshInstance3D:
+		var transforms: Array = _tiles[tile][0]
+		var colours: Array = _tiles[tile][1]
 		var middle := Vector3.ZERO
 		for t: Transform3D in transforms:
 			middle += t.origin
@@ -276,24 +399,7 @@ static func grass_ring(f: Transform3D, axes: Vector2, water_radius: float, inner
 		inst.visibility_range_end = TUFT_REACH
 		inst.visibility_range_end_margin = TUFT_FADE
 		inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		ring.add_child(inst)
-	return ring
-
-## One tuft at `offset` in `f`'s frame into its tile (unless it stands in an
-## `avoid` circle), on the ground `floor_of` gives.
-static func _tuft(tiles: Dictionary, feet: PackedVector3Array, f: Transform3D, offset: Vector3, yaw: float,
-		scale: Vector3, colour: Color, avoid: Array[Vector3], floor_of: Callable) -> void:
-	var at: Vector3 = f * offset
-	for a in avoid:
-		if Vector2(at.x - a.x, at.z - a.y).length() < a.z:
-			return
-	at.y = float(floor_of.call(at.x, at.z))
-	var tile := Vector2i(floori(offset.x / TUFT_TILE), floori(offset.z / TUFT_TILE))
-	if not tiles.has(tile):
-		tiles[tile] = [[], []]
-	tiles[tile][0].append(Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), at))
-	tiles[tile][1].append(colour)
-	feet.append(at)
+		return inst
 
 ## The green's colour `fade` across its dry rim (GREEN_FADE bands in from the
 ## outline, jittered): `green` (shade k) well inside, GRASS_OLIVE nearer the
@@ -308,13 +414,14 @@ static func _fade_colour(fade: float, green: Color, k: int) -> Color:
 ## world draws them), PATCH_PROUD over them. Each triangle is cut to the
 ## green: inside its outline (green_reach on the ellipse `axes` round
 ## `centre`) and out of the water (`water_radius` + PATCH_SHORE from
-## `centre`); a cut point lies on the triangle's own edge, so every vertex
+## `centre`; round a natural pool, its `shore` by bearing less PATCH_WET,
+## shore_at); a cut point lies on the triangle's own edge, so every vertex
 ## lies on the drawn ground. Its shade changes in broad patches by where each
 ## triangle lies, and (Rework 2) over its outer GREEN_FADE m it dries,
 ## through GRASS_OLIVE to GRASS_DRY_EDGE (_fade_colour). Returns every vertex
 ## laid, in the kit's space.
 static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: Vector2, water_radius: float,
-		seed: int) -> PackedVector3Array:
+		seed: int, shore_by := PackedFloat64Array()) -> PackedVector3Array:
 	var shore := water_radius + PATCH_SHORE
 	var phases := _wobble_phases(seed)
 	var lift := Vector3(0.0, PATCH_PROUD, 0.0)
@@ -328,7 +435,7 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 		for p in tri:
 			var d := Vector2(p.x - centre.x, p.z - centre.z)
 			outer.append(_reach(axes, d.angle(), phases) - d.length())
-			inner.append(d.length() - shore)
+			inner.append(_out_of_water(Vector2(p.x - centre.x, p.z - centre.z), shore, shore_by))
 		if (outer[0] < 0.0 and outer[1] < 0.0 and outer[2] < 0.0) \
 				or (inner[0] < 0.0 and inner[1] < 0.0 and inner[2] < 0.0):
 			continue
@@ -337,7 +444,7 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 			poly = _clip(poly, outer)
 			inner.clear()
 			for p in poly:
-				inner.append(Vector2(p.x - centre.x, p.z - centre.z).length() - shore)
+				inner.append(_out_of_water(Vector2(p.x - centre.x, p.z - centre.z), shore, shore_by))
 		for v in inner:
 			if v < 0.0:
 				poly = _clip(poly, inner)
@@ -365,6 +472,14 @@ static func green_patch(kit: InteriorKit, ground: Array, centre: Vector3, axes: 
 		for p in poly:
 			laid.append(p + lift)
 	return laid
+
+## How far `d` (from the pool's middle) is out of the water for the green
+## patch: past `shore`, or with a natural pool's `shore_by`, past its edge that
+## way less PATCH_WET.
+static func _out_of_water(d: Vector2, shore: float, shore_by: PackedFloat64Array) -> float:
+	if shore_by.is_empty():
+		return d.length() - shore
+	return d.length() - (shore_at(shore_by, d.angle()) - PATCH_WET)
 
 ## The shade (an index into SpacePalette.SHADES) of the green at `p` (from
 ## its pool's centre): broad, soft bands about PATCH_WAVE across, mostly the

@@ -1005,6 +1005,7 @@ frozen kinematic with layer and mask 0; `QuantumPlant` runs the cores at `&"warp
 | Boulders (desert world phase 2) | on every world, 0.5–4 m across (skewed small, a third sunk, none over 30°), gathered in clusters; on a desert most on the talus under the mesas and towers. **Solid:** each stone's hull is in its finest chunk's collision, on `BodyProxy.LAYER`, so it is in the solid ground above and a hull, a leg or a stray rests on it. Drawn out to `BOULDER_REACH` 240 m (1.4 m and over) and `SMALL_REACH` 140 m (the rest), each stone fading by the built-in dither; shadows within `BOULDER_SHADOW_REACH` 100 m. Grass (deserts only) is not solid | `GroundCover.BOULDER_SIZE`, `GroundCover.boulder_faces()`, `CoverField.BOULDER_REACH`, `SMALL_REACH`, `BOULDER_SHADOW_REACH` |
 | Solid ground round the hull | the finest cells with ground within 64 m of the hull's way over the next second (a capsule: 64 m round where it is and round where its velocity takes it in 1 s, the way cut at `TRAVEL_MAX` 300 m; faster, the 64 m round the hull and the first 300 m of the way still hold), boulders included, worked out half a finest edge wider and further ahead by a tenth of the uncapped way (`LEAD` of `|v|` x 1 s, at most `LEAD_MAX` 100 m, reached from 1 km/s, so at 2 km/s the way worked out is 400 m and lasts ~4 ticks), and again when either end of the way has strayed half an edge from the way worked out (a turn of ~6 deg at 120 m/s); the near-ground gate: when the hull's lowest point (`ANCHOR_RADIUS` under its origin) is within `ARRIVE` (10 m) of the ground or two ticks of falling to it, every wanted key whose ground lies within `ANCHOR_RADIUS + ARRIVE` of the way from it to where it will be in two ticks, in 3D (`TerrainCollider.ground_gap`: to the cell's own rectangle at its highest ground; flown 33 m up the starter builds 4 here, a 30 m hull 12 m up 16), the one under it and the one under "soon" included, is made solid at once (`_solid_now`: a finished worker result first, then waiting on a job in flight, then built on the main thread, counted in `gate_builds`); from `URGENT_ARRIVES` (3) x ARRIVE those keys are queued and applied before any other (`_urgent`, `_rank`); the gate's keys are kept per anchor and worked out again when either end moves half an edge (a 2.1 km/s pass costs ~1.05 ms a tick on average, ~3.8 ms at the worst tick; a restore or wake with nothing built builds up to ~16 here once, ~2.5 ms each); `WorldSurface.solid_round(point, radius)` says whether every cell within `radius` is solid; built and shaped on workers, which relies on GodotPhysics3D's thread-safe shape RID owner (another physics server: make the shape on the main thread); bodies let go of are kept shapeless and used again (up to 64) | `TerrainCollider.keys_along`, `TerrainCollider.ground_gap`, `WorldSurface.shape_of`, `WorldSurface._make_solid`, `WorldSurface._solid_now`, `WorldSurface._gate_keys`, `WorldSurface.solid_round` |
 | The floor | an anchor > 0.5 m under both the analytic ground (`height_at`) and the finest chunk's triangle under it (`TerrainChunkData.solid_altitude_of`, up to ~9 m lower at a mesa or tower lip) is lifted out, over the higher of the two; `WorldSurface.floor_fired` counts it. Strays judge "under" the same way (`WorldGravity.solid_altitude_at`) | `WorldSurface.FLOOR_SLACK`, `TerrainChunkData.solid_altitude_of`, `WorldGravity.solid_altitude_at` |
+| Ground builders' thread share | `worker_pool/low_priority_thread_ratio` 0.34 in `project.godot`: 4 low-priority workers build the ground's chunks. It is **project-wide** (every low-priority `WorkerThreadPool` task shares it), was tuned only on the owner's 6-core machine (Task 19 of the WADIS land plan; 0.42, 5 builders, before), and nothing guards it: no test reads it. Change it only with the stream probe run before and after, and check it on other CPUs | `project.godot` |
 | Far plane | `BodyProxy.PROXY_AT` + the star's largest radius + 50 km = 700 km | `BodyProxy.VIEW_FAR` |
 | Bodies shrunk onto a shell | beyond 350 km | `BodyProxy.PROXY_AT` |
 | The far mesh hands over to the quadtree surface | within 10 radii, or 300 km if less (1.1× hysteresis) | `BodyProxy.SURFACE_RADII`, `SURFACE_MOST`, `SURFACE_HYSTERESIS` |
@@ -1235,6 +1236,23 @@ a landing pad. A ship meets it three ways:
 - **Bases on a world have doorways: Part C, not built yet.** The oasis's four enterable buildings
   are still plain brick shells; the doorway airlock (no cycle, no pressure) and `Base.on_world()`
   come with Part C. Until then nothing about a ship's own airlock changes.
+
+### Wild oases and canyon floors on WADIS (the wadis land spec §9, §9.1)
+
+Beyond the one authored oasis, WADIS has generated places a ship can land at or beside, all loaded
+by `PlaceField` as `Universe.EXTERIOR_SPACE` nodes with no beacon:
+- **Wild oases** (`WildOasis`, `src/world/plan/wild_oasis.gd`) on the plan's `oasis` sites (6 on
+  WADIS), ids `wild_<body>_<k>` (unique across worlds), the same every visit. A floor, a natural
+  shaped spring pool (a BASIN stamp stretched and wobbled, `TerrainStamp.dig(m, dir)`, water 0.12 m
+  under the shore), palms, a green ring, in about one in three some old brick walls. A pool is
+  shallow and wadable (`Avatar.wade_factor`), never "On water" for a hull standing beside it.
+- **Canyon floors** are green (`WorldTerrain.CANYON_GREEN`, 4 m of `ground_low` at each wall's foot
+  by `CANYON_FLOOR_SAND`) and every one is wide enough to land the starter. Palm groves
+  (`CanyonGrove`, `PlaceDesign.load_within` 1,200 m load, 1,600 m free) grow two palms a physics
+  tick. Palms have capsule colliders, so land a hull clear of them: a cluster is left out where a
+  floor is too narrow.
+- **Frame rate there** (Checkpoint 4, GTX 960): wild oasis views 118-250 fps, canyon groves seated
+  107-120. Their ground is one ground like the pad's: stamps live in `height_at` and `ground_at`.
 
 ## The hose (`docs/superpowers/specs/2026-09-24-quantum-energy-design.md` §11, *As built* §11.5)
 

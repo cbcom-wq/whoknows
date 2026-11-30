@@ -1408,7 +1408,7 @@ func test_the_planned_ground_wears_the_desert_s_colours_and_its_waterline_is_dam
 			seen[g] = seen.get(g, 0) + 1
 	gut.p("colours over the planned ground: %s" % seen)
 	for g: StringName in seen:
-		assert_true(palette.has(g), "%s is the desert palette's" % g)
+		assert_true(palette.has(g) or g == WorldTerrain.CANYON_GREEN, "%s is the desert palette's" % g)
 	for g in [&"ground_low", &"ground_high", &"dust", &"damp"]:
 		assert_true(seen.has(g), "some ground is %s" % g)
 	# Along the coast the ground is damp where it stands in the band by the water

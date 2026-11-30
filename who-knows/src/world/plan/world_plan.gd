@@ -10,7 +10,8 @@ extends RefCounted
 ## mountain ranges and plateau country raised on it, and the canyons are drawn
 ## through it, and buttes and small mesas stand on its open ground. Its sites
 ## (oases, shores, kept discs), the kept discs' weight and the bounds the
-## streaming culls by come last.
+## streaming culls by come next, and last the wild oases on the best oasis sites
+## (WildOasis, §9), with their stamps' levels worked out once.
 
 enum Land { SEA, DUNES, PLAINS, PLATEAU, MOUNTAINS }
 
@@ -344,6 +345,11 @@ const SHORE_SITE_REACH := 400.0
 const SHORE_LEVEL_MAX := 0.6
 const SHORE_SPACING := 2000.0
 const SHORE_MAX := 32
+## The wild oases (§9): the `oases` dial's best oasis sites whose ground under
+## the floor stands WILD_DRY metres or more over the sea (the pool's basin and
+## the floor's pull to its mean stay out of the water), each through
+## WildOasis.make, numbered in that order.
+const WILD_DRY := 5.0
 
 var dials: PlanDials
 ## Metres above radius of the sea's water: SEA_LEVEL, or -INF with no sea.
@@ -352,6 +358,16 @@ var map: PlanMap
 var shapes: PlanShapes
 ## The places set aside, by kind, best first within each (PlanSite).
 var sites: Array[PlanSite] = []
+## The wild oases, best site first: each WildOasis.make's {"place", "stamps",
+## "layout"}, its stamps the levelled ones in `stamps`.
+var wild: Array[Dictionary] = []
+## The palm groves along the canyon floors (§9.1), canyon by canyon, head to mouth:
+## each CanyonGrove.make's {"place", "layout", "canyon"}. They add no stamps.
+var groves: Array[Dictionary] = []
+## The wild oases' stamps, outer first, an oasis after another, each FLATTEN's
+## level worked out (by _wild_oases): WorldTerrain takes them after the
+## recipe's, sampling for none.
+var stamps: Array[TerrainStamp] = []
 ## The kept discs, by keep: its direction, radius and blend, and the cosine of
 ## the angle KEEP_CULL metres past its blend's end.
 var _keep_dirs := PackedVector3Array()
@@ -392,7 +408,40 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 	p._keeps_cap()
 	p.sites = PlanSites.new(p).list(recipe, dirs, values)
 	PlanBounds.new(p).set_bounds(recipe, dirs, values)
+	var terrain := WorldTerrain.new(recipe, p)
+	p._wild_oases(recipe, terrain)
+	for i in p.shapes.canyons.size():
+		p.groves.append_array(CanyonGrove.make(p, i, recipe.seed, terrain))
 	return p
+
+## Makes the wild oases (`wild`) and their stamps (`stamps`): on the `oases`
+## dial's best oasis sites dry enough (WILD_DRY), their levels worked out over
+## the plan as it stands without them by a terrain of its own (with the
+## recipe's stamps, which apply first), so the same on every thread and never
+## worked out again.
+func _wild_oases(recipe: WorldRecipe, terrain: WorldTerrain) -> void:
+	for site in sites:
+		if wild.size() >= dials.oases:
+			break
+		if site.kind != PlanSite.Kind.OASIS:
+			continue
+		var o := WildOasis.make(site, recipe.seed, wild.size(), recipe.radius_m)
+		var made: Array[TerrainStamp] = o.stamps
+		if not _dry(terrain, made[0]):
+			continue
+		o["stamps"] = terrain.take_stamps(made)
+		stamps.append_array(o.stamps)
+		wild.append(o)
+
+## Whether the ground under `floor_stamp`'s flat part, where its level is
+## sampled, stands WILD_DRY or more over the sea (always, with no sea).
+func _dry(terrain: WorldTerrain, floor_stamp: TerrainStamp) -> bool:
+	if sea_level == -INF:
+		return true
+	for d in floor_stamp.level_samples(terrain.radius):
+		if terrain.height_at(d) < sea_level + WILD_DRY:
+			return false
+	return true
 
 ## Every field at `d` into `out` (S_SIZE long, the caller's own): allocates
 ## nothing. The map holds all but the canyon's, which are worked out here

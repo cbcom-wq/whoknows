@@ -20,7 +20,8 @@ var id: StringName
 var kind: Kind = Kind.FLATTEN
 ## A unit direction from the world's centre.
 var centre := Vector3.UP
-## Metres: a FLATTEN's or a MESA's flat part, a BASIN's rim.
+## Metres: a FLATTEN's or a MESA's flat part, a BASIN's rim (a stretched or
+## wobbled one's: its long half axis, before the wobble).
 var radius := 0.0
 ## Metres: a FLATTEN's blend out from its flat part; a MESA's fall from its top
 ## to the ground beneath, straight, as the world's own mesas' risers are.
@@ -30,17 +31,19 @@ var edge := 0.0
 var level := NAN
 ## A MESA's top stands this far (m) above its level.
 var height := 0.0
-## A MESA's top is an ellipse (Rework 1, round 2): `radius` is its long half
-## axis, and the short one is radius / stretch (1: a disc).
+## A MESA's top, or a BASIN's rim (Task 27a: a wild pool), is an ellipse
+## (Rework 1, round 2): `radius` is its long half axis, and the short one is
+## radius / stretch (1: a disc).
 var stretch := 1.0
-## The bearing (deg, clockwise from north at the centre) of a MESA's long
-## axis, as the design gave it (`axis` is what the shape uses).
+## The bearing (deg, clockwise from north at the centre) of a MESA's or a
+## BASIN's long axis, as the design gave it (`axis` is what the shape uses).
 var heading := 0.0
-## The unit way along a MESA's long axis, at its centre (a tangent of the
-## world). Vector3.ZERO: north.
+## The unit way along a MESA's or a BASIN's long axis, at its centre (a tangent
+## of the world). Vector3.ZERO: north.
 var axis := Vector3.ZERO
-## How far a MESA's edge wanders in and out of its ellipse, as a share of the
-## ellipse's radius that way: WOBBLE's low harmonics, their phases from the id.
+## How far a MESA's edge or a BASIN's rim wanders in and out of its ellipse, as
+## a share of the ellipse's radius that way: WOBBLE's low harmonics, their
+## phases from the id.
 var wobble := 0.0
 ## A FLATTEN stands this far (m) above its level.
 var raise := 0.0
@@ -55,8 +58,9 @@ var depth := 0.0
 ## A palette key for the ground within `radius` (a MESA's: its top), or none.
 var ground: StringName = &""
 
-## A MESA's wobble: [harmonic round its edge, share of `wobble`]; the shares add
-## to 1, so the edge is never more than `wobble` out of its ellipse.
+## A MESA's or a BASIN's wobble: [harmonic round its edge, share of `wobble`];
+## the shares add to 1, so the edge is never more than `wobble` out of its
+## ellipse.
 const WOBBLE := [[2, 0.5], [3, 0.3], [5, 0.2]]
 
 ## The long and short tangents at the centre and the wobble's phases, worked
@@ -72,19 +76,19 @@ var _phases := PackedFloat64Array()
 func metres_from(dir: Vector3, world_radius: float) -> float:
 	return atan2(centre.cross(dir).length(), centre.dot(dir)) * world_radius
 
-## How far from the centre this stamp changes the height (m): a MESA's with its
-## long axis and the most its edge wobbles out.
+## How far from the centre this stamp changes the height (m): a MESA's or a
+## BASIN's with its long axis and the most its edge wobbles out.
 func reach() -> float:
 	if kind == Kind.BASIN:
-		return radius
+		return radius if is_round() else radius * (1.0 + wobble)
 	if kind == Kind.MESA and not is_round():
 		return radius * (1.0 + wobble) + edge
 	return radius + edge
 
-## Whether this stamp's flat part is a disc of `radius` (every FLATTEN and
-## BASIN, and a MESA with no stretch and no wobble).
+## Whether this stamp's flat part (a BASIN's rim) is a disc of `radius` (every
+## FLATTEN, and a MESA or a BASIN with no stretch and no wobble).
 func is_round() -> bool:
-	return kind != Kind.MESA or (stretch == 1.0 and wobble == 0.0)
+	return kind == Kind.FLATTEN or (stretch == 1.0 and wobble == 0.0)
 
 ## Works out the long and short tangents at the centre and the wobble's phases.
 func shape() -> void:
@@ -100,9 +104,10 @@ func shape() -> void:
 	for k in WOBBLE.size():
 		_phases.append(TAU * float((h >> (k * 8)) & 255) / 256.0)
 
-## How far (m) the flat part reaches from the centre toward `dir` (a unit
-## direction): `radius`, or for a stretched or wobbled MESA its ellipse that
-## way, wobbled. Straight up over the centre it is the short half axis.
+## How far (m) the flat part (a BASIN's rim) reaches from the centre toward
+## `dir` (a unit direction): `radius`, or for a stretched or wobbled MESA or
+## BASIN its ellipse that way, wobbled. Straight up over the centre it is the
+## short half axis.
 func flat_radius(dir: Vector3) -> float:
 	if is_round():
 		return radius
@@ -142,14 +147,22 @@ func fall(m: float, dir := Vector3.ZERO) -> float:
 		return 1.0
 	return clampf(1.0 - (m - top) / edge, 0.0, 1.0) if edge > 0.0 else 0.0
 
-## A BASIN's depth at `m` metres from the centre: `depth` over its floor, easing
-## to 0 at the rim.
-func dig(m: float) -> float:
-	if m <= floor_radius:
+## A BASIN's depth at `m` metres from the centre toward `dir`: `depth` over its
+## floor, easing to 0 at the rim. A shaped BASIN's rim that way is
+## flat_radius(dir) and its floor scales with it; its depth does not.
+## Vector3.ZERO (or a round BASIN): the rim is `radius` and the floor
+## `floor_radius`, as before a basin could be shaped, to the bit.
+func dig(m: float, dir := Vector3.ZERO) -> float:
+	var rim := radius
+	var flat := floor_radius
+	if dir != Vector3.ZERO and not is_round():
+		rim = flat_radius(dir)
+		flat = floor_radius * rim / radius
+	if m <= flat:
 		return depth
-	if m >= radius:
+	if m >= rim:
 		return 0.0
-	return depth * (1.0 - smoothstep(floor_radius, radius, m))
+	return depth * (1.0 - smoothstep(flat, rim, m))
 
 ## The 37 points a FLATTEN's level is the mean of the ground under: the centre,
 ## and 12 points each on rings at a third, two thirds and all of `radius` (of a

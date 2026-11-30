@@ -295,6 +295,16 @@ const RIDGED_MEAN := 0.349
 ## walls all rock): drawn a triangle at a time it broke into sawtooth bands and
 ## slats (Checkpoint 1). Steep ground is still rock by its slope.
 const BAND_QUADS := 2.0
+
+## A canyon's floor is green (grass) but for this many metres at the wall's foot,
+## which stay sand (ground_low) so the green reads as a ribbon (wadis land spec
+## §9.1). Left out on a coarse chunk whose BAND_QUADS quads are wider than it.
+const CANYON_FLOOR_SAND := 4.0
+
+## The ground key of a canyon's green floor. Not `grass`: that is the wild oases'
+## stamp ground, which keeps the desert palette's straw so the oasis's dry rim
+## dies into it. The floor draws the oasis's own green (colour_at).
+const CANYON_GREEN := &"canyon_green"
 ## A sharp shape -- a stair's riser, a sheer face, a crest -- is averaged over
 ## SHAPE_QUADS quads across it on a coarse chunk: the mean over the quad each
 ## grid point stands for, which keeps a chunk nearest the ground under it
@@ -359,15 +369,24 @@ var wind_axis := Vector3.UP
 ## decides what a stamp changes.
 const STAMP_CULL_SLACK := 2.0e-3
 
-## The recipe's stamps, as this terrain's own copies (a FLATTEN's level filled
-## in), and per stamp the cosine of the angle past which it is of no concern.
+## The stamps of one place lie within this many metres of the first of them: a
+## stamp farther from its group's first starts a group of its own.
+const STAMP_GROUP := 1000.0
+
+## The recipe's stamps and then its plan's (the wild oases', WorldPlan.stamps),
+## as this terrain's own copies (a FLATTEN's level filled in), and per stamp the
+## cosine of the angle past which it is of no concern.
 var stamps: Array[TerrainStamp] = []
 var _stamp_cos: PackedFloat64Array = PackedFloat64Array()
-## One cap holding every stamp's (its centre, and the cosine of its angular
-## radius, STAMP_CULL_SLACK past the farthest): past it no stamp is of
-## concern, by one dot. Until the stamps are all taken, the whole sphere.
-var _stamps_centre := Vector3.ZERO
-var _stamps_cos := -2.0
+## The stamps in groups, a place's each (a run of `stamps` within STAMP_GROUP
+## of its first): each group's end in `stamps` (its start is the one before's
+## end), and the cap holding every stamp of it (its centre, and the cosine of
+## its angular radius, STAMP_CULL_SLACK past the farthest): past it none of
+## that group's stamps is of concern, by one dot. A group still being taken is
+## the whole sphere.
+var _group_end := PackedInt32Array()
+var _group_centre := PackedVector3Array()
+var _group_cos := PackedFloat64Array()
 
 ## A planned desert's plan (WorldRecipe.plan(), the wadis land spec §5): null on
 ## every other world, and on a desert drawn as it always was (recipe.planned
@@ -422,7 +441,9 @@ var _tower_cell: FastNoiseLite
 ## edges.
 var _tower_scale := 0.0
 
-func _init(p_recipe: WorldRecipe) -> void:
+## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
+## plan it is building, to work its wild oases' levels out over it.
+func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	recipe = p_recipe
 	radius = recipe.radius_m
 	relief = recipe.relief_m
@@ -466,7 +487,7 @@ func _init(p_recipe: WorldRecipe) -> void:
 		_tower_gap = _cells(FastNoiseLite.RETURN_DISTANCE)
 		_tower_cell = _cells(FastNoiseLite.RETURN_CELL_VALUE)
 		_tower_scale = (floorf(PI * 0.25 * radius / TOWER_WAVE) + 0.5) / (PI * 0.25)
-	plan = recipe.plan()
+	plan = p_plan if p_plan != null else recipe.plan()
 	if plan != null:
 		_map = plan.map
 		_keeps_centre = plan.keeps_centre
@@ -497,14 +518,32 @@ func _planned_range() -> void:
 		highest = maxf(highest, b.y)
 	relief = 2.0 * maxf(absf(lowest), absf(highest))
 
-## Copies the recipe's stamps, outer first, and gives each FLATTEN or MESA with
-## no level the mean of the ground under its flat part with the stamps before
-## it applied; then the cap that holds them all.
-## The copies are this terrain's own: the recipe is shared across threads and
-## stays as it was.
+## Takes the recipe's stamps, then its plan's (whose levels the plan worked out
+## once, so none is sampled for here, on whichever thread this is).
 func _take_stamps() -> void:
-	for source in recipe.stamps:
+	take_stamps(recipe.stamps)
+	if plan != null:
+		take_stamps(plan.stamps)
+
+## Copies `sources`, outer first, after the stamps already taken, and gives each
+## FLATTEN or MESA with no level the mean of the ground under its flat part with
+## the stamps before it applied; groups them (STAMP_GROUP) and caps each group.
+## Returns the copies. They are this terrain's own: a recipe or a plan is shared
+## across threads and stays as it was. It changes this terrain's stamps, which
+## every height reads, so only a terrain no other thread holds yet may call it:
+## one being made (_take_stamps), or the plan build's own (WorldPlan._wild_oases).
+func take_stamps(sources: Array[TerrainStamp]) -> Array[TerrainStamp]:
+	var out: Array[TerrainStamp] = []
+	var first := stamps.size()
+	for source in sources:
 		var s := source.copy()
+		if first < stamps.size() and s.metres_from(stamps[first].centre, radius) > STAMP_GROUP:
+			_seal_group(first)
+			first = stamps.size()
+		if first == stamps.size():
+			_group_end.append(first)
+			_group_centre.append(Vector3.ZERO)
+			_group_cos.append(-2.0)
 		if s.has_level() and is_nan(s.level):
 			var sum := 0.0
 			var points := s.level_samples(radius)
@@ -512,20 +551,30 @@ func _take_stamps() -> void:
 				sum += height_at(p)
 			s.level = sum / points.size()
 		stamps.append(s)
-		var outer := maxf(s.reach(), s.radius + TerrainStamp.CLEAR_MARGIN)
+		# Out to where stamp_clear looks: a wobbled rim's flat_radius can pass `radius`.
+		var outer := maxf(s.reach(), s.radius * (1.0 + s.wobble) + TerrainStamp.CLEAR_MARGIN)
 		_stamp_cos.append(cos(minf(outer / radius + STAMP_CULL_SLACK, PI)))
+		_group_end[_group_end.size() - 1] = stamps.size()
+		out.append(s)
+	if first < stamps.size():
+		_seal_group(first)
+	return out
+
+## Caps the last group, its stamps from `first` to the last.
+func _seal_group(first: int) -> void:
 	var middle := Vector3.ZERO
-	for s in stamps:
-		middle += s.centre
+	for i in range(first, stamps.size()):
+		middle += stamps[i].centre
 	if middle.length_squared() < 1e-12:
 		return
 	var centre := middle.normalized()
 	var widest := 0.0
-	for i in stamps.size():
+	for i in range(first, stamps.size()):
 		widest = maxf(widest, centre.angle_to(stamps[i].centre) + acos(clampf(_stamp_cos[i], -1.0, 1.0)))
 	if widest + STAMP_CULL_SLACK < PI:
-		_stamps_centre = centre
-		_stamps_cos = cos(widest + STAMP_CULL_SLACK)
+		var g := _group_end.size() - 1
+		_group_centre[g] = centre
+		_group_cos[g] = cos(widest + STAMP_CULL_SLACK)
 
 ## Metres above radius at `dir`, within half the relief either way: the base
 ## ground with each stamp applied in order. At full detail, or with `quad_m` over
@@ -538,26 +587,29 @@ func height_at(dir: Vector3, quad_m := 0.0) -> float:
 	# The base ground from `dir` as given, as with no stamps: normalising it a second
 	# time would shift far ground by a rounding (bit for bit beyond a stamp's reach).
 	var h := base_height_at(dir, quad_m)
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return h
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		var m := s.metres_from(d, radius)
-		if s.kind == TerrainStamp.Kind.FLATTEN:
-			var w := s.weight(m)
-			if w > 0.0:
-				var surface := s.level + s.raise
-				if s.keep > 0.0:
-					surface += s.keep * (h - s.level)
-				h = lerpf(h, surface, w)
-		elif s.kind == TerrainStamp.Kind.MESA:
-			var w := s.fall(m, d)
-			if w > 0.0:
-				h = lerpf(h, s.level + s.height, w)
-		else:
-			h -= s.dig(m)
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				var m := s.metres_from(d, radius)
+				if s.kind == TerrainStamp.Kind.FLATTEN:
+					var w := s.weight(m)
+					if w > 0.0:
+						var surface := s.level + s.raise
+						if s.keep > 0.0:
+							surface += s.keep * (h - s.level)
+						h = lerpf(h, surface, w)
+				elif s.kind == TerrainStamp.Kind.MESA:
+					var w := s.fall(m, d)
+					if w > 0.0:
+						h = lerpf(h, s.level + s.height, w)
+				else:
+					h -= s.dig(m, d)
+		first = end
 	return h
 
 ## Whether `dir` is within TerrainStamp.CLEAR_MARGIN of some stamp's flat part
@@ -566,27 +618,33 @@ func stamp_clear(dir: Vector3) -> bool:
 	if stamps.is_empty():
 		return false
 	var d := dir.normalized()
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return false
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		if s.metres_from(d, radius) <= s.flat_radius(d) + TerrainStamp.CLEAR_MARGIN:
-			return true
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				if s.metres_from(d, radius) <= s.flat_radius(d) + TerrainStamp.CLEAR_MARGIN:
+					return true
+		first = end
 	return false
 
 ## The innermost stamp's ground at `d` if `d` is within its radius, else &"".
 func _stamp_ground(d: Vector3) -> StringName:
 	var found := &""
-	if d.dot(_stamps_centre) < _stamps_cos:
-		return found
-	for i in stamps.size():
-		if d.dot(stamps[i].centre) < _stamp_cos[i]:
-			continue
-		var s := stamps[i]
-		if s.metres_from(d, radius) <= s.flat_radius(d):
-			found = s.ground
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				if d.dot(stamps[i].centre) < _stamp_cos[i]:
+					continue
+				var s := stamps[i]
+				if s.metres_from(d, radius) <= s.flat_radius(d):
+					found = s.ground
+		first = end
 	return found
 
 ## The ground before any stamp, metres above radius within half the relief
@@ -762,7 +820,11 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 ## for, where the chunk draws the ground `drawn` metres above radius).
 func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
-	var base: Color = palette[ground_at(d, slope, quad_m, drawn)]
+	var ground := ground_at(d, slope, quad_m, drawn)
+	# A canyon's green floor is the oasis's green, linearised as the oasis kit
+	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
+	# planets with a plan ever return it (_planned_ground); others use palette.
+	var base: Color = OasisPalette.GREEN_PATCH.srgb_to_linear() if ground == CANYON_GREEN else palette[ground]
 	if archetype == WorldRecipe.Archetype.DUNES:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
@@ -1115,7 +1177,12 @@ func _terraces(d: Vector3, base: float, top: float, plateau: float, q := 0.0) ->
 	var v := _terrace_climb(d, u)
 	var t := v * TERRACES
 	if q > 0.0:
-		return _terraces_mean(d, t, top, (top - base) / (1.0 - u), q)
+		# The climb's height, held to the most any climb to this top can be (from the
+		# world's lowest ground): as u nears 1 where a plateau stands whole to the
+		# water, its base at the cliff's foot, (top - base) / (1 - u) runs away, and
+		# a coarse quad's mean reaches down the whole of it (the final review's T1:
+		# -6.9e8 m on WADIS). The finest ground is the top by then.
+		return _terraces_mean(d, t, top, minf((top - base) / (1.0 - u), top - lowest), q)
 	if t >= TERRACES - MESA_FLAT:
 		return top
 	var span := (top - base) / (1.0 - u)
@@ -1345,7 +1412,13 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 				var floor_h := c.z
 				if floor_h - sea_level <= DAMP_LOOK:
 					floor_h = _planned_height(d) if is_nan(height) else height
-				return &"damp" if _damp(floor_h) else &"ground_low"
+				if _damp(floor_h):
+					return &"damp"
+				# Green, but for a strip of sand at the walls' foot (left out
+				# where a coarse chunk's quads could not show it).
+				if past > -CANYON_FLOOR_SAND and (q <= 0.0 or CANYON_FLOOR_SAND >= BAND_QUADS * q):
+					return &"ground_low"
+				return CANYON_GREEN
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
 			if q > 0.0:

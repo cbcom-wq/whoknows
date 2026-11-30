@@ -579,3 +579,61 @@ func test_a_bases_reel_has_a_nozzle_and_credits_the_bases_own_store():
 	assert_eq(base.quantum.store.amount, base_store + worth, "the base's store")
 	assert_eq(_ship.quantum.store.amount, ship_store, "not the ship's")
 	chunk.free()
+
+## A wild oasis loaded (wadis land plan, §9): held over it like the designed one;
+## the place, its pool, palms and the ground all shift.
+func test_everything_outside_is_covered_at_a_wild_oasis():
+	var system: SystemRecipe = _root.system
+	var wild: PlaceDesign = null
+	for p in system.places():
+		if String(p.id).begins_with("wild_"):
+			wild = p
+			break
+	assert_not_null(wild, "WADIS has wild oases")
+	if wild == null:
+		return
+	var body := system.body(wild.body_id)
+	var terrain: WorldTerrain = _root.star_system.whereabouts.terrain_of(body)
+	var d := wild.local_dir(0.0, 0.0, body.radius)
+	_ship.exterior.freeze = true
+	_ship.exterior.linear_velocity = Vector3.ZERO
+	_ship.exterior.global_position = _universe.to_engine(body.point.plus(d * (body.radius + terrain.height_at(d) + 40.0)))
+	await wait_physics_frames(3)
+	var node: Node3D = _root.places.loaded(wild.id)
+	assert_not_null(node, "the wild oasis is loaded")
+	# Built over ticks (the final review, I2): every piece made before it is checked.
+	for n in 6000:
+		if not _root.places.building(wild.id):
+			break
+		await wait_physics_frames(1)
+	assert_false(_root.places.building(wild.id), "and built whole")
+	assert_not_null(node.get_node_or_null("GreenPatch"), "its green the last piece")
+	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
+	if surface != null:
+		surface.finish()
+	assert_eq(_uncovered(), [], "the wild place, its pieces and the ground all shift")
+
+## A canyon grove loaded (wadis land plan, §9.1): the place and its palms shift.
+func test_everything_outside_is_covered_at_a_canyon_grove():
+	var system: SystemRecipe = _root.system
+	var grove: PlaceDesign = null
+	for p in system.places():
+		if String(p.id).begins_with("grove_"):
+			grove = p
+			break
+	assert_not_null(grove, "WADIS has canyon groves")
+	if grove == null:
+		return
+	var body := system.body(grove.body_id)
+	var terrain: WorldTerrain = _root.star_system.whereabouts.terrain_of(body)
+	var d := grove.local_dir(0.0, 0.0, body.radius)
+	_ship.exterior.freeze = true
+	_ship.exterior.linear_velocity = Vector3.ZERO
+	_ship.exterior.global_position = _universe.to_engine(body.point.plus(d * (body.radius + terrain.height_at(d) + 40.0)))
+	await wait_physics_frames(3)
+	await wait_physics_frames(8)
+	assert_not_null(_root.places.loaded(grove.id), "the grove is loaded")
+	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
+	if surface != null:
+		surface.finish()
+	assert_eq(_uncovered(), [], "the grove, its palms and the ground all shift")

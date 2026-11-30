@@ -244,13 +244,19 @@ func problems() -> PackedStringArray:
 			out.append("%s's debris leaves its place" % ps[k].id)
 	return out
 
-## The named places of every body's design.
+## The named places of every body's design, then each body's generated ones
+## (WorldRecipe.generated_places: wild oases and canyon groves). The validator reads only the
+## designed ones (SystemDesign.places_on).
 func places() -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []
 	if design == null:
 		return out
 	for b in bodies:
 		out.append_array(design.places_on(b.id))
+	for b in bodies:
+		if b.recipe == null:
+			continue
+		out.append_array(b.recipe.generated_places(b.id))
 	return out
 
 ## The system as plain text, for tests and for the owner.
@@ -564,8 +570,10 @@ func _make_targets() -> void:
 			t.radius = b.radius
 			t.edge = b.well_radius
 			t.limit = b.warp_limit
-			for place in places():
-				if place.body_id == b.id and place.beacon:
+			# Designed places only: a beacon is designed, and the generated ones
+			# would build every desert's plan while the system is still being made.
+			for place in (design.places_on(b.id) if design != null else ([] as Array[PlaceDesign])):
+				if place.beacon:
 					t.arrive = place.dir()
 					break
 			_targets.append(t)
