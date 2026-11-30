@@ -402,11 +402,15 @@ more haze over the ground the higher you are. This section has three parts.
   so they slide in rather than pop.
 - **Normals ease with the shape:** each chunk carries its parent's normal beside its parent's
   shape. This settles Checkpoint 2's "normals are not eased".
-- **Steep ground gets detail sooner.** The split distance grows with how steep a node's ground is
-  (the plan's least and most height under it against its edge), so buttes, cliffs and canyon walls
-  refine from further off. Flat ground may split later to pay for it. This holds on planned deserts
-  only; rock worlds keep today's rule. It must still meet §8.1's pass line on every route, and
-  range, assist off, must not read lower than its Checkpoint 2 worst second.
+- **Steep ground gets detail sooner: parked** at the owner's word on 2026-11-29, on branch
+  `park-24b` (plan Task 24b), and not part of what was built. The idea: the split distance grows
+  with how steep a node's ground is (the plan's least and most height under it against its edge),
+  so buttes, cliffs and canyon walls refine from further off, and flat ground splits later to pay
+  for it, on planned deserts only. The rule worked but failed its gate of two clean probe runs: a
+  canyon frame regressed to 133–148 ms, and plateau scarps and sea cliffs got their detail later
+  than before. Today every world keeps the one split rule. Resumed, it must still meet §8.1's pass
+  line on every route, and range, assist off, must not read lower than its Checkpoint 2 worst
+  second.
 - **Haze thickens as you climb** (the owner's pick, 2026-11-28, over haze drawn by the ground
   shader alone). The existing haze (AirMood's even exponential fog) grows denser with altitude over
   the surface, and still goes with the air at the edge of space. Everything hazes alike: ground,
@@ -541,9 +545,15 @@ a later effort:
   play.
 - **Raising the limit:** only 70 was measured. A faster value needs fps headroom first.
 
-**Checkpoint 3 (2026-11-28), so far.** Before judging the sea, the owner asked for the ground to
-come into focus unseen and for haze that thickens as you climb (§8.6, Part 3b of the plan). The
-sea's colours and shores are shown again with that work, at Checkpoint 3b.
+**Checkpoints 3 (2026-11-28) and 3b, what the owner decided.** Before judging the sea, the owner
+asked for the ground to come into focus unseen and for haze that thickens as you climb (§8.6, Part
+3b of the plan). At Checkpoint 3b the owner saw the ground come into focus by distance (Task 24a)
+and the haze thicken with altitude (Task 24c), and parked "steep ground gets detail sooner" (Task
+24b) on branch `park-24b` on 2026-11-29. These are left as open questions, carried forward:
+- the sea's colours (`sea_shallow` 2a7a66, `sea_deep` 163f5c);
+- its shores;
+- the haze's strength;
+- the colour of a triangle switching at once at a split (the shape eases, the colour does not).
 
 **Checkpoint 4 (2026-11-30), what the owner decided.** The wild oases and the green canyon floors
 with their palms were shown. The owner asked why the wild pools were perfectly round with "a

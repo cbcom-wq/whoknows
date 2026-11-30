@@ -991,7 +991,7 @@ Stop. Show the owner the shore and sea renders. Tune the water's colours and the
 - [ ] **Step 6: Run** `stream_probe.gd -- all`: §8.1's pass line, and fps no lower than at Checkpoint 2.
 - [ ] **Step 7: Commit.** `feat(world): the ground comes into focus by distance, its lighting with it`
 
-## Task 24b: Steep ground splits sooner
+## Task 24b: Steep ground splits sooner (PARKED 2026-11-29 at the owner's word, on branch `park-24b`)
 
 **Files:**
 - Modify: `src/world/world_surface.gd` (`_walk`, `select`, `morph_band`)
