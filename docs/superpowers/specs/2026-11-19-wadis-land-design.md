@@ -424,7 +424,8 @@ more haze over the ground the higher you are. This section has three parts.
   sites first.
 - **What:** each is generated from its site's own sub-seed, the same every visit:
   - stamps like Wadoo's, minus the town: a floor that keeps some of the land's roll, a spring
-    pool (a basin, 8–25 m across) with its `PoolWater`;
+    pool (a basin 8–25 m long before its wobble, up to about 32 m with it, and narrower across:
+    stretched 1–1.6 times, a little more where a draw comes out nearly round) with its `PoolWater`;
   - a green ring and grass thicker near the water;
   - palms in clusters (`OasisLooks`' palms), some reeds by the water if renders want them;
   - in about one oasis in three, a few old walls half buried in the sand (`OasisLooks`' brick

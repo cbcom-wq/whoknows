@@ -24,7 +24,8 @@ const FLOOR_EDGE := 150.0
 const GREEN_RADIUS := Vector2(35.0, 60.0)
 const GREEN_KEEP := 0.2
 const GREEN_EDGE := 4.0
-## The pool's basin: its rim POOL_RADIUS metres (8 to 25 across) along its long
+## The pool's basin: its rim POOL_RADIUS metres (8 to 25 m long before the wobble,
+## up to about 32 m with it; spec §9) along its long
 ## axis, its flat floor POOL_FLOOR of that, POOL_DEPTH.x plus POOL_DEPTH.y a
 ## metre of rim under the shore, so a small pool's sides are no steeper than a
 ## big one's are much; its ground `damp`. Task 27a (the owner: "Make wild pools
