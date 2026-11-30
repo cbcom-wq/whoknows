@@ -112,6 +112,8 @@ func test_groves_load_near_you_and_go_far_away():
 	assert_not_null(node, "loaded when you are over it")
 	if node != null:
 		assert_true(node.is_in_group(Universe.EXTERIOR_SPACE))
+		await wait_physics_frames(8)
+		assert_eq(node.get_node("Palms").get_child_count(), grove.layout()["palms"].size(), "each palm grown, a batch a tick")
 	var mid := grove.local_dir(3000.0, 0.0, body.radius)
 	ship.exterior.global_position = universe.to_engine(body.point.plus(mid * (body.radius + terrain.height_at(mid) + 150.0)))
 	await wait_physics_frames(3)

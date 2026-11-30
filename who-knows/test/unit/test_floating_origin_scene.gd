@@ -624,6 +624,7 @@ func test_everything_outside_is_covered_at_a_canyon_grove():
 	_ship.exterior.linear_velocity = Vector3.ZERO
 	_ship.exterior.global_position = _universe.to_engine(body.point.plus(d * (body.radius + terrain.height_at(d) + 40.0)))
 	await wait_physics_frames(3)
+	await wait_physics_frames(8)
 	assert_not_null(_root.places.loaded(grove.id), "the grove is loaded")
 	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
 	if surface != null:

@@ -71,6 +71,11 @@ var _loaded := {}   # StringName id -> Node3D
 var _pass_at: UniversePoint = null
 var _pass_slack := 0.0
 var _pass_loaded := 0
+## A grove's palms still to build (_grow): jobs {node, id, ground, palms, next}, one
+## batch of PALM_BATCH palms a physics tick, so a grove never costs one frame its
+## whole build (about 9 ms for six palms, of a 12 ms frame).
+var _growing: Array[Dictionary] = []
+const PALM_BATCH := 2
 ## Place id -> {item id: true}: what the hands have taken from each place, and
 ## which is never put back (saved as the part "places").
 var _taken := {}
@@ -90,6 +95,35 @@ func setup(p_universe: Universe, p_system: SystemRecipe, p_whereabouts: Whereabo
 
 func _physics_process(_delta: float) -> void:
 	update()
+	_grow()
+
+## Builds the next batch of the oldest grove still growing; a grove freed meanwhile is dropped.
+func _grow() -> void:
+	while not _growing.is_empty():
+		var job: Dictionary = _growing[0]
+		var node: Node3D = job["node"]
+		if not is_instance_valid(node) or not _loaded.has(job["id"]):
+			_growing.pop_front()
+			continue
+		var palms: Array = job["palms"]
+		var from: int = job["next"]
+		var to := mini(from + PALM_BATCH, palms.size())
+		var holder := Node3D.new()
+		holder.name = "Palms%d" % from
+		node.add_child(holder)
+		var kit := OasisLooks.kit_under(holder)
+		var ground: Callable = job["ground"]
+		var trunks: StaticBody3D = job["trunks"]
+		for i in range(from, to):
+			var f := Transform3D(Basis.IDENTITY, ground.call(float(palms[i][0]), float(palms[i][1])))
+			var variety := float((i * 37 + 13) % 100) / 100.0
+			OasisLooks.palm(kit, f, variety)
+			trunks.add_child(OasisLooks.palm_collider(f, variety))
+		kit.commit()
+		job["next"] = to
+		if to >= palms.size():
+			_growing.pop_front()
+		return
 
 ## Loads each place within LOAD_WITHIN of the focus and frees one beyond
 ## FREE_BEYOND.
@@ -170,6 +204,9 @@ func _free(id: StringName) -> void:
 func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	var terrain := whereabouts.terrain_of(body)
 	var layout := place.layout()
+	if place.load_within > 0.0:
+		_start_grove(place, terrain, layout, node)
+		return
 	var water_radius := 0.0
 	if layout.has("pool"):
 		water_radius = _build_pool(place, terrain, layout["pool"], node)
@@ -180,6 +217,18 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 		_build_ledge(place, terrain, layout["ledge"], node)
 	_build_tracks(place, terrain, layout, node)
 	_build_items(place, terrain, layout, node)
+
+## A grove (a place with its own `load_within`): palms and nothing else, standing on
+## the ground of their layout points like a village's, built a batch a tick (_grow).
+func _start_grove(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> void:
+	node.set_meta(&"water_radius", 0.0)
+	var trunks := StaticBody3D.new()
+	trunks.name = "Palms"
+	trunks.collision_layer = BodyProxy.LAYER
+	trunks.collision_mask = 0
+	node.add_child(trunks)
+	_growing.append({"node": node, "id": place.id, "ground": ground_fn(place, terrain),
+		"palms": layout.get("palms", []), "next": 0, "trunks": trunks})
 
 ## The pool: its water, a flat faceted disc at its level, and the area that
 ## slows you in it. Returns the water's edge: how far from the pool's centre
