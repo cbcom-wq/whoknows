@@ -225,6 +225,22 @@ every view):
 - flown 60 m over the ground at the speed limit there (121.6 m/s) for 20 s: along a canyon 98
   (the lowest), over a range 102.
 
+WADIS's land after its streaming and sea (the wadis land spec's Checkpoints 2 to 4, 2026-11-27 to
+2026-11-30, the same machine and size, `stream_probe.gd` and `land_render.gd`'s own runs). The
+ground's easing shader, the sea, the haze and the wild oases added no other shader:
+- Checkpoint 2 (streaming, flown at the speed limit over the ground, 30 m up): the worst second
+  of range, assist off, over the spine read 78.5-82.4 in full probe runs (about 85.5 flown alone);
+  the owner accepted that (spec §12);
+- Checkpoint 3 (the sea): 17 views at 109-241 fps; the sea route, 30 m over the water at the limit,
+  101.8-117.0 at its worst second in three runs (106.8 with the assist off), no hitch over 35 ms;
+- Checkpoint 3b (focus and haze): the 30 m views 128, 143 and 136 fps flown alone;
+- Checkpoint 4 (wild oases, canyon floors and groves): wild oasis views 118-250 fps; over the
+  `oases` set, seated 109-160 and on foot 220-244; seated among a canyon's palms 107-120; a wild
+  pool at 1.6 m, after the shaped pools, 247.
+
+One reading stays under the floor, and this land did not cause it: the probe's `canyon` route with
+the assist off (worst second 74.7-78.2, main-thread hitches; it reads the same on `main`).
+
 Measure after any change that adds lights, pieces, windows, particles or post-processing.
 
 ### 2.7 Windows show the real outside
@@ -605,7 +621,7 @@ will add to them).
   shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
   spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
   `WorldSurface.EASE_TIME` (half a second) is only the backstop, sliding in a chunk shown with
-  vertices already inside its band. **Easing is all it may do:** it moves vertices and paints nothing, and
+  vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and paints nothing, and
   once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
   flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
   checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior
@@ -703,6 +719,51 @@ green-blue, not icy" (2026-11-19). The numbers are the builder's, tuned from ren
   facet of a sphere, so it is one colour wherever it is not changing depth.
 - **No blowing sand over open water.** `BlowingSand` stays off while the ground under the focus is
   under the sea (altitude there is to the water): sand blows over land and beach alone.
+
+#### WADIS's land
+
+The wadis land spec (`docs/superpowers/specs/2026-11-19-wadis-land-design.md`, as built). On a
+planned desert (WADIS today) `WorldPlan` decides the big land and `WorldTerrain.height_at` and
+`ground_at` add each kind's detail close up, so **the ground is still one ground** and the far mesh
+shows all of it. Wadoo's disc (2,000 m, blending out over 1,500 m) keeps today's ground to the bit.
+Every other world is unchanged to the bit (`test_terrain_golden.gd`). The owner saw renders at
+four checkpoints; what they asked for is a rule here.
+
+- **Landforms, all in the same faceted flat colour, steep ground `rock`:** dune seas and plains
+  (`ground_low`, gentle roll); plateau country (flat tops at their own heights, `ground_high`, sheer
+  `rock` risers, wandering cliffs where it meets the sea, never a ruler-straight wall); mountain
+  ranges in lines (sharp ridged peaks with talus at the foot); lone buttes and small mesas on open
+  ground, 60-200 m, so that from 300 m something stands on the horizon (an owner anti-goal); canyons
+  with stepped walls (`CANYON_WALL_STEP` 60 m, fewer and taller steps, because 30 m read as teeth)
+  and a flat floor 150-600 m wide, every one wide enough to land the starter; and one sea basin
+  (above) with beaches, a shelf and a deep floor. No new palette key was needed for the landforms.
+- **The canyon floors are green, with no water** (the owner's pick, 2026-11-29): the ground key
+  `WorldTerrain.CANYON_GREEN`, drawn as `OasisPalette.GREEN_PATCH.srgb_to_linear()`. **Ground
+  palette values are used as linear, so an oasis colour on the ground must be linearised** (§2.2)
+  or it renders paler and yellower than the oasis's own green. A 4 m strip of `ground_low`
+  (`CANYON_FLOOR_SAND`) lies at each wall's foot so the green reads as a ribbon; the beach at a
+  mouth stays `damp`. Grass tufts grow on it (`CoverField`). Palms stand in clusters along the
+  floors (`CanyonGrove`, generated places loaded and freed with `PlaceField`, no beacon), thickest
+  where a canyon widens, none where the floor is too narrow to stand a cluster clear of the walls.
+- **Wild oases** (`WildOasis`): one on each of the plan's `oasis` sites, generated from the site's
+  sub-seed, the same every visit, loaded like Wadoo with no beacon and no town. A shaped floor, a
+  spring pool, the green ring and thick grass by the water, palm clusters, and in about one in
+  three a few old brick walls half buried. **Wild pools are natural shapes**
+  (the owner, 2026-11-30: "Make wild pools natural shapes. Keep Wadoo as is."): the basin is
+  stretched and wobbled like a mesa (`TerrainStamp` `dig(m, dir)`), the water follows the shore
+  by bearing (`OasisLooks.water_outline`), stands 0.12 m under the shore, and the green and tufts
+  reach the water. A round basin only 8-25 m across leaves a bare `damp` bank that draws pale and
+  reads as a concrete ring, so keep the bank out. Wadoo's pool stays round and unchanged.
+  There are no reeds anywhere: no reed piece exists.
+- **Left as they stand** (the owner accepted Checkpoint 4): a wild oasis is a small olive spot from
+  2 km; a canyon wall's foot shows stair-stepped bands at 2 km; a canyon cannot be made out from 3
+  world radii (green threads show from 1.5); canyon rims are saw-toothed from the air (one-quad
+  averaging of sharp features, kept for the mean-error bound).
+- **Haze thickens as you climb** (`AirMood`, the owner's pick, 2026-11-28): the same even fog,
+  denser with altitude over the surface, going with the air at the edge of space, so ground,
+  towns and ships haze alike. The ground shader paints nothing for it.
+- **Colours** come from the palettes only: `SpacePalette` for the land and sea, `OasisPalette` for
+  the oases' pieces and the canyon green; `test_visual_style_rules.gd` holds both.
 
 #### Ground cover
 

@@ -1236,6 +1236,23 @@ a landing pad. A ship meets it three ways:
   are still plain brick shells; the doorway airlock (no cycle, no pressure) and `Base.on_world()`
   come with Part C. Until then nothing about a ship's own airlock changes.
 
+### Wild oases and canyon floors on WADIS (the wadis land spec §9, §9.1)
+
+Beyond the one authored oasis, WADIS has generated places a ship can land at or beside, all loaded
+by `PlaceField` as `Universe.EXTERIOR_SPACE` nodes with no beacon:
+- **Wild oases** (`WildOasis`, `src/world/plan/wild_oasis.gd`) on the plan's `oasis` sites (6 on
+  WADIS), ids `wild_<body>_<k>` (unique across worlds), the same every visit. A floor, a natural
+  shaped spring pool (a BASIN stamp stretched and wobbled, `TerrainStamp.dig(m, dir)`, water 0.12 m
+  under the shore), palms, a green ring, in about one in three some old brick walls. A pool is
+  shallow and wadable (`Avatar.wade_factor`), never "On water" for a hull standing beside it.
+- **Canyon floors** are green (`WorldTerrain.CANYON_GREEN`, 4 m of `ground_low` at each wall's foot
+  by `CANYON_FLOOR_SAND`) and every one is wide enough to land the starter. Palm groves
+  (`CanyonGrove`, `PlaceDesign.load_within` 1,200 m load, 1,600 m free) grow two palms a physics
+  tick. Palms have capsule colliders, so land a hull clear of them: a cluster is left out where a
+  floor is too narrow.
+- **Frame rate there** (Checkpoint 4, GTX 960): wild oasis views 118-250 fps, canyon groves seated
+  107-120. Their ground is one ground like the pad's: stamps live in `height_at` and `ground_at`.
+
 ## The hose (`docs/superpowers/specs/2026-09-24-quantum-energy-design.md` §11, *As built* §11.5)
 
 Every airlock that can cycle gets a reel on its hull alcove, with a nozzle stocked on it, on any
