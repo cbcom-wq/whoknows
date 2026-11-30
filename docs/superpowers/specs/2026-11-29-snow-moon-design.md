@@ -1,6 +1,6 @@
 # Kindl, WADIS's snow moon
 
-Status: draft for the owner, 2026-11-29; builder review folded in, named Kindl, 2026-11-30. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
+Status: **approved by the owner 2026-11-30** ("we can start with just the moon and terrain/environment"). Drafted 2026-11-29. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
 
 ## 1. Why
 
@@ -22,6 +22,12 @@ theme**: many little Christmas towns, each themed on Christmas somewhere on Eart
 (the main enemy faction) have made a kind of beast, **Krampus**, and the player goes to save the
 towns from it. Each of those is a later design of its own (§3). This one must leave the land ready
 for them.
+
+**The feel to aim for** (the owner, 2026-11-30: "start with just the moon and terrain/environment
+… keep that in mind as we design for what the feel will be"): a **cozy Christmas snowscape**, a
+place that already feels like Christmas before any town is built. Warm low sun on soft snow, blue
+shade, snow falling gently, evergreens dusted with snow; storybook more than polar wasteland,
+inside the style guide's warm, dim look. Every tuning call from renders is judged against it.
 
 ## 2. What it is today
 
@@ -228,6 +234,12 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   builder's*; no new material kind, no shader.
 - **Ice shards** where the desert has grass: small clusters of `RockMesh` shards, tinted `grass`,
   standing out of the snow. Solid or not is the builder's call (grass is not).
+- **Snow-dusted firs** (my call, for the Christmas feel, §1): chunky low-poly evergreens built from
+  a kit and a frame like the oasis's palms (`OasisLooks.palm`): a short trunk and three to five
+  stacked tiers of cones, dark green with a snow-coloured top face on each tier. In copses and
+  scattered stands on gentle ground, none on crags; a capsule collider each. Drawn and faded like
+  the boulders (MultiMesh blocks, distance dither). Colours in the snow palette (`fir`,
+  `fir_snow`). *Sizes, counts and reach are the builder's, from renders and the 80 fps floor.*
 - `GroundCover.scatter` branches on SNOW as it does on DUNES. The talus rule (`in_talus`) has a
   SNOW form at the feet of crags.
 
@@ -325,7 +337,7 @@ Built in three parts, each ending with renders for the owner:
   and lap times, frame rates.
 - **B. The snow land:** the SNOW archetype, the palette, the stamps. Renders from orbit to eye
   height.
-- **C. Cover and weather:** capped stones, ice shards, blowing and falling snow, then docs.
+- **C. Cover and weather:** capped stones, ice shards, firs, blowing and falling snow, then docs.
 
 ## 12. Documents to update in the same branch
 
@@ -357,3 +369,4 @@ For the owner to check while reading:
 8. While you are inside a world's well, every other world is drawn by its far mesh (§8).
 9. The faster gap drops back to 120 at well edges, rock fields and the neighbourhood's edge (§9).
 10. Capped stones turn only about their up axis (§7.3).
+11. Snow-dusted fir copses as part of the cover, for the Christmas feel (§7.3).
