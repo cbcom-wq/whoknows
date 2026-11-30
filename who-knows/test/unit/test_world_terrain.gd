@@ -1021,3 +1021,27 @@ func test_other_worlds_colours_are_their_palettes():
 			var g := t.ground_at(d, 0.0)
 			assert_ne(g, WorldTerrain.CANYON_GREEN)
 			assert_true(_is_a_shade_of(t.colour_at(d, 0.0, 10.0), t.palette[g]), "seed %d" % seed_i)
+
+## The final review's T1: on a coarse chunk a plateau's terraces were averaged over
+## a climb worked out as (top - base) / (1 - u), which runs away as u nears 1 where
+## a plateau stands whole to the water (its base at the cliff's foot): at face 3,
+## u 1/16, v 1/8, a depth-1 chunk's grid point on WADIS (quad 2680 m), the ground
+## read -6.9e8 m. Every coarse chunk's ground stays within the terrain's bounds;
+## that point among them, and the chunks' grid points over every face.
+func test_a_coarse_chunk_s_plateau_stays_within_the_bounds():
+	var t := _wadis()
+	var depth_max := CubeSphere.depth_for(t.radius)
+	var d := CubeSphere.direction(3, 1.0 / 16.0, 1.0 / 8.0)
+	for depth in [1, 2, 3]:
+		var h := t.height_at(d, TerrainChunkData.quad_m_of(t, depth))
+		gut.p("face 3, u 1/16, v 1/8 at depth %d: %.2f m (the finest %.2f)" % [depth, h, t.height_at(d)])
+		assert_between(h, t.lowest, t.highest, "within the bounds at depth %d" % depth)
+	var worst := 0.0
+	for face in CubeSphere.FACES:
+		for i in 33:
+			for j in 33:
+				var at := CubeSphere.direction(face, -1.0 + i / 16.0, -1.0 + j / 16.0)
+				for depth in [1, 2, 3, depth_max - 2]:
+					var h := t.height_at(at, TerrainChunkData.quad_m_of(t, depth))
+					worst = maxf(worst, maxf(t.lowest - h, h - t.highest))
+	assert_lte(worst, 1.0, "no coarse ground past the bounds (worst %.1f m past)" % worst)

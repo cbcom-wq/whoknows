@@ -1177,7 +1177,12 @@ func _terraces(d: Vector3, base: float, top: float, plateau: float, q := 0.0) ->
 	var v := _terrace_climb(d, u)
 	var t := v * TERRACES
 	if q > 0.0:
-		return _terraces_mean(d, t, top, (top - base) / (1.0 - u), q)
+		# The climb's height, held to the most any climb to this top can be (from the
+		# world's lowest ground): as u nears 1 where a plateau stands whole to the
+		# water, its base at the cliff's foot, (top - base) / (1 - u) runs away, and
+		# a coarse quad's mean reaches down the whole of it (the final review's T1:
+		# -6.9e8 m on WADIS). The finest ground is the top by then.
+		return _terraces_mean(d, t, top, minf((top - base) / (1.0 - u), top - lowest), q)
 	if t >= TERRACES - MESA_FLAT:
 		return top
 	var span := (top - base) / (1.0 - u)
