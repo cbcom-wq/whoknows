@@ -106,9 +106,9 @@ func plan() -> WorldPlan:
 	_plan_lock.unlock()
 	return out
 
-## The places this world's plan makes for itself (the wild oases, WorldPlan.wild),
-## best site first; empty when it has no plan. More kinds of generated place
-## (WorldPlan.groves, after the wild oases) join here. They are copies, on the body `body_id`, with the
+## The places this world's plan makes for itself: the wild oases (WorldPlan.wild),
+## best site first, then the canyon groves (WorldPlan.groves); empty when it has
+## no plan. They are copies, on the body `body_id`, with the
 ## body in the id (the plan's `wild_0` is `wild_p3_0` here), so ids stay unique
 ## across a system's desert worlds and the same every run (the hands' `taken`
 ## is saved by place id), and the built plan is never written.

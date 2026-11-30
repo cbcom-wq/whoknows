@@ -245,7 +245,7 @@ func problems() -> PackedStringArray:
 	return out
 
 ## The named places of every body's design, then each body's generated ones
-## (WorldRecipe.generated_places: wild oases). The validator reads only the
+## (WorldRecipe.generated_places: wild oases and canyon groves). The validator reads only the
 ## designed ones (SystemDesign.places_on).
 func places() -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []

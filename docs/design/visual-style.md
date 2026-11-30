@@ -745,7 +745,8 @@ four checkpoints; what they asked for is a rule here.
   mouth stays `damp`. Grass tufts grow on it (`CoverField`). Palms stand in clusters along the
   floors (`CanyonGrove`, generated places loaded and freed with `PlaceField`, no beacon), thickest
   where a canyon widens, none where the floor is too narrow to stand a cluster clear of the walls.
-- **Wild oases** (`WildOasis`): one on each of the plan's `oasis` sites, generated from the site's
+- **Wild oases** (`WildOasis`): on the plan's best dry `oasis` sites, as many as the `oases` dial
+  says (6 of the 10 sites on WADIS), each generated from its site's
   sub-seed, the same every visit, loaded like Wadoo with no beacon and no town. A shaped floor, a
   spring pool, the green ring and thick grass by the water, palm clusters, and in about one in
   three a few old brick walls half buried. **Wild pools are natural shapes**
