@@ -122,3 +122,30 @@ func test_groves_load_near_you_and_go_far_away():
 	ship.exterior.global_position = universe.to_engine(body.point.plus(far * (body.radius + terrain.height_at(far) + 150.0)))
 	await wait_physics_frames(3)
 	assert_null(_root.places.loaded(grove.id), "freed 20 km off")
+
+## The final review's M1: a grove freed and loaded again in one frame (its old node
+## not yet gone) never grows the old node's palms: its old work is dropped, and
+## only the new node grows.
+func test_a_grove_loaded_again_at_once_grows_only_its_new_node():
+	_root = load("res://scenes/flight_test.tscn").instantiate()
+	add_child_autofree(_root)
+	await wait_physics_frames(3)
+	var places: PlaceField = _root.places
+	places.set_physics_process(false)
+	places._growing.clear()
+	var grove := _grove_places()[0]
+	var body := (_root.system as SystemRecipe).body(grove.body_id)
+	places._load(grove, body)
+	var old := places.loaded(grove.id)
+	places._grow()
+	var old_trunks := old.get_node("Palms").get_child_count()
+	assert_gt(old_trunks, 0, "the old node grew a batch")
+	places._free(grove.id)
+	places._load(grove, body)
+	var fresh := places.loaded(grove.id)
+	assert_ne(fresh, old)
+	assert_true(is_instance_valid(old), "the old node is not gone until the frame ends")
+	places._grow()
+	assert_eq(old.get_node("Palms").get_child_count(), old_trunks, "nothing more grown on the old node")
+	assert_eq(fresh.get_node("Palms").get_child_count(), PlaceField.PALM_BATCH, "the new node grew a batch")
+	assert_false(places._growing.any(func(j: Dictionary) -> bool: return j["node"] == old), "none of the old node's work is left")

@@ -601,6 +601,13 @@ func test_everything_outside_is_covered_at_a_wild_oasis():
 	await wait_physics_frames(3)
 	var node: Node3D = _root.places.loaded(wild.id)
 	assert_not_null(node, "the wild oasis is loaded")
+	# Built over ticks (the final review, I2): every piece made before it is checked.
+	for n in 6000:
+		if not _root.places.building(wild.id):
+			break
+		await wait_physics_frames(1)
+	assert_false(_root.places.building(wild.id), "and built whole")
+	assert_not_null(node.get_node_or_null("GreenPatch"), "its green the last piece")
 	var surface: WorldSurface = (_root.star_system.proxy(body.id) as BodyProxy).surface()
 	if surface != null:
 		surface.finish()

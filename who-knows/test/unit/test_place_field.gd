@@ -1201,6 +1201,20 @@ func test_ground_laid_for_coarser_chunks_lies_on_them_off_the_level():
 	for level in 3:
 		assert_gt(lowest[level], -0.01, "on or over the ground drawn %d levels coarser" % level)
 
+## The WADIS land plan's final review, I2: the green's ground is gathered a piece
+## a tick (GroundTriangles.step), and comes out the same as ground_triangles's
+## all at once, to the bit.
+func test_ground_triangles_a_piece_at_a_time_are_the_same():
+	var wild := _wild()
+	var whole := PlaceField.ground_triangles(wild, _terrain, 1.0, -2.0, Vector2(14.0, 10.0), PlaceField.GREEN_COARSER)
+	var job := GroundTriangles.new(wild, _terrain, 1.0, -2.0, Vector2(14.0, 10.0), PlaceField.GREEN_COARSER)
+	var steps := 1
+	while not job.step(0):
+		steps += 1
+	assert_gt(whole.size(), 200, "the ground's triangles")
+	assert_gt(steps, whole.size() / 4, "a grid point or a row a step")
+	assert_eq(job.triangles, whole, "the same triangles")
+
 ## A wild oasis (WorldPlan.wild, spec §9) is held the same way the designed one
 ## is: loaded near, freed far, one node in the exterior group, no beacon.
 func _wild() -> PlaceDesign:
@@ -1229,6 +1243,67 @@ func test_a_wild_oasis_loads_near_you_and_goes_far_away():
 	await _hold_over_wild(wild, 12000.0, 300.0)
 	assert_null(_root.places.loaded(wild.id), "freed 12 km off")
 
+## Waits, up to `ticks` physics ticks, until the place `id` is loaded and wholly
+## built (a wild oasis is built over ticks); how many it took, or -1.
+func _until_built(id: StringName, ticks := 6000) -> int:
+	for n in ticks:
+		if _root.places.loaded(id) != null and not _root.places.building(id):
+			return n
+		await wait_physics_frames(1)
+	return -1
+
+## The WADIS land plan's final review, I2: a wild oasis costs some 0.6 to 1.6 s
+## to build on WADIS, so it is built over physics ticks, a few ms each
+## (PlaceField.BUILD_MS): its pool first, its green last. Built so, it is the
+## same as built at once: its shore, its water's edge, its palms, its ruins, every
+## tuft and every point of the green where they were.
+func test_a_wild_oasis_is_built_over_ticks_the_same_as_at_once():
+	var wild := _wild()
+	await _hold_over_wild(wild, 0.0, 300.0)
+	var node: Node3D = _root.places.loaded(wild.id)
+	assert_not_null(node, "loaded")
+	if node == null:
+		return
+	assert_true(_root.places.building(wild.id), "still being built 3 ticks after it loaded")
+	assert_null(node.get_node_or_null("GreenPatch"), "the green comes last")
+	var ticks := await _until_built(wild.id)
+	gut.p("%s built over %d more ticks" % [wild.id, ticks])
+	assert_gt(ticks, 10, "over many ticks")
+	if ticks < 0:
+		return
+	var at_once := Node3D.new()
+	add_child_autofree(at_once)
+	var job := _root.places._wild_job(wild, _terrain, wild.layout(), at_once) as Dictionary
+	var steps := 1
+	while not _root.places._wild_step(job, 1 << 62):
+		steps += 1
+	var ruins: int = (wild.layout().get("yards", []) as Array).size() + (wild.layout().get("rubble", []) as Array).size()
+	assert_eq(steps, 1 if ruins == 0 else ruins + 2, "with no deadline, at once but for a ruin's pieces, each alone")
+	assert_eq(node.get_meta(&"shore"), at_once.get_meta(&"shore"), "the same shore")
+	assert_eq(node.get_meta(&"water_radius"), at_once.get_meta(&"water_radius"))
+	assert_eq(node.get_node("GreenPatch").get_meta(&"laid"), at_once.get_node("GreenPatch").get_meta(&"laid"), "the same green")
+	assert_eq(node.get_node("GrassRing").get_meta(&"tufts"), at_once.get_node("GrassRing").get_meta(&"tufts"), "the same tufts")
+	assert_eq(node.get_node("Village").get_meta(&"pieces"), at_once.get_node("Village").get_meta(&"pieces"), "the same palms and ruins")
+	var palms: Array = wild.layout()["palms"]
+	assert_eq(node.get_node("Palms").get_child_count(), palms.size(), "every palm's trunk solid")
+
+## A wild oasis freed while it is being built is built no more; back near it, it
+## is built anew, whole.
+func test_a_wild_oasis_freed_mid_build_starts_again():
+	var wild := _wild()
+	await _hold_over_wild(wild, 0.0, 300.0)
+	assert_true(_root.places.building(wild.id), "being built")
+	await _hold_over_wild(wild, 12000.0, 300.0)
+	assert_null(_root.places.loaded(wild.id), "freed 12 km off")
+	assert_false(_root.places.building(wild.id), "and built no more")
+	assert_eq(_root.places._growing.filter(func(j: Dictionary) -> bool: return j["id"] == wild.id).size(), 0, "its work dropped")
+	await _hold_over_wild(wild, 0.0, 300.0)
+	assert_true(await _until_built(wild.id) >= 0, "back over it, built anew")
+	var node: Node3D = _root.places.loaded(wild.id)
+	if node != null:
+		assert_not_null(node.get_node_or_null("GreenPatch"), "whole")
+		assert_eq(node.get_children().filter(func(c: Node) -> bool: return c.name.begins_with("GreenPatch")).size(), 1, "once")
+
 func test_wild_oases_have_no_beacon():
 	var n := 0
 	for p in (_root.system as SystemRecipe).places():
@@ -1245,6 +1320,7 @@ func test_wild_oases_have_no_beacon():
 func test_a_wild_pool_follows_its_shore_and_the_green_comes_to_it():
 	var wild := _wild()
 	await _hold_over_wild(wild, 0.0, 40.0)
+	assert_true(await _until_built(wild.id) >= 0, "built")
 	var node: Node3D = _root.places.loaded(wild.id)
 	assert_not_null(node, "loaded")
 	if node == null:

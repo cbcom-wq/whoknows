@@ -155,6 +155,40 @@ func test_the_tufts_fade_out_by_distance():
 			reach = maxf(reach, t.multimesh.get_instance_transform(i).origin.length())
 		assert_lt(reach, OasisLooks.TUFT_TILE * 1.5, "%s's tufts lie round it" % t.name)
 
+## The WADIS land plan's final review, I2: a wild oasis's grass is built a piece
+## a tick (GrassRing.step), and comes out the same as grass_ring's all at once:
+## every tuft where it was, in the same tiles, the same shape and colour.
+func test_a_grass_ring_built_a_piece_at_a_time_is_the_same():
+	var f := Transform3D(Basis.IDENTITY, Vector3(3, 1, -2))
+	var axes := Vector2(30, 22)
+	var floor_of := func(x: float, z: float) -> float: return 0.4 * sin(x * 0.11) + 0.3 * cos(z * 0.07)
+	var avoid: Array[Vector3] = [Vector3(20, -2, 3.0)]
+	var shore := PackedFloat64Array()
+	for k in PlaceField.SHORE_BEARINGS:
+		shore.append(9.0 + 2.0 * sin(TAU * k / PlaceField.SHORE_BEARINGS * 2.0))
+	var whole := OasisLooks.grass_ring(f, axes, 9.0, 0.3, 7, floor_of, avoid, shore)
+	add_child_autofree(whole)
+	var job := OasisLooks.GrassRing.new(f, axes, 9.0, 0.3, 7, floor_of, avoid, shore)
+	var steps := 1
+	while not job.step(0):
+		steps += 1
+	assert_eq(job.ring.name, &"GrassRing")
+	add_child_autofree(job.ring)
+	var tiles := _tiles(whole)
+	assert_gt(steps, tiles.size(), "a piece a step: every tuft a step, then every tile")
+	assert_eq(job.ring.get_meta(&"tufts"), whole.get_meta(&"tufts"), "every tuft where it was")
+	var cut := _tiles(job.ring)
+	assert_eq(cut.size(), tiles.size(), "in as many tiles")
+	for t in mini(cut.size(), tiles.size()):
+		var a: MultiMeshInstance3D = tiles[t]
+		var b: MultiMeshInstance3D = cut[t]
+		assert_eq(b.name, a.name)
+		assert_eq(b.position, a.position)
+		assert_eq(b.multimesh.instance_count, a.multimesh.instance_count)
+		for i in a.multimesh.instance_count:
+			assert_eq(b.multimesh.get_instance_transform(i), a.multimesh.get_instance_transform(i))
+			assert_eq(b.multimesh.get_instance_color(i), a.multimesh.get_instance_color(i))
+
 ## Flat ground triangles over a square `half` either side of `centre`, `quad` m
 ## a side, at height `y`, split as the world splits its quads.
 func _flat_ground(centre: Vector3, half: float, quad: float, y: float) -> Array:
