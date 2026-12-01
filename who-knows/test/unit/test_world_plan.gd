@@ -19,7 +19,7 @@ func test_wadis_has_one_sea_of_its_share():
 func test_the_sea_is_in_view_from_wadoo():
 	var p := _wadis().plan()
 	var shore := p.nearest_shore_m(SystemDesign.dir_of(-2.16, -171.97))
-	assert_between(shore, 20000.0, 40000.0)
+	assert_between(shore, 10000.0, 20000.0)
 
 func test_a_desert_with_no_sea_has_no_sea_level():
 	var r := _desert_with(func(d: PlanDials): return d.sea == 0.0)
@@ -357,7 +357,7 @@ func test_ranges_raise_their_flanks_and_never_the_sea():
 			if p.nearest_shore_m(d) > 2.0 * edge:
 				assert_gt(m.at(WorldPlan.S_BASE, d), 0.2 * r.height[k], "the base stands high on the spine")
 				high += 1
-	assert_gt(high, 100)
+	assert_gt(high, 25)
 	assert_between(_share(func(d): return m.at(WorldPlan.S_MOUNTAIN, d) > 0.0, 20000), 0.06, 0.12,
 		"the flanks cover about the mountains dial's share")
 	assert_gt(_share(func(d): return p.land_at(d) == WorldPlan.Land.MOUNTAINS, 20000), 0.02)
@@ -740,7 +740,7 @@ func test_nothing_planned_comes_near_wadoo():
 	var p := _wadis().plan()
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
-	for d in _disc_points(wadoo, 3500.0, 1000):
+	for d in _disc_points(wadoo, 2400.0, 1000):
 		p.sample(d, out)
 		assert_eq(out[WorldPlan.S_MOUNTAIN], 0.0)
 		assert_eq(out[WorldPlan.S_PLATEAU], 0.0)
@@ -748,7 +748,7 @@ func test_nothing_planned_comes_near_wadoo():
 		assert_gt(out[WorldPlan.S_SHORE], 0.0)
 	for s in p.sites:
 		if s.kind != PlanSite.Kind.KEPT:
-			assert_gt(s.dir.angle_to(wadoo) * _wadis().radius_m, 3500.0)
+			assert_gt(s.dir.angle_to(wadoo) * _wadis().radius_m, 2400.0)
 
 func test_keep_weight_is_one_in_the_disc_and_eases_to_nothing_over_the_blend():
 	var p := _wadis().plan()
@@ -758,9 +758,9 @@ func test_keep_weight_is_one_in_the_disc_and_eases_to_nothing_over_the_blend():
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
 	for metres in [0.0, 1000.0, 2000.0]:
 		assert_eq(p.keep_weight(_off_by(wadoo, metres, 0.7, radius)), 1.0)
-	for metres in [3500.0, 3600.0, 20000.0]:
+	for metres in [2400.0, 2500.0, 20000.0]:
 		assert_eq(p.keep_weight(_off_by(wadoo, metres, 2.1, radius)), 0.0)
-	var d := _off_by(wadoo, 2750.0, 4.0, radius)
+	var d := _off_by(wadoo, 2200.0, 4.0, radius)
 	assert_almost_eq(p.keep_weight(d), 0.5, 1e-3, "halfway over the blend")
 	p.sample(d, out)
 	assert_eq(out[WorldPlan.S_KEEP], p.keep_weight(d))
@@ -782,19 +782,26 @@ func test_the_bounds_hold_the_base_less_and_plus_its_detail_the_canyons_and_the_
 		if not is_inf(f[WorldPlan.S_CANYON]):
 			assert_gte(f[WorldPlan.S_CANYON_FLOOR], b.x - 1e-3)
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
-	for d in _disc_points(wadoo, 3500.0, 200):
+	for d in _disc_points(wadoo, 2400.0, 200):
 		var b := p.bounds_of(CubeSphere.key_for(d, 9))
 		assert_lte(b.x, -60.0)
 		assert_gte(b.y, 300.0)
 	assert_lte(p.bounds_of(CubeSphere.key_for(wadoo, 12)).x, -60.0)
 
+## WADIS half across keeps Wadoo's disc as it always was, on the world as the
+## seed rolled its size (WorldRecipe.ground_recipe: today's ground, no plan), read
+## the same metres east and north of Wadoo (WorldTerrain.ground_dir; the smaller
+## WADIS spec §9): heights, stamps and colours to the bit.
 func test_wadoos_disc_is_todays_ground_to_the_bit():
 	var planned := WorldTerrain.new(_wadis())
-	var r := _wadis(); r.planned = false
-	var today := WorldTerrain.new(r)
+	var today := WorldTerrain.new(_wadis().ground_recipe())
+	assert_eq(today.radius, _wadis().ground_radius_m)
 	for d in _disc_points(SystemDesign.dir_of(-2.16, -171.97), 2000.0, 2000):
-		assert_eq(planned.height_at(d), today.height_at(d))
-		assert_eq(planned.colour_at(d, 0.2, 8.0), today.colour_at(d, 0.2, 8.0))
+		var g := planned.ground_dir(d)
+		assert_eq(planned.height_at(d), today.height_at(g))
+		assert_eq(planned.colour_at(d, 0.2, 8.0), today.colour_at(g, 0.2, 8.0))
+		assert_eq(planned.ground_at(d, 0.2), today.ground_at(g, 0.2))
+		assert_eq(planned.in_talus(d), today.in_talus(g))
 
 func test_the_kept_disc_eases_out_without_a_step():
 	# today's ground has its own cliffs (towers), so the weight is what is checked
@@ -803,12 +810,14 @@ func test_the_kept_disc_eases_out_without_a_step():
 	var radius := _wadis().radius_m
 	for bearing in 36:
 		var last := NAN
-		for m in range(1900, 3700):
+		for m in range(1900, 2600):
 			var w := p.keep_weight(_at(wadoo, float(m), deg_to_rad(bearing * 10.0), radius))
 			if m <= 2000: assert_eq(w, 1.0)
-			if m >= 3500: assert_eq(w, 0.0)
+			if m >= 2400: assert_eq(w, 0.0)
 			if not is_nan(last):
-				assert_lte(absf(w - last), 1.5 / 1500.0 + 1e-6)   # smoothstep's steepest, a metre
+				# smoothstep's steepest over a metre, and the half percent a metre's 32-bit
+				# directions are out by on a 400 m blend
+				assert_lte(absf(w - last), 1.5 / 400.0 * 1.005)
 			last = w
 
 func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
@@ -1192,7 +1201,7 @@ func test_a_butte_gives_the_ground_back_without_a_seam():
 					seams += 1
 	gut.p("%d runs across buttes' apron ends and reach edges: a %.2f m step rises or falls %.3f m at most, %.3f m under %.2f" % [
 		runs, SEAM_STEP, worst, SEAM_JUMP - worst, SEAM_JUMP])
-	assert_gt(runs, 1000)
+	assert_gt(runs, 250)
 	assert_eq(seams, 0, "runs with a seam")
 	# And on any world: by a butte's reach (BUTTE_SAND or more past its face) the
 	# bank the dunes are cut to stands over the tallest dune, and its roll's few
@@ -1332,7 +1341,7 @@ func test_a_range_s_peaks_stand_sharp_with_rock_faces():
 	clear.sort()
 	gut.p("crests over their flanks %.0f m either side: a fifth under %.1f m, the median %.1f m" \
 		% [CREST_LOOK, clear[clear.size() / 5], clear[clear.size() / 2]])
-	assert_gt(clear.size(), 100)
+	assert_gt(clear.size(), 25)
 	assert_gt(clear[clear.size() / 5], CREST_CLEAR, "a range's spine stands clear of its flanks")
 
 ## The index of the range whose spine passes nearest `d`.

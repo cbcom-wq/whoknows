@@ -50,6 +50,16 @@ var seed: int
 var kind: Kind
 var name: String
 var radius_m: float
+## The radius the seed rolled, before a design's tweak (SystemDesign.apply_to
+## sets it before its "radius" overrides radius_m): radius_m when nothing
+## overrides it. A kept disc's ground is drawn as on a world this size, so it
+## stays the same metres east and north of its place (WorldTerrain; the smaller
+## WADIS spec §5, §9). 0 on a recipe made by hand, read as radius_m.
+var ground_radius_m: float
+## The design's stamps placed on a world of ground_radius_m, as `stamps` are on
+## one of radius_m: a kept disc's own (WorldTerrain). Empty when the radius was
+## not tweaked.
+var ground_stamps: Array[TerrainStamp] = []
 var surface_gravity: float
 var archetype: Archetype
 var relief_m: float
@@ -79,6 +89,7 @@ static func from_seed(p_seed: int, p_kind := Kind.PLANET) -> WorldRecipe:
 	r.name = WorldNames.world(WorldSeed.rng(p_seed, &"name"))
 	var size := WorldSeed.rng(p_seed, &"size")
 	r.radius_m = size.randf_range(RADIUS[p_kind].x, RADIUS[p_kind].y)
+	r.ground_radius_m = r.radius_m
 	r.surface_gravity = WorldSeed.rng(p_seed, &"gravity").randf_range(GRAVITY[p_kind].x, GRAVITY[p_kind].y)
 	var terrain := WorldSeed.rng(p_seed, &"terrain")
 	r.archetype = terrain.randi_range(0, DRAWN_ARCHETYPES - 1) as Archetype
@@ -93,6 +104,27 @@ static func from_seed(p_seed: int, p_kind := Kind.PLANET) -> WorldRecipe:
 
 func is_desert() -> bool:
 	return archetype == Archetype.DUNES
+
+## This world as the seed rolled its size: ground_radius_m across, with
+## ground_stamps, drawn as it always was (no plan). What a kept disc's ground is
+## read from when a tweak changed the radius (WorldTerrain). A new recipe each
+## call, sharing only what is read-only once built.
+func ground_recipe() -> WorldRecipe:
+	var r := WorldRecipe.new()
+	r.seed = seed
+	r.kind = kind
+	r.name = name
+	r.radius_m = ground_radius_m
+	r.ground_radius_m = ground_radius_m
+	r.surface_gravity = surface_gravity
+	r.archetype = archetype
+	r.relief_m = relief_m
+	r.palette = palette
+	r.atmosphere = atmosphere
+	r.stamps = ground_stamps
+	r.pin_places = pin_places
+	r.planned = false
+	return r
 
 ## This world's plan: null unless it is a planned desert. Built on the first
 ## call, from any thread; every later call returns the same object.

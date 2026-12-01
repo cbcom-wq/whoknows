@@ -21,7 +21,9 @@ extends RefCounted
 ## desert draws its plan's land instead (`plan`; the wadis land spec §5, §6):
 ## the plan's base, each kind of land's own detail close up on it, and its
 ## canyons cut into that; and that old ground only within its kept discs, to
-## the bit.
+## the bit: where a design changed the radius, the ground of the world as the
+## seed rolled its size, the same metres east and north of the disc's place
+## (ground_dir; the smaller WADIS spec §5, §9).
 
 ## Continents: this many across the unit sphere.
 const CONTINENT_SCALE := 1.4
@@ -397,6 +399,17 @@ var plan: WorldPlan
 var _map: PlanMap
 var _keeps_centre := Vector3.ZERO
 var _keeps_cos := 2.0
+## The radius the seed rolled (recipe.ground_radius_m; radius_m on a recipe made
+## by hand). Where a tweak changed the radius, a kept disc's ground is the rolled
+## world's (the smaller WADIS spec §5, §9): `_ground`, that world drawn as it
+## always was with its stamps placed on it (WorldRecipe.ground_recipe), read at
+## the point the same metres east and north of the keep's place (ground_dir), in
+## each keep's frame (kept_frame), by keep. Null, and the frames empty, where the
+## radius is the rolled one: the disc's ground is then this terrain's own.
+var ground_radius := 0.0
+var _ground: WorldTerrain
+var _keep_frames: Array[PackedFloat64Array] = []
+var _keep_places := PackedVector3Array()
 ## Half today's relief (recipe.relief_m): what today's desert ground reads, and
 ## everything reached from it, where `relief` is a planned desert's whole
 ## range. So a kept disc stays as it always was.
@@ -446,6 +459,7 @@ var _tower_scale := 0.0
 func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	recipe = p_recipe
 	radius = recipe.radius_m
+	ground_radius = recipe.ground_radius_m if recipe.ground_radius_m > 0.0 else radius
 	relief = recipe.relief_m
 	_legacy_half = recipe.relief_m * 0.5
 	lowest = -relief * 0.5
@@ -503,6 +517,11 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 		_bay_depth = bay_depth(radius)
 		_terrace_rate = TERRACES * (1.0 + 0.5 * TERRACE_WANDER) / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
 		_planned_range()
+		if ground_radius != radius and not recipe.keeps.is_empty():
+			_ground = WorldTerrain.new(recipe.ground_recipe())
+			for keep: Dictionary in recipe.keeps:
+				_keep_frames.append(kept_frame(SystemDesign.frame_at(keep.dir, 0.0)))
+				_keep_places.append(keep.dir)
 	_take_stamps()
 
 ## A planned desert's lowest and highest: the least and most of the plan's
@@ -580,7 +599,15 @@ func _seal_group(first: int) -> void:
 ## ground with each stamp applied in order. At full detail, or with `quad_m` over
 ## 0 the detail a quad that many metres across can show (detail by level, above):
 ## a coarse chunk's ground, which no collision, altitude or landing uses.
+## Wholly inside a kept disc on a world whose radius a tweak changed, the rolled
+## world's ground with its own stamps (`_ground`), never this one's: so the
+## disc's stamped ground is its to the bit too, where this world's copies of
+## them would measure their metres in other rounding.
 func height_at(dir: Vector3, quad_m := 0.0) -> float:
+	if _ground != null:
+		var u := dir.normalized()
+		if u.dot(_keeps_centre) >= _keeps_cos and plan.keep_weight(u) == 1.0:
+			return _ground.height_at(ground_dir(dir), quad_m)
 	if stamps.is_empty():
 		return base_height_at(dir, quad_m)
 	var d := dir.normalized()
@@ -651,7 +678,8 @@ func _stamp_ground(d: Vector3) -> StringName:
 ## either way, at the detail a quad `quad_m` metres across can show (0: full
 ## detail). On a planned desert the plan's (_planned_height), but inside a kept
 ## disc today's, to the bit at full detail, eased into the plan's over its blend
-## (the wadis land spec §5.6).
+## (the wadis land spec §5.6): on a world whose radius a tweak changed, the rolled
+## world's at the same metres off (_kept_height).
 func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 	var d := dir.normalized()
 	if plan != null:
@@ -661,7 +689,9 @@ func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 			var planned := _planned_height(d, quad_m)
 			if w == 0.0:
 				return planned
-			return lerpf(planned, _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE), quad_m), w)
+			return lerpf(planned, _kept_height(dir, d, quad_m), w)
+		if _ground != null:
+			return _ground.base_height_at(ground_dir(dir), quad_m)
 	var continent := _continents.get_noise_3dv(d * CONTINENT_SCALE)
 	if archetype == WorldRecipe.Archetype.DUNES:
 		return _desert_height(d, continent, quad_m)
@@ -725,6 +755,8 @@ func in_talus(dir: Vector3) -> bool:
 	var d := dir.normalized()
 	if plan != null and _kept(d) <= 0.5:
 		return _planned_talus(d)
+	if _ground != null:
+		return _ground.in_talus(ground_dir(dir))
 	var z := _mesa_continent(d, _continents.get_noise_3dv(d * CONTINENT_SCALE))
 	return z >= MESA_FROM - TOWER_BAND and z < MESA_FROM and _tower(d, z) == 0.0
 
@@ -782,6 +814,10 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 	if slope > ROCK_SLOPE:
 		return &"rock"
 	var d := dir.normalized()
+	# A kept disc's own over the inner half of its blend, the rolled world's
+	# where a tweak changed the radius: its stamps' grounds as well as its sand.
+	if _ground != null and _kept(d) > 0.5:
+		return _ground.ground_at(ground_dir(dir), slope, quad_m, drawn)
 	if not stamps.is_empty():
 		var stamped := _stamp_ground(d)
 		if stamped != &"":
@@ -817,9 +853,12 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 
 ## The colour of ground facing `dir`, this steep, in shade patches about
 ## `patch_m` metres across: its ground (ground_at, at the detail `quad_m` asks
-## for, where the chunk draws the ground `drawn` metres above radius).
+## for, where the chunk draws the ground `drawn` metres above radius). Where
+## ground_at reads a kept disc from the rolled world, its shade patches too.
 func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
+	if _ground != null and _kept(d) > 0.5:
+		return _ground.colour_at(ground_dir(dir), slope, patch_m, quad_m, drawn)
 	var ground := ground_at(d, slope, quad_m, drawn)
 	# A canyon's green floor is the oasis's green, linearised as the oasis kit
 	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
@@ -1366,6 +1405,85 @@ func _kept(d: Vector3) -> float:
 	if d.dot(_keeps_centre) < _keeps_cos:
 		return 0.0
 	return plan.keep_weight(d)
+
+## A kept disc's ground before any stamp at `dir` (`d`, it made unit): today's
+## desert, or where a tweak changed the radius the rolled world's (`_ground`) at
+## the same metres off.
+func _kept_height(dir: Vector3, d: Vector3, q: float) -> float:
+	if _ground != null:
+		return _ground.base_height_at(ground_dir(dir), q)
+	return _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE), q)
+
+## The direction on the world as the seed rolled its size (ground_radius) the same
+## metres east and north of the nearest kept disc's place as `dir` (of any length)
+## is on this one: where a kept disc reads its ground (`_ground`). `dir` itself
+## where the radius is the rolled one, or the world keeps nothing.
+func ground_dir(dir: Vector3) -> Vector3:
+	if _ground == null:
+		return dir
+	var k := 0
+	var best := -INF
+	for n in _keep_places.size():
+		var dot := dir.dot(_keep_places[n])
+		if dot > best:
+			best = dot
+			k = n
+	var f := _keep_frames[k]
+	var m := metres_off(dir, f, radius)
+	return dir_off(m[0], m[1], f, ground_radius)
+
+## A kept disc's frame, from its place's (SystemDesign.frame_at, heading 0): its
+## up, east and north, each made exactly square to the others in 64-bit floats, nine
+## numbers in that order. metres_off and dir_off work in it, so each undoes the
+## other to 64-bit rounding, never a 32-bit vector's.
+static func kept_frame(frame: Basis) -> PackedFloat64Array:
+	var ux := float(frame.y.x)
+	var uy := float(frame.y.y)
+	var uz := float(frame.y.z)
+	var l := sqrt(ux * ux + uy * uy + uz * uz)
+	ux /= l
+	uy /= l
+	uz /= l
+	var ex := float(frame.x.x)
+	var ey := float(frame.x.y)
+	var ez := float(frame.x.z)
+	var along := ex * ux + ey * uy + ez * uz
+	ex -= along * ux
+	ey -= along * uy
+	ez -= along * uz
+	l = sqrt(ex * ex + ey * ey + ez * ez)
+	ex /= l
+	ey /= l
+	ez /= l
+	# frame_at's east is north x up, so north is up x east.
+	return PackedFloat64Array([ux, uy, uz, ex, ey, ez,
+		uy * ez - uz * ey, uz * ex - ux * ez, ux * ey - uy * ex])
+
+## The metres [east, north] of a kept disc's place (`f`, kept_frame) that the
+## direction `d` (of any length) lies on a world of `r`, along the great circle
+## from the place: dir_off's inverse.
+static func metres_off(d: Vector3, f: PackedFloat64Array, r: float) -> PackedFloat64Array:
+	var up := d.x * f[0] + d.y * f[1] + d.z * f[2]
+	var east := d.x * f[3] + d.y * f[4] + d.z * f[5]
+	var north := d.x * f[6] + d.y * f[7] + d.z * f[8]
+	var across := sqrt(east * east + north * north)
+	if across == 0.0:
+		return PackedFloat64Array([0.0, 0.0])
+	var metres := atan2(across, up) * r
+	return PackedFloat64Array([metres * east / across, metres * north / across])
+
+## The unit direction `east`, `north` metres from a kept disc's place (`f`,
+## kept_frame) on a world of `r`, along the great circle: PlaceDesign.local_dir's
+## point, worked out in 64-bit floats.
+static func dir_off(east: float, north: float, f: PackedFloat64Array, r: float) -> Vector3:
+	var metres := sqrt(east * east + north * north)
+	if metres == 0.0:
+		return Vector3(f[0], f[1], f[2])
+	var c := cos(metres / r)
+	var s := sin(metres / r) / metres
+	return Vector3(f[0] * c + (f[3] * east + f[6] * north) * s,
+		f[1] * c + (f[4] * east + f[7] * north) * s,
+		f[2] * c + (f[5] * east + f[8] * north) * s)
 
 ## How much of today's dunes stand on the plan's ground, from its fields `f`
 ## (a sample's). None stand on the gravel plains (S_DUNES at DUNES_FROM or

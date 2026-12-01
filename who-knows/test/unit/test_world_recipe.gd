@@ -16,6 +16,24 @@ func test_the_same_seed_gives_the_same_world():
 	assert_eq(a.palette, b.palette)
 	assert_eq(a.atmosphere, b.atmosphere)
 
+func test_the_ground_radius_is_the_rolled_one():
+	for s in 20:
+		var r := WorldRecipe.from_seed(s * 31 + 5)
+		assert_eq(r.ground_radius_m, r.radius_m)
+		assert_eq(r.ground_stamps.size(), 0)
+
+func test_the_ground_recipe_is_the_rolled_world_drawn_as_it_always_was():
+	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
+	var g := r.ground_recipe()
+	assert_eq(g.radius_m, r.ground_radius_m)
+	assert_eq(g.ground_radius_m, r.ground_radius_m)
+	assert_ne(g.radius_m, r.radius_m)
+	assert_eq([g.seed, g.kind, g.archetype, g.relief_m, g.palette, g.atmosphere, g.surface_gravity],
+		[r.seed, r.kind, r.archetype, r.relief_m, r.palette, r.atmosphere, r.surface_gravity])
+	assert_eq(g.stamps, r.ground_stamps)
+	assert_false(g.planned)
+	assert_null(g.plan())
+
 func test_planets_and_moons_are_in_range():
 	for s in 300:
 		for kind in [K.PLANET, K.MOON]:
