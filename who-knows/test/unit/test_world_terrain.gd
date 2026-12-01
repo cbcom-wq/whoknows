@@ -723,7 +723,8 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 	# The point of any canyon with the tallest rim whose walk out (two steps,
 	# under the rim, CANYON_DEPTH.x or more, where the walls are the ground) runs
 	# straight across its wall: off a bend, where it would run along the floor
-	# (as at canyon 0's tallest rim on WADIS's land of 2026-12-01).
+	# (as at canyon 0's tallest rim on WADIS's land of 2026-12-01), and off any
+	# kept disc, where the kept ground, not the canyon's walls, is drawn.
 	var n := -1
 	var i := -1
 	for at in t.plan.shapes.canyons.size():
@@ -893,12 +894,10 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 			var h := t.height_at(d, q)
 			assert_true(h >= t.lowest - 0.01 and h <= t.highest + 0.01, "%.1f m at a quad of %.0f m" % [h, q])
 
-## Green canyon floors (wadis land spec §9.1). Re-pinned for the 27.5 km WADIS on
-## 2026-12-01: its radius and dials moved the canyons, so the first six picks are
-## all canyon 1's, each floor at its plan floor (-26.376) and the walls 40 m past
-## it risen PlanShapes.wall_rise(40) as before (the first two still on the floor).
-## Re-pinned again on 2026-12-01 when WADIS's six ranges came to stand in groups:
-## the new land moved the canyons, so five picks now (canyons 1 and 2), each
+## Green canyon floors (wadis land spec §9.1), pinned on WADIS's land as it
+## stands since its six ranges came to stand in groups (2026-12-01; re-pinned
+## twice that day, for the 27.5 km radius and then for the groups, each time
+## because the land moved the canyons): five picks on canyons 1 and 2, each
 ## floor at its plan floor and each wall at that floor plus wall_rise of its
 ## metres past the edge (40, and 40.17 at canyon 2's point 12).
 const PINNED_HEIGHTS := [-20.746, 32.588, -20.746, 32.587, 92.526, 145.859, 92.526, 146.085, 51.528, 104.862]

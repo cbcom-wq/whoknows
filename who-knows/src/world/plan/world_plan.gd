@@ -141,9 +141,9 @@ const GROUP_WANDER_WAVE := 15000.0
 ## Passes (§6): each range's spine dips to PASS_DEPTH of the higher of its
 ## summits within PASS_SUMMIT metres either way, in one or two places at least
 ## PASS_FROM of its length from either end and PASS_APART metres apart, as a
-## smooth notch PASS_WIDTH metres across at half its depth. A range drawn beside
-## another has its first pass across the valley from the other's, within
-## PASS_ALIGN metres.
+## smooth notch PASS_WIDTH metres across at half its depth. Every two
+## neighbours in a group have a pass each across the valley from each other,
+## within PASS_ALIGN metres.
 const PASS_DEPTH := Vector2(0.4, 0.6)
 const PASS_ALIGN := 2000.0
 const PASS_SUMMIT := 3000.0
@@ -1057,7 +1057,8 @@ func _outline(cells: PackedInt32Array, member: PackedByteArray) -> PackedInt32Ar
 ## the land's corners nearest the water, where a range's weight starts; it is
 ## found by the shore's fall half a cell either way). If no candidate keeps
 ## every rule, that is an error, and the nearest miss is kept. Each range then
-## takes its passes (_passes) and its heights (_spine_heights). `shore` is each
+## takes its heights (_spine_heights) and its passes, lined up across each of
+## its group's valleys (_pass_line, _passes, _dip_passes). `shore` is each
 ## corner's metres to the nearest shore, by k; `copies` are each face-edge
 ## corner's copies (_corner_copies).
 func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32Array, copies: Dictionary) -> void:
@@ -1134,6 +1135,9 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 			misses[0] = first_miss
 			best.misses = misses
 		var members: Array[Dictionary] = best.members
+		# Each range's heights before its passes, and its metres along.
+		var rises: Array[PackedFloat64Array] = []
+		var alongs: Array[PackedFloat64Array] = []
 		for m in members.size():
 			var r := members[m]
 			if best.misses[m] > 0.0:
@@ -1141,19 +1145,13 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 					start + m + 1, recipe.name, " and meets its range pin" if aimed and m == 0 else "",
 					" and runs to the coast" if to_coast and m == 0 else ""])
 			var top := dials.peak if g == 0 and m == 0 else dials.peak * rng.randf_range(RANGE_TOP_LEAST, 1.0)
-			# Its first pass across the valley from the first of the range it
-			# was drawn beside, with room on the range drawn beside it.
-			var across := Vector3.ZERO
-			if r.beside >= 0:
-				var other: Dictionary = shapes.ranges[r.beside]
-				across = other.spine[other.passes[0]]
-			var by := PackedVector3Array()
-			for o: Dictionary in members:
-				if o.beside == start + m:
-					by = o.spine
-					break
-			r.passes = _passes(r.spine, across, by, prng, radius)
-			r.height = _spine_heights(r.spine, top, rng, summits, r.passes, prng, radius)
+			rises.append(_spine_heights(r.spine, top, rng, summits))
+			alongs.append(_along(r.spine, radius))
+		var line := _pass_line(members, start, rises, alongs, prng)
+		for m in members.size():
+			var r := members[m]
+			r.passes = _passes(line[m], rises[m], alongs[m], prng)
+			r.height = _dip_passes(rises[m], alongs[m], r.passes, prng)
 			shapes.ranges.append(r)
 	_lay_ranges(dirs, canon, edge)
 
@@ -1302,46 +1300,96 @@ static func _nearest_point(spine: PackedVector3Array, d: Vector3) -> int:
 			best = k
 	return best
 
-## The points of `spine` at which its passes' lows stand (§6), in order: one,
-## or two drawn from `rng` half the time, each PASS_FROM of the spine or more
-## from either end and two PASS_APART or more apart. The first is the point
-## nearest `across` (a pass of the range this one was drawn beside, so the two
-## line up over the valley) where that is far enough from an end; else it is
-## drawn where `by` (the spine of the range drawn beside this one, if any) has
-## a point nearest it that is as far from its own ends, so that range's pass
-## may line up with it.
-static func _passes(spine: PackedVector3Array, across: Vector3, by: PackedVector3Array, rng: RandomNumberGenerator,
-		radius: float) -> PackedInt32Array:
-	var n := spine.size()
-	var lo := clampi(ceili(PASS_FROM * (n - 1)), 1, n - 2)
-	var hi := clampi(floori((1.0 - PASS_FROM) * (n - 1)), lo, n - 2)
-	var first := -1
-	if across != Vector3.ZERO:
-		var k := _nearest_point(spine, across)
-		if k >= lo and k <= hi:
-			first = k
-	if first < 0:
-		var room := PackedInt32Array()
-		if not by.is_empty():
-			var by_lo := ceili(PASS_FROM * (by.size() - 1))
-			var by_hi := floori((1.0 - PASS_FROM) * (by.size() - 1))
-			for k in range(lo, hi + 1):
-				var j := _nearest_point(by, spine[k])
-				if j >= by_lo and j <= by_hi:
-					room.append(k)
-		if room.is_empty():
-			room = PackedInt32Array(range(lo, hi + 1))
+## Each of a group's `members`' first pass (§6), by member, lined up across
+## every valley of the group: a point of the group's first range, and for each
+## other the point of its spine nearest the first pass of the range it was
+## drawn beside (members' "beside" counts from `start`), so each pair of
+## neighbours' passes stand straight across the valley from each other. The
+## first range's point is drawn from `rng` among those whose whole line falls
+## where each range has room for a pass (_pass_room, PASS_FROM of its length
+## or more from its ends); where none does, among those that give the most
+## ranges room. `rises` and `alongs` are each member's heights before its
+## passes and its metres along, by spine point.
+static func _pass_line(members: Array[Dictionary], start: int, rises: Array[PackedFloat64Array],
+		alongs: Array[PackedFloat64Array], rng: RandomNumberGenerator) -> PackedInt32Array:
+	var first: PackedVector3Array = members[0].spine
+	var lines: Array[PackedInt32Array] = []
+	var most := -1
+	for k in range(1, first.size() - 1):
+		var line := PackedInt32Array()
+		line.resize(members.size())
+		line[0] = k
+		var fit := 0
+		for m in members.size():
+			if m > 0:
+				var other: Dictionary = members[members[m].beside - start]
+				line[m] = _nearest_point(members[m].spine, other.spine[line[members[m].beside - start]])
+			if _pass_room(rises[m], alongs[m], line[m]):
+				fit += 1
+		if fit > most:
+			most = fit
+			lines.clear()
+		if fit == most:
+			lines.append(line)
+	return lines[rng.randi() % lines.size()]
+
+## True if a pass may dip at spine point k of a range whose heights before its
+## passes are `rise`, `along` metres along by point: PASS_FROM of its length or
+## more from either end, and nothing within PASS_WIDTH of it (where its notch
+## reaches) under PASS_DEPTH.x of its summits within PASS_SUMMIT, so the pass
+## is the notch's low, never a point raised.
+static func _pass_room(rise: PackedFloat64Array, along: PackedFloat64Array, k: int) -> bool:
+	var n := rise.size()
+	if k < maxi(1, ceili(PASS_FROM * (n - 1))) or k > mini(n - 2, floori((1.0 - PASS_FROM) * (n - 1))):
+		return false
+	var summit := 0.0
+	var least := INF
+	for j in n:
+		var off := absf(along[j] - along[k])
+		if j != k and off <= PASS_SUMMIT:
+			summit = maxf(summit, rise[j])
+		if off < PASS_WIDTH:
+			least = minf(least, rise[j])
+	return least >= PASS_DEPTH.x * summit
+
+## The points of a range's spine at which its passes' lows stand (§6), in
+## order: `first` (its point on the group's pass line, _pass_line) and, half
+## the time, one more drawn from `rng` PASS_APART metres or more from it, each
+## where there is room (_pass_room). A `first` with no room is redrawn where
+## there is, and where there is none anywhere, from PASS_FROM of the spine or
+## more from its ends. `rise` and `along` are its heights before its passes and
+## its metres along, by spine point.
+static func _passes(first: int, rise: PackedFloat64Array, along: PackedFloat64Array,
+		rng: RandomNumberGenerator) -> PackedInt32Array:
+	var n := rise.size()
+	var room := PackedInt32Array()
+	for k in range(1, n - 1):
+		if _pass_room(rise, along, k):
+			room.append(k)
+	if room.is_empty():
+		var lo := clampi(ceili(PASS_FROM * (n - 1)), 1, n - 2)
+		room = PackedInt32Array(range(lo, clampi(floori((1.0 - PASS_FROM) * (n - 1)), lo, n - 2) + 1))
+	if not room.has(first):
 		first = room[rng.randi() % room.size()]
 	var out := PackedInt32Array([first])
 	if rng.randf() < 0.5:
-		var step := _spine_length(spine, radius) / (n - 1)
-		var room := PackedInt32Array()
-		for k in range(lo, hi + 1):
-			if absi(k - first) * step >= PASS_APART:
-				room.append(k)
-		if not room.is_empty():
-			out.append(room[rng.randi() % room.size()])
+		var far := PackedInt32Array()
+		for k in room:
+			if absf(along[k] - along[first]) >= PASS_APART:
+				far.append(k)
+		if not far.is_empty():
+			out.append(far[rng.randi() % far.size()])
 			out.sort()
+	return out
+
+## Metres along `spine` to each of its points, from its first, on a world of
+## `radius`.
+static func _along(spine: PackedVector3Array, radius: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(spine.size())
+	out[0] = 0.0
+	for i in range(1, spine.size()):
+		out[i] = out[i - 1] + spine[i - 1].angle_to(spine[i]) * radius
 	return out
 
 ## The design's pin on a range (§5.3): {"place", "dir", "within": metres from
@@ -1449,15 +1497,12 @@ func _inland(at: Vector3, angle: float) -> Vector3:
 		+ north * (nearest_shore_m(_toward(at, angle, 0.5 * PI)) - nearest_shore_m(_toward(at, angle, 1.5 * PI)))
 	return away.normalized() if away.length_squared() > 0.0 else east
 
-## By point of `spine`, the metres it stands over the open ground: `top` at the
-## tallest, about a crest drawn from `rng` a quarter to three quarters along it
-## and falling toward each end to RANGE_END of the crest, its summits and
-## saddles from `summits`; then each of `passes` (spine indices) dipped into it
-## (_notch) to a depth drawn from PASS_DEPTH by `pass_rng`. `radius` is the
-## world's.
+## By point of `spine`, the metres it stands over the open ground before its
+## passes: `top` at the tallest, about a crest drawn from `rng` a quarter to
+## three quarters along it and falling toward each end to RANGE_END of the
+## crest, its summits and saddles from `summits`.
 static func _spine_heights(spine: PackedVector3Array, top: float, rng: RandomNumberGenerator,
-		summits: FastNoiseLite, passes: PackedInt32Array, pass_rng: RandomNumberGenerator,
-		radius: float) -> PackedFloat32Array:
+		summits: FastNoiseLite) -> PackedFloat64Array:
 	var n := spine.size()
 	var crest := rng.randf_range(0.25, 0.75)
 	var raw := PackedFloat64Array()
@@ -1470,27 +1515,32 @@ static func _spine_heights(spine: PackedVector3Array, top: float, rng: RandomNum
 		most = maxf(most, raw[i])
 	for i in n:
 		raw[i] = raw[i] / most * top
-	var along := PackedFloat64Array()
-	along.resize(n)
-	along[0] = 0.0
-	for i in range(1, n):
-		along[i] = along[i - 1] + spine[i - 1].angle_to(spine[i]) * radius
+	return raw
+
+## A range's heights by spine point: `rise` (its heights before its passes,
+## _spine_heights, `along` metres along by point) with each of `passes` dipped
+## into it (_notch) to a depth drawn from PASS_DEPTH by `rng`.
+static func _dip_passes(rise: PackedFloat64Array, along: PackedFloat64Array, passes: PackedInt32Array,
+		rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var tall := rise.duplicate()
 	for at in passes:
-		_notch(raw, along, at, pass_rng.randf_range(PASS_DEPTH.x, PASS_DEPTH.y))
+		_notch(tall, along, at, rng.randf_range(PASS_DEPTH.x, PASS_DEPTH.y))
 	var out := PackedFloat32Array()
-	out.resize(n)
-	for i in n:
-		out[i] = raw[i]
+	out.resize(tall.size())
+	for i in tall.size():
+		out[i] = tall[i]
 	return out
 
 ## Dips `tall` (heights by spine point, `along` metres along the spine to each)
-## to a pass at point `at` (§6): there it stands `depth` of the highest point
-## within PASS_SUMMIT metres either way, as it stands once dipped. About it the
-## ground is drawn down toward the pass's height by a raised cosine, PASS_WIDTH
-## metres across at half its depth and nothing PASS_WIDTH metres off, never
-## raised. The pass's height is found by drawing it down from the summits'
-## height until it holds: each round's change is at most `depth` times the
-## last's, so forty settle it to well under a millimetre.
+## to a pass at point `at` (§6). About it the ground is drawn down toward `low`,
+## `depth` of the highest point within PASS_SUMMIT metres either way as it
+## stands once dipped, by a raised cosine PASS_WIDTH metres across at half its
+## depth and nothing PASS_WIDTH metres off; `low` is found by drawing it down
+## from the summits' height until it holds (each round's change is at most
+## `depth` times the last's, so forty settle it to well under a millimetre).
+## The pass stands at `low` or at the lowest of the notch, if any point there
+## already stood lower: the notch's low, and nothing is ever raised. Where
+## _pass_room holds, that keeps it PASS_DEPTH of its summits.
 static func _notch(tall: PackedFloat64Array, along: PackedFloat64Array, at: int, depth: float) -> void:
 	var near := PackedInt32Array()
 	var pull := PackedFloat64Array()
@@ -1511,10 +1561,13 @@ static func _notch(tall: PackedFloat64Array, along: PackedFloat64Array, at: int,
 			if absf(along[k] - along[at]) <= PASS_SUMMIT:
 				summit = maxf(summit, tall[k] - pull[e] * maxf(0.0, tall[k] - low))
 		low = depth * summit
+	var least := minf(tall[at], low)
 	for e in near.size():
 		var k := near[e]
 		tall[k] -= pull[e] * maxf(0.0, tall[k] - low)
-	tall[at] = low
+		if pull[e] > 0.0:
+			least = minf(least, tall[k])
+	tall[at] = least
 
 ## Lays shapes.ranges on the map. For each range a front over the cells, from
 ## those its spine crosses, finds every cell whose centre lies within its

@@ -405,45 +405,115 @@ func test_neighbours_in_a_group_run_side_by_side():
 const SUMMIT_REACH := 3000.0
 
 func test_every_range_has_one_or_two_passes():
-	var p := _wadis().plan()
-	var radius := p.shapes.radius_m
-	for i in p.shapes.ranges.size():
-		var r: Dictionary = p.shapes.ranges[i]
-		var passes: PackedInt32Array = r.passes
-		var tall: PackedFloat32Array = r.height
-		assert_between(passes.size(), 1, 2, "range %d's passes" % i)
-		var along := _along(r.spine, radius)
-		for at in passes:
-			assert_between(at, 1, tall.size() - 2, "a pass stands between a range's ends")
-			var summit := 0.0
-			for k in tall.size():
-				if k != at and absf(along[k] - along[at]) <= SUMMIT_REACH:
-					summit = maxf(summit, tall[k])
-			var depth := tall[at] / summit
-			gut.p("range %d: a pass at point %d of %d, %.0f m under summits of %.0f m (%.2f)" % [i, at, tall.size(), tall[at], summit, depth])
-			assert_between(depth, WorldPlan.PASS_DEPTH.x - 1e-4, WorldPlan.PASS_DEPTH.y + 1e-4, "range %d: the pass's depth" % i)
+	for r: WorldRecipe in _pass_worlds():
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for i in p.shapes.ranges.size():
+			var g: Dictionary = p.shapes.ranges[i]
+			var passes: PackedInt32Array = g.passes
+			var tall: PackedFloat32Array = g.height
+			assert_between(passes.size(), 1, 2, "%s range %d's passes" % [r.name, i])
+			var along := _along(g.spine, radius)
+			for at in passes:
+				assert_between(at, 1, tall.size() - 2, "a pass stands between a range's ends")
+				if at < 1 or at > tall.size() - 2:
+					continue
+				var summit := 0.0
+				for k in tall.size():
+					if k != at and absf(along[k] - along[at]) <= SUMMIT_REACH:
+						summit = maxf(summit, tall[k])
+				var depth := tall[at] / summit
+				gut.p("%s range %d: a pass at point %d of %d, %.0f m under summits of %.0f m (%.2f)" % [
+					r.name, i, at, tall.size(), tall[at], summit, depth])
+				assert_between(depth, WorldPlan.PASS_DEPTH.x - 1e-4, WorldPlan.PASS_DEPTH.y + 1e-4,
+					"%s range %d: the pass's depth" % [r.name, i])
+				# A pass is a low of its spine, never a point raised over the
+				# ground either side of it.
+				assert_lte(tall[at], tall[at - 1], "%s range %d: the pass at %d is a low" % [r.name, i, at])
+				assert_lte(tall[at], tall[at + 1], "%s range %d: the pass at %d is a low" % [r.name, i, at])
 
-## A path through a group: in each, a pass on one range lies within PASS_ALIGN
-## of a pass on its neighbour, measured across the valley (from the one pass to
-## the nearest point of the other range's spine, then along it).
+## A path through every group (spec §6): each two neighbours in a group have a
+## pass each within PASS_ALIGN of the other, measured across the valley (from
+## the one pass to the nearest point of the other range's spine, then along it).
 func test_a_group_s_passes_line_up_across_its_valleys():
-	var p := _wadis().plan()
-	var radius := p.shapes.radius_m
-	var lined := {}
-	for pair: Vector2i in _neighbour_pairs(p):
-		var nearest := INF
-		for way: Vector2i in [pair, Vector2i(pair.y, pair.x)]:
-			var a: Dictionary = p.shapes.ranges[way.x]
-			var b: Dictionary = p.shapes.ranges[way.y]
-			for pa in a.passes:
-				var foot := _foot(b.spine, a.spine[pa])
-				for pb in b.passes:
-					nearest = minf(nearest, foot.angle_to(b.spine[pb]) * radius)
-					if foot.angle_to(b.spine[pb]) * radius <= WorldPlan.PASS_ALIGN:
-						lined[a.group] = true
-		gut.p("ranges %d and %d: passes %.0f m apart across the valley" % [pair.x, pair.y, nearest])
-	for g: int in _range_groups(p):
-		assert_true(lined.has(g), "group %d has passes lined up across a valley" % g)
+	for r: WorldRecipe in _pass_worlds():
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for pair: Vector2i in _neighbour_pairs(p):
+			var nearest := INF
+			for way: Vector2i in [pair, Vector2i(pair.y, pair.x)]:
+				var a: Dictionary = p.shapes.ranges[way.x]
+				var b: Dictionary = p.shapes.ranges[way.y]
+				for pa in a.passes:
+					var foot := _foot(b.spine, a.spine[pa])
+					for pb in b.passes:
+						nearest = minf(nearest, foot.angle_to(b.spine[pb]) * radius)
+			gut.p("%s ranges %d and %d: passes %.0f m apart across the valley" % [r.name, pair.x, pair.y, nearest])
+			assert_lte(nearest, WorldPlan.PASS_ALIGN, "%s ranges %d and %d: passes across their valley" % [r.name, pair.x, pair.y])
+
+## A pass dips its spine and never raises it, even where a point of its notch
+## already stands under the depth: the pass is then the notch's low.
+func test_a_pass_dips_and_never_raises_its_spine():
+	var tall := PackedFloat64Array([1000, 1000, 1000, 380, 400, 1000, 1000, 1000, 1000])
+	var along := PackedFloat64Array()
+	for k in tall.size():
+		along.append(1000.0 * k)
+	var was := tall.duplicate()
+	WorldPlan._notch(tall, along, 4, 0.6)
+	gut.p("dipped: %s" % [tall])
+	for k in tall.size():
+		assert_lte(tall[k], was[k], "point %d not raised" % k)
+	assert_lte(tall[4], tall[3], "the pass is the low")
+	assert_lte(tall[4], tall[5], "the pass is the low")
+
+## In a row of three whose first range stands in the middle, only a narrow
+## stretch of it has room for a pass on both its neighbours (points 11 and 12
+## of 41): the pass line finds it, and each neighbour's pass stands across its
+## valley from the middle one's.
+func test_a_pass_line_crosses_every_valley_of_a_row():
+	var radius := 27500.0
+	var members: Array[Dictionary] = [_straight(0.0, 0, 40, radius, -1), _straight(15000.0, 0, 16, radius, 10),
+		_straight(-15000.0, 6, 28, radius, 10)]
+	var rises: Array[PackedFloat64Array] = []
+	var alongs: Array[PackedFloat64Array] = []
+	for m: Dictionary in members:
+		var rise := PackedFloat64Array()
+		for d in m.spine:
+			rise.append(1000.0)
+		rises.append(rise)
+		alongs.append(WorldPlan._along(m.spine, radius))
+	for seed in 20:
+		var rng := RandomNumberGenerator.new(); rng.seed = seed
+		var line := WorldPlan._pass_line(members, 10, rises, alongs, rng)
+		assert_between(line[0], 11, 12, "the middle range's pass")
+		for m in 3:
+			assert_true(WorldPlan._pass_room(rises[m], alongs[m], line[m]), "room for range %d's pass" % m)
+		var middle: Vector3 = members[0].spine[line[0]]
+		for m in [1, 2]:
+			var passes := WorldPlan._passes(line[m], rises[m], alongs[m], rng)
+			var foot := _foot(members[m].spine, middle)
+			var near := INF
+			for at in passes:
+				near = minf(near, foot.angle_to(members[m].spine[at]) * radius)
+			assert_lte(near, WorldPlan.PASS_ALIGN, "range %d's pass across its valley" % m)
+
+## A range record (as WorldPlan keeps them) whose spine runs straight along a
+## parallel `off` metres north of the equator, from `from` to `to` km east of
+## its start a point a km, drawn beside range `beside`.
+static func _straight(off: float, from: int, to: int, radius: float, beside: int) -> Dictionary:
+	var spine := PackedVector3Array()
+	for km in range(from, to + 1):
+		var lat := off / radius
+		var lon := km * 1000.0 / radius
+		spine.append(Vector3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)))
+	return {"spine": spine, "half_width": 5000.0, "group": 0, "beside": beside, "passes": PackedInt32Array()}
+
+## WADIS, and rolled worlds with 4 or 5 ranges in groups.
+func _pass_worlds() -> Array[WorldRecipe]:
+	var out: Array[WorldRecipe] = [_wadis()]
+	for s in [119, 139, 248]:
+		out.append(WorldRecipe.from_seed(s))
+	return out
 
 func test_the_same_seed_gives_the_same_groups_and_passes():
 	var a := WorldPlan.build(_wadis())
