@@ -2,6 +2,13 @@
 
 Status: **approved by the owner 2026-11-30** ("we can start with just the moon and terrain/environment"). Drafted 2026-11-29. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
 
+**Revised 2026-11-30 after concept renders** (a three.js page,
+https://claude.ai/artifact/JyVLsRMa1MTMXen9CsZhBq, throwaway). The owner liked the golden afternoon
+and the WADIS-lit night and asked for one on each side, for larger mountains with valleys where towns
+can settle, and for denser forests ("Yes, update them"). Changed: §3, §5 (the light on Kindl),
+§6a (day side and night side), §7.1 (mountains and valleys), §7.2, §7.3 (forests), §10, §11, §13,
+§14 (calls 12–17).
+
 ## 1. Why
 
 The owner wants to try **a more compact game**: "things are smaller and closer and you can fly
@@ -76,8 +83,13 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
 - Ground that reads as snow at a glance, in the style guide's warm, dim look, from orbit to eye
   height.
 - Landable and walkable everywhere a world is today, with a few flat places.
+- **Two faces** (the owner, 2026-11-30): a **day side in golden afternoon light** and a **night
+  side lit by WADIS**, with dusk between them (§6a).
+- **Mountain ranges with valleys between them**, so towns can settle into valleys with snowy
+  slopes rising close by (§7.1).
+- **Dense snowy forests** on the valley sides and lower slopes, up to a treeline (§7.3).
 - A good base for what will be built there later: **room for many little towns** spread round
-  Kindl, on gentle ground, with crags between them rather than everywhere (§7.1).
+  Kindl, each in a valley, in every light (§7.1).
 
 **Non-goals**
 - Gameplay on the moon: the Christmas towns, their people, Krampus, the rescue, items. Each is a
@@ -103,7 +115,7 @@ The owner chose **B** on 2026-11-29.
   palette and thick air, all from the design file. Smallest; but `ice` is a cold blue-grey, so the
   moon reads as pale rock, and boulders are its only cover.
 - **B. A snow archetype, the way the desert got one (chosen):** its own shape (soft drifts low,
-  rock on steep faces and crags), a new `snow` palette (sun-warmed snow, blue shade), its own cover
+  rock on the steepest faces; since 2026-11-30, mountain ranges and valleys), a new `snow` palette (sun-warmed snow, blue shade), its own cover
   (snow-capped stones, ice shards) and weather (falling and blowing snow, from `BlowingSand`'s
   machinery). Hand-placed features use the stamps the oasis already uses. Reads as snow, and later
   work sits on real scenery.
@@ -136,6 +148,21 @@ The owner chose **B** on 2026-11-29.
   the sun, the sun climbs and WADIS sinks, by about a degree each per degree of arc. WADIS fills
   about **37° of the sky** and is about half lit. **Where the landing ground and later work go:**
   §6a (the owner's choice).
+- **WADIS is about half lit from everywhere on Kindl** (51%), by day or night. Kindl is 88.8°
+  from the sun as seen from WADIS, so from Kindl the sun and WADIS are about 91° apart. (The
+  concept page showed a nearly full WADIS over the night side; that was wrong.) A fuller WADIS
+  would need Kindl moved round behind WADIS from the sun, and then Kindl would be a thin crescent
+  from Wadoo: the two lit shares trade against each other. The pin keeps Kindl about 60% lit from
+  Wadoo (§3), so WADIS stays half lit from Kindl (my call; the owner can trade them at
+  Checkpoint A).
+- **Kindl's four lights**, fixed while nothing moves (shares of its surface):
+  - **day**, the sun up (half of Kindl); its **afternoon belt**, the sun 15–45° up, is about a
+    fifth of Kindl. Toward the point under the sun the sun stands high and WADIS is low or set;
+  - **dusk**, a band along the terminator, the sun within about 15° of the horizon;
+  - **WADIS-lit night**, the sun down and WADIS up: about a quarter of Kindl, the quarter facing
+    WADIS. The higher WADIS stands, the deeper the sun is below the horizon (the two heights add
+    to about 91° along the line between them);
+  - **dark night**, the sun and WADIS both down: the last quarter, lit only by the night sky.
 - **Saves:** a ship saved near the old WADIS b (310 km out) is left in empty space, as any ship
   far from a world is. No `GENERATOR_VERSION` bump: no seed's world changes, only the design file.
 
@@ -153,25 +180,53 @@ The owner chose **B** on 2026-11-29.
   for it (§7).
 - **The name is Kindl** (the owner, 2026-11-30), set by the design's tweak.
 
-## 6a. Where you land: the light there
+## 6a. Day side and night side
 
-**Afternoon** (the owner, 2026-11-30). The landing ground, the moon's first stamp and where later
-work will go, lies about 20° of arc (about 2.5 km) round from the spot facing Wadoo toward the sun:
-the sun about **30° up**, as at Wadoo, and WADIS about **60° up**, huge and half lit, seen without
-looking straight up. The snow palette is tuned under this light. *The exact spot is the builder's,
-from renders.*
+**Where you land: afternoon** (the owner, 2026-11-30). The landing ground, the moon's first stamp
+and where later work will go, lies about 20° of arc (about 2.5 km) round from the spot facing Wadoo
+toward the sun: the sun about **30° up**, as at Wadoo, and WADIS about **60° up**, huge and half
+lit, seen without looking straight up. The snow palette is tuned under this light. *The exact spot
+is the builder's, from renders.*
 
 Rejected: the spot facing Wadoo (permanent golden dusk, sun 10° up, WADIS nearly overhead) and
 a high sun (WADIS low or out of sight).
+
+**The day side is a golden afternoon** (the owner, 2026-11-30). On a snow world the sun's colour
+stays as warm as it is at 30° up wherever it stands higher: `AirMood` reddens the sun by how low it
+is, and on SNOW it reads the sun's height as at most 30° for that. Its direction, strength and
+shadows stay true, so under a high sun shadows are short. Day towns go in the afternoon belt (§5),
+where shadows are long too. (My call: a warm sun everywhere is the simplest way to make the whole
+day side golden; the high-sun ground near the point under the sun is left as wild land.)
+
+**The night side is lit by WADIS** (the owner, 2026-11-30). A new light, **WADIS-shine**, shines
+from WADIS onto Kindl wherever WADIS is above the horizon:
+- one `DirectionalLight3D`, aimed from WADIS's centre at you, beside the sun's light;
+- coloured from WADIS's own palette (its sand) times the star's light; *starting:* WADIS's
+  `ground_low`, warm orange as in the concepts;
+- its strength grows with how much of WADIS's lit half you see (about half, §5), fades in as
+  WADIS rises off the horizon, and is only noticed once the sun is down (by day the sun drowns it).
+  *Starting:* about half the sun's strength at full, so night is plainly lit but dimmer than day;
+- **no shadows** at first (the GTX 960's budget: one shadowed light at a time). If the frame rate
+  allows, the builder may hand the one shadow to WADIS-shine while the sun is down;
+- it must not light the far bodies (their phases stay the sun's): for example a render layer of
+  their own that WADIS-shine's `light_cull_mask` leaves out. *The method is the builder's.*
+- **One rule for every moon** (my call): near any moon, while its surface is drawn (out to
+  `SURFACE_RADII`, 70 km for Kindl), its planet shines on it this way, fading out with distance
+  so the night side does not go dark at once at the hand-over to the far mesh. Kindl is the one
+  that matters; WADIS c and others get it for free.
+
+**The dark quarter stays dark**: the sun and WADIS both down, only the night sky and the towns'
+own lights (a later design). It may suit somewhere like Krampus's lair; that is the Krampus
+design's call.
 
 **The moon will spin later** (the owner, 2026-11-30: "fix for now but we will spin later"). Days
 and orbits get a design of their own, for every world, WADIS included. Until then nothing moves.
 Nothing here may make that harder: the landing light is fixed only because the sun is.
 
 **Towns will sit in every light.** Until Kindl spins, towns spread round it stand in fixed light:
-afternoon, dusk along the terminator, and permanent night on the far half, where only their own
+afternoon, dusk along the terminator, night under WADIS, and dark night, where only their own
 Christmas lights show them. Which town goes where is the towns design's call; this one only keeps
-gentle ground in all three.
+valleys for them in every light (§7.1).
 
 ## 7. The snow style
 
@@ -185,23 +240,41 @@ rolls it: only a design's tweak gives it. So every existing seed keeps its arche
 All of it lives in `WorldTerrain.height_at` / `ground_at`, as the desert's does. Nothing else
 shapes the ground, and the far mesh shows it.
 
+What the concepts showed (2026-11-30), which shapes the rest:
+- **Far things sink fast.** At eye height the horizon is about 150 m away, and a point 2 km off is
+  about 290 m below the line of sight. Mountains are seen only if they rise within a few hundred
+  metres of you, so valleys must be **narrow**, not broad plains.
+- **Drifts alone read flat.** At 4 m high and 90 m apart the snow looked like a featureless
+  field; even 6 m drifts shade only faintly. Nearby slopes, trees and their shadows carry the look.
+- **Big peaks make Kindl knobbly from orbit.** Peaks of 800 m are over a tenth of the radius.
+  That is part of the small-world look; the owner judges it at Checkpoint B.
+
+The shape:
+- **Mountain ranges:** ridged noise, gathered into ranges by a broad mask so ranges and valleys
+  alternate round the moon, rising steeply out of the valleys and staying mostly snow-covered
+  (rock only on the steepest faces, §7.2). *Starting point:* peaks about **800 m** over the valley
+  floors, ranges a kilometre or two apart. The concepts showed about 400 m and about 800 m; the
+  owner picks at Checkpoint B. This needs a SNOW relief far over `RELIEF`'s 1–2.5% of radius
+  (70–175 m on Kindl): the design's `relief` tweak sets it (*starting:* 1000 m), under
+  `RELIEF_MAX` 1200.
+- **Valleys:** between ranges, gentle floors a few hundred metres across, with slopes rising
+  within a few hundred metres of their edges so the mountains stay in view. Towns settle into
+  them.
 - **Drifts on the low ground:** long, soft, rounded swells along one wind per world (`wind_at`
-  returns it for SNOW too), much softer than dunes, never a sharp crest. *Starting point:* 60–120 m
-  apart, up to 6 m high.
-- **Crags and ridges:** ridged noise rising out of the snow, steep enough that rock shows on their
-  faces (§7.2). *Starting point:* a few hundred metres of relief at most, so a crag reads on the
-  near horizon without walling it off. `RELIEF` and `RELIEF_MAX` may need a SNOW override; the
-  builder's call.
-- **Room for towns:** crags gather in bands and clumps with wide gentle snowfields between, so
-  many little towns (a later design) can each find a basin or shelf a few hundred metres across,
-  in day, dusk and night alike. *Starting point:* at least 12 such snowfields spread round Kindl,
-  counted by a probe (gentle = under 8° over 300 m across). The towns design stamps them.
+  returns it for SNOW too), much softer than dunes, never a sharp crest, fading out up the
+  slopes. *Starting point:* about 80 m apart, up to 6 m high, with low hummocks of a few metres
+  among them.
+- **Room for towns:** *starting point:* at least **12 valley sites** spread round Kindl, counted by
+  a probe. A site is gentle (under 8° over 300 m across) and walled (ground at least 150 m higher
+  within 600 m of its edge). At least 3 in the afternoon belt, 2 in dusk, 3 under WADIS at night
+  and 1 in the dark quarter (§5). The towns design stamps them.
 - **Detail by level:** like every archetype, its height must have a mean over a quad
   (`quad_m`), as the dunes' and stairs' do, so coarse chunks and the easing shader draw it without
   shimmer or pops (wadis land spec §8.2, §8.6).
 - **Hand-placed features, from stamps** (`TerrainStamp`, the existing FLATTEN, BASIN and MESA in
-  `kesdra.json`): at least one flat landing ground in the afternoon light (§6a), and a frozen lake (a
-  BASIN whose floor takes ground `ice`). *Which others, and where, are the builder's, chosen from
+  `kesdra.json`): at least one flat landing ground in a valley in the afternoon light (§6a), with
+  a forested slope rising close by, and a frozen lake (a BASIN whose floor takes ground `ice`) in
+  the same valley. *Which others, and where, are the builder's, chosen from
   renders.* Each flat place is a designed `place` on the moon, so `problems()` checks its stamp.
 
 ### 7.2 Colour
@@ -214,7 +287,11 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   dimmer than it renders).
 - `dust`: the drifts' lee faces, a cool blue-lavender shade.
 - `ground_high`: wind-packed snow on high ground, a little greyer.
-- `rock`: dark warm grey-brown on faces over about 35°, where snow does not lie.
+- `rock`: dark warm grey-brown on faces over about **50°**, where snow does not lie. (Changed from
+  35° after the concepts: at 35° the mountains turned brown; at about 50° they stay snowy with rock
+  on their cliffs.)
+- `forest`: a dark green-grey, the colour a forest's ground takes from far off, where single trees
+  are no longer drawn (§7.3).
 - `ice`: the frozen lake, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
   specular).
 - `sky_low` / `sky_high`: a pale warm horizon over a soft steel-blue top. *Builder's from renders.*
@@ -234,14 +311,27 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   builder's*; no new material kind, no shader.
 - **Ice shards** where the desert has grass: small clusters of `RockMesh` shards, tinted `grass`,
   standing out of the snow. Solid or not is the builder's call (grass is not).
-- **Snow-dusted firs** (my call, for the Christmas feel, §1): chunky low-poly evergreens built from
-  a kit and a frame like the oasis's palms (`OasisLooks.palm`): a short trunk and three to five
-  stacked tiers of cones, dark green with a snow-coloured top face on each tier. In copses and
-  scattered stands on gentle ground, none on crags; a capsule collider each. Drawn and faded like
-  the boulders (MultiMesh blocks, distance dither). Colours in the snow palette (`fir`,
-  `fir_snow`). *Sizes, counts and reach are the builder's, from renders and the 80 fps floor.*
+- **Snow-dusted firs in dense forests** (the owner asked for denser forests, 2026-11-30). The tree:
+  a chunky low-poly evergreen built from the idea of the oasis's palms (`OasisLooks.palm`), a
+  short trunk and three to five stacked tiers of cones, dark green with a snow-coloured top face on
+  each tier, in the snow palette (`fir`, `fir_snow`); a capsule collider each near you.
+  - **Where:** forests by a noise of their own, covering valley sides and lower slopes **up to a
+    treeline** (*starting:* about 400 m over the valley floor, ragged), on slopes under about
+    35°, none on rock. Open snowfields are left between them: valley floors, town sites and every
+    stamp's flat stay clear, so the forest edges the valleys rather than filling them. *Starting:*
+    a tree every 6–7 m inside a forest (the concepts' density).
+  - **Three distances**, so a forest reads from eye height to orbit:
+    near trees drawn in full (MultiMesh blocks, faded by distance dither like the boulders;
+    *starting* to about 650 m);
+    far trees as one simple low-poly cone each (*starting* to about 1.8 km, every 10–12 m);
+    beyond that the ground itself takes the `forest` colour where the forest is (§7.2).
+    *The hand-over from far trees to `forest` ground is the builder's (by chunk level or by
+    distance); it must not pop.*
+  - **The 80 fps floor rules the counts.** The concepts drew up to 14,000 near and 20,000 far trees;
+    on the GTX 960 the builder cuts reach, density or shadows (only near trees cast them) before
+    the look.
 - `GroundCover.scatter` branches on SNOW as it does on DUNES. The talus rule (`in_talus`) has a
-  SNOW form at the feet of crags.
+  SNOW form at the feet of steep rock.
 
 ### 7.4 Weather
 
@@ -307,15 +397,19 @@ shader (`ground_ease.gdshader`) draws the moon's ground unchanged.
 - **Renders shown to the owner** (CLAUDE.md, style guide §6), at each checkpoint:
   - the moon from Wadoo's pad at eye height (1.6 m), by day, at dusk and at night; from 10 km up
     over WADIS; from the edge of WADIS's well;
-  - the moon from orbit; at 2 km; at 300 m over drifts and over a crag; at eye height on the
-    landing ground, on drifts, by a crag, on the frozen lake; WADIS in its sky from the moon.
+  - the moon from orbit, showing both the day side and the WADIS-lit night side; at 2 km; at
+    300 m over a valley and along a range; at eye height on the landing ground, in a forest, on
+    drifts, under a mountain face, on the frozen lake; WADIS in its sky from the moon;
+  - at eye height in a valley site in each of Kindl's four lights (§5): afternoon, dusk, under
+    WADIS at night, and in the dark quarter.
 - **A trip probe** (`test/probes/`): flies the starter on assist from the ground under the moon to
   its surface and reports the time. Target about 5 min. Also from Wadoo's pad.
 - **A lap probe:** flies the moon's equator at 100 m and reports the time. Target about 10 min.
 - **Frame rate, 80 fps floor at 1280×720 on the GTX 960** (lowered from 120 by the owner on 2026-11-16): seated on the
-  moon's landing ground (WADIS's surface is up too, §2); on foot in falling snow; flown low at the
-  limit across drifts and crags; across the gap at peak speed; at Wadoo's pad with the moon in the
-  sky. Another session's Godot skews readings: check `tasklist` first.
+  moon's landing ground (WADIS's surface is up too, §2); on foot in falling snow in the densest
+  forest; flown low at the limit along a forested valley and over a range; on the night side
+  under WADIS-shine; across the gap at peak speed; at Wadoo's pad with the moon in the sky.
+  Another session's Godot skews readings: check `tasklist` first.
 - **Tests:**
   - the design pins `p3.m1` where §5 says, and `p3.m2` and every other body where they were;
   - `SystemDesign.problems` is empty for `kesdra.json`, and reports a pinned moon that breaks a
@@ -325,7 +419,11 @@ shader (`ground_ease.gdshader`) draws the moon's ground unchanged.
     neighbourhood, 120 outside;
   - `test_visual_style_rules.gd` with the new palette entries; `test_floating_origin_scene.gd`
     with the moon's cover and weather loaded;
-  - the far moon is not fogged through air.
+  - the far moon is not fogged through air;
+  - on SNOW the sun's colour is the same at 30° up and at 80° up; on other worlds it is not;
+  - WADIS-shine is off where WADIS is below the horizon and on (by the sun's light down) under it,
+    and leaves the far bodies unlit;
+  - Kindl's valley sites, by the probe (§7.1).
   Run only the covering test files; ask the owner before a full-suite run.
 
 ## 11. Checkpoints
@@ -335,14 +433,16 @@ Built in three parts, each ending with renders for the owner:
 - **A. Placement, air and the trip:** the pin, radius, gravity, thick air (on a drawn archetype
   for now), the far body through haze, the faster gap. Renders of the moon from Wadoo, the trip
   and lap times, frame rates.
-- **B. The snow land:** the SNOW archetype, the palette, the stamps. Renders from orbit to eye
-  height.
-- **C. Cover and weather:** capped stones, ice shards, firs, blowing and falling snow, then docs.
+- **B. The snow land and its light:** the SNOW archetype (ranges, valleys, drifts), the palette,
+  the stamps, the golden day sun and WADIS-shine. Renders from orbit to eye height in every light;
+  the owner picks the peak height and approves the colours.
+- **C. Cover and weather:** capped stones, ice shards, the forests, blowing and falling snow, then
+  docs.
 
 ## 12. Documents to update in the same branch
 
-- `docs/design/visual-style.md` §3.9: *The snow*, the far body through air, with what the owner
-  approves.
+- `docs/design/visual-style.md` §3.9: *The snow* (with the golden sun, WADIS-shine and the
+  forests), the far body through air, with what the owner approves.
 - `CLAUDE.md`'s palette line, if the snow palette needs naming there (it lives in `SpacePalette`,
   which is already named).
 - The world-scale and system-skeleton specs' moon rules: a moon may be pinned.
@@ -352,7 +452,8 @@ Built in three parts, each ending with renders for the owner:
 
 Every number marked *starting point* or *from renders*; the pin's file format; how the far
 body's sky wash is computed; whether ice shards are solid; which extra stamps make the moon
-interesting to fly over; whether `RELIEF` needs a SNOW override.
+interesting to fly over; how WADIS-shine leaves the far bodies out, and whether it may take the
+shadow at night; where far trees hand over to `forest` ground.
 
 ## 14. The designer's calls
 
@@ -365,8 +466,21 @@ For the owner to check while reading:
 5. Far bodies seen through air are washed by the sky instead of fogged out, which also makes the
    other moon and planets faintly visible.
 6. The snow is held well under white so the warm, dim look holds.
-7. A frozen lake and the landing ground (afternoon light, §6a) as the first stamps.
+7. A frozen lake and the landing ground, in one valley in afternoon light (§6a), as the first
+   stamps.
 8. While you are inside a world's well, every other world is drawn by its far mesh (§8).
 9. The faster gap drops back to 120 at well edges, rock fields and the neighbourhood's edge (§9).
 10. Capped stones turn only about their up axis (§7.3).
-11. Snow-dusted fir copses as part of the cover, for the Christmas feel (§7.3).
+11. Snow-dusted firs as part of the cover, for the Christmas feel (§7.3); since 2026-11-30 in
+    dense forests, at the owner's word.
+
+Added 2026-11-30 with the concepts:
+
+12. The pin stays, so WADIS is about half lit from Kindl (not nearly full, as the concepts showed),
+    and Kindl about 60% lit from Wadoo (§5).
+13. On a snow world the sun keeps its 30° warmth at any height: the whole day side is golden (§6a).
+14. WADIS-shine is a light for every moon under its planet, without shadows at first (§6a).
+15. The dark quarter is left dark (§6a).
+16. Peaks about 800 m over narrow valleys, Kindl knobbly from orbit; the owner picks 400 or 800 at
+    Checkpoint B (§7.1).
+17. Rock only on faces over about 50°, so the mountains stay snowy (§7.2).
