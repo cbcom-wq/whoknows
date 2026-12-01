@@ -20,7 +20,11 @@ Every number is a starting value, tuned from renders at the checkpoints.
 ## Global Constraints
 
 - WADIS radius **27500 m**; Wadoo stays at lat -2.16, lon -171.97.
-- **Wadoo looks exactly as it does today.** `test_terrain_golden.gd`'s Wadoo ground holds **to the bit**, in metres east and north of the place and metres over the radius. **Never re-make `terrain_golden.json`.** If bit-for-bit proves impossible, stop and report it to the controller, who asks the owner.
+- **Wadoo looks exactly as it does today.** `test_terrain_golden.gd`'s Wadoo ground is checked two ways (the owner's choice B, 2026-12-01):
+  - **exactly:** `height_at` at a point equals what an untweaked WADIS gives at the same metres east and north through the kept frame;
+  - **within 1 mm** of the stored golden numbers. Bit-for-bit against them is impossible: the stored directions are 32-bit, so the round trip through metres misses by up to 0.32 mm.
+
+  **Never re-make `terrain_golden.json`.**
 - Kept disc: radius **2000 m**, blend **400 m**.
 - Dials for WADIS:
 
@@ -110,7 +114,8 @@ Every number is a starting value, tuned from renders at the checkpoints.
 
 - [ ] **Step 1: Rewrite the Wadoo golden test's sample placement.**
   - Today each stored sample is a direction `d` on a 55 km WADIS. Convert each stored direction, using `ground_radius_m`, into metres east and north of Wadoo's direction (`SystemDesign.frame_at(oasis_dir, 0.0)`).
-  - Then place that offset on today's recipe (radius_m 27500) and assert `height_at` equals the stored height **to the bit**.
+  - Then place that offset on today's recipe (radius_m 27500).
+  - Assert `height_at` there **equals exactly** an untweaked WADIS's `height_at` at the same metres offset (the kept frame's own direction), and is **within 1 mm** of the stored height (the owner's choice B, 2026-12-01).
   - The stored values and `terrain_golden.json` do not change.
   - Add `test_wadis_is_half_across`: `assert_eq(recipe.radius_m, 27500.0)` and `assert_ne(recipe.ground_radius_m, 27500.0)`.
 - [ ] **Step 2: Run them and watch them fail.**

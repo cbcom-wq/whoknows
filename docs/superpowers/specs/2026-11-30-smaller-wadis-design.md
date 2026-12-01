@@ -256,6 +256,10 @@ to an earlier one, and each give is reported, not failed.
       The builder picks how.
     - If bit-for-bit proves impossible, ask the owner before loosening it. Never re-make the golden on
       your own.
+    - **It did prove impossible (2026-12-01).** The stored golden directions are 32-bit, so the round
+      trip through metres misses them by up to 0.32 mm. **The owner chose B:**
+      - the kept ground equals an untweaked WADIS **exactly** at the same metres offset;
+      - it is **within 1 mm** of the stored golden numbers.
   - The plan: WADIS's radius is 27.5 km. The checks are:
     - its six ranges form groups;
     - neighbour spines in a group stand 2.2–3 half-widths apart;
