@@ -1,7 +1,7 @@
 # A smaller WADIS, with mountains at Wadoo's door
 
 **Date:** 2026-11-30
-**Status:** draft for the owner's approval (builder check done 2026-11-30)
+**Status:** approved by the owner 2026-11-30
 **Builds on:**
 - `docs/superpowers/specs/2026-11-19-wadis-land-design.md`, the WADIS land design, all merged as
   16cb01f. It is called *the land design* below, and its section numbers are written §L5.2 and so on.
