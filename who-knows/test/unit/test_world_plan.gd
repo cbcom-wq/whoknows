@@ -731,6 +731,28 @@ func test_every_rim_settles_on_wadis_and_a_handful_of_worlds():
 		assert_eq(walls.x, 0, "%s: walls under the ground and its detail where they end" % r.name)
 	assert_push_error(0, "every rim settles, and nothing else goes wrong")
 
+## Plans that once logged an error, and plenty of others: WADIS and 20 rolled
+## deserts (ZEKES-59, seed 458, kept a branch that fell short of its parent's
+## floor when its ranges came to stand in groups). Each builds with no error,
+## its canyons (if any) with a branch. About 10 s.
+func test_rolled_deserts_plan_without_errors():
+	var recipes: Array[WorldRecipe] = [_wadis()]
+	for s in [458, 119, 139, 248, 8, 71, 77, 95, 102, 107, 116, 135, 147, 296, 348, 375, 461, 501, 618, 675]:
+		recipes.append(WorldRecipe.from_seed(s))
+	var t := Time.get_ticks_msec()
+	for r in recipes:
+		assert_true(r.is_desert(), r.name)
+		var p := WorldPlan.build(r)
+		var branches := p.shapes.canyons.filter(func(c: Dictionary) -> bool: return c.has("joins")).size()
+		if not p.shapes.canyons.is_empty():
+			assert_gt(branches, 0, "%s: a branch" % r.name)
+	gut.p("%d plans in %d ms" % [recipes.size(), Time.get_ticks_msec() - t])
+	var said := []
+	for e in get_errors():
+		said.append("%s %s" % [e.code, e.rationale])
+	assert_push_error(0, "no plan logs an error: %s" % [said])
+	assert_engine_error(0, "and no engine error")
+
 func test_no_canyon_reaches_wadoos_disc():
 	var p := _wadis().plan()
 	var radius := _wadis().radius_m

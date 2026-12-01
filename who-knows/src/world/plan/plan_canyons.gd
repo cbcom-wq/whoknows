@@ -101,9 +101,11 @@ func canyon(n: int) -> Dictionary:
 ## least WorldPlan.CANYON_BRANCH_FROM.x from all of it, the first whose route down
 ## (pulled toward the parent's path) reaches it, falls at least
 ## WorldPlan.CANYON_DEPTH.x to the parent's floor where they meet, and keeps clear of
-## the kept discs and the other canyons; else the nearest miss to reach it,
-## with an error. Its depth is drawn, or as far as its head stands over the
-## parent's floor where they meet, if less. {} if none reached it.
+## the kept discs and the other canyons; else the nearest miss to reach it.
+## Its "missed" is by how much (0 for none): WorldPlan._canyons keeps a miss
+## only if its canyons would have no branch. Its depth is drawn, or as far as
+## its head stands over the parent's floor where they meet, if less. {} if none
+## reached it.
 func branch(mains: int) -> Dictionary:
 	var best := {}
 	var best_miss := INF
@@ -140,8 +142,8 @@ func branch(mains: int) -> Dictionary:
 			best_miss = missed
 		if missed == 0.0:
 			break
-	if best_miss > 0.0 and not best.is_empty():
-		push_error("WorldPlan: no branch of %s's canyons falls to its parent's floor clear of its kept discs and the other canyons; kept the nearest miss" % recipe.name)
+	if not best.is_empty():
+		best["missed"] = best_miss
 	return best
 
 ## Routes a canyon to a beach: a land cell beside the sea with no range's

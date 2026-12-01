@@ -269,9 +269,13 @@ const CANYON_TRIES := 24
 ## to carry it over any ground between (its floor stays the running minimum, so
 ## where the ground rises it only cuts deeper).
 const CANYON_BEACH_PULL := 1.0
-## How many branches a world's canyons have, seeded. Each sets out, as a canyon
-## does, CANYON_BRANCH_FROM metres from a point of its parent's path, and steps
-## down to it.
+## How many branches a world's canyons are drawn, seeded. Each sets out, as a
+## canyon does, CANYON_BRANCH_FROM metres from a point of its parent's path, and
+## steps down to it. One that breaks a rule is left out: where its parents run
+## on low ground, near no plateau, a head standing CANYON_DEPTH.x over their
+## floor is rare (ZEKES-59, seed 458: 1 in some 90 heads), and a world may have
+## fewer branches than drawn. Only one whose canyons have none keeps the nearest
+## miss, with an error.
 const CANYON_BRANCHES := Vector2i(1, 2)
 const CANYON_BRANCH_FROM := Vector2(4000.0, 12000.0)
 ## A canyon's path is listed near the cells in runs of this many segments
@@ -1892,7 +1896,8 @@ func _lay_plateaus(canon: PackedInt32Array, full: PackedByteArray) -> void:
 			map.set_corner(S_BASE, face, i, j, lerpf(map.corner(S_BASE, face, i, j), top, w))
 
 ## Draws the dials' canyons into shapes.canyons (§5.4 step 6), then their
-## branches, and lists each near every cell its walls can reach
+## branches (those that keep every rule, or else the nearest miss of any:
+## CANYON_BRANCHES), and lists each near every cell its walls can reach
 ## (_list_canyon). On a world with a sea, if no canyon's mouth opens on a beach
 ## (_on_beach), the canyon nearest such a shore is routed to it instead; if none
 ## can be, that is an error. PlanCanyons draws each.
@@ -1912,12 +1917,26 @@ func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
 		if not shapes.canyons.any(_on_beach):
 			push_error("WorldPlan: no canyon of %s opens on a beach" % recipe.name)
 	if mains > 0:
-		for n in draw.rng.randi_range(CANYON_BRANCHES.x, CANYON_BRANCHES.y):
+		var near := {}
+		var near_miss := INF
+		for _n in draw.rng.randi_range(CANYON_BRANCHES.x, CANYON_BRANCHES.y):
 			var b := draw.branch(mains)
 			if b.is_empty():
-				push_error("WorldPlan: no branch %d for %s's canyons" % [n + 1, recipe.name])
+				continue
+			var missed: float = b.missed
+			b.erase("missed")
+			if missed > 0.0:
+				if missed < near_miss:
+					near = b
+					near_miss = missed
 				continue
 			draw.take(b)
+		if shapes.canyons.size() == mains:
+			if near.is_empty():
+				push_error("WorldPlan: no branch for %s's canyons" % recipe.name)
+			else:
+				push_error("WorldPlan: no branch of %s's canyons falls to its parent's floor clear of its kept discs and the other canyons; kept the nearest miss" % recipe.name)
+				draw.take(near)
 	var seen := PackedInt32Array()
 	seen.resize(CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
 	seen.fill(-1)
