@@ -70,3 +70,23 @@ func test_the_design_file_keys_are_the_dials_plus_keep_and_pins():
 	var expect: Array[String] = PlanDials.NAMES.duplicate()
 	expect.append_array(["keep", "pins"])
 	assert_eq(SystemDesign.PLAN_KEYS, expect)
+
+func test_a_pinned_open_share_is_kept():
+	var d := PlanDials.roll(7, 27500.0)
+	d.pin({"sea": 0.15, "mountains": 0.35, "plateaus": 0.10, "open": 0.40})
+	assert_eq(d.sea, 0.15)
+	assert_eq(d.mountains, 0.35)
+	assert_eq(d.plateaus, 0.10)
+	assert_almost_eq(d.open_share(), 0.40, 1e-9)
+
+func test_an_unpinned_open_share_still_leaves_half():
+	var d := PlanDials.roll(7, 27500.0)
+	assert_eq(d.open, PlanDials.OPEN_LEAST)
+	d.pin({"sea": 0.25, "mountains": 0.5})
+	assert_almost_eq(d.open_share(), 0.5, 1e-9)
+
+func test_a_pinned_peak_passes_the_radius_cap():
+	var d := PlanDials.roll(7, 27500.0)
+	d.pin({"peak": 3000})
+	assert_eq(d.peak, 3000.0)
+	assert_lte(PlanDials.roll(7, 27500.0).peak, PlanDials.PEAK_RADIUS_SHARE * 27500.0, "a roll is still capped")

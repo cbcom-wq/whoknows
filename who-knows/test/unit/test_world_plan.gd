@@ -9,6 +9,14 @@ var _wadis_terrain: WorldTerrain
 func _wadis() -> WorldRecipe:
 	return SystemRecipe.from_seed(1337).body(&"p3").recipe
 
+func test_wadis_dials():
+	var d := _wadis().plan().dials
+	assert_eq(d.ranges, 6)
+	assert_eq(d.oases, 10)
+	assert_eq(d.canyons, 4)
+	assert_eq(d.peak, 3000.0)
+	assert_almost_eq(d.open_share(), 0.40, 1e-9)
+
 func test_wadis_has_one_sea_of_its_share():
 	var p := _wadis().plan()
 	assert_eq(p.shapes.seas.size(), 1)

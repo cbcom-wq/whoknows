@@ -10,10 +10,10 @@ func _wadis() -> WorldRecipe:
 func _a_site() -> PlanSite:
 	return _wadis().plan().sites.filter(func(s): return s.kind == PlanSite.Kind.OASIS)[0]
 
-func test_wadis_has_six_wild_oases_the_same_every_time():
+func test_wadis_has_ten_wild_oases_the_same_every_time():
 	var a := _wadis().plan().wild
 	var b := WorldPlan.build(_wadis()).wild
-	assert_eq(a.size(), 6)
+	assert_eq(a.size(), 10)
 	for i in a.size():
 		assert_eq(a[i].place.lat, b[i].place.lat)
 		assert_eq(a[i].layout, b[i].layout)
