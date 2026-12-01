@@ -138,7 +138,7 @@ func _rims(pool: TerrainStamp, place: PlaceDesign, n: int) -> PackedFloat64Array
 ## of it on every bearing; and the same seed makes the same shape.
 func test_every_wild_pool_is_a_natural_shape():
 	var plan := _wadis().plan()
-	assert_eq(plan.wild.size(), 6)
+	assert_eq(plan.wild.size(), 10)
 	for o: Dictionary in plan.wild:
 		var place: PlaceDesign = o.place
 		var stamps: Array = o.stamps

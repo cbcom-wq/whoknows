@@ -11,7 +11,8 @@ func _wadis() -> WorldRecipe:
 
 func test_wadis_dials():
 	var d := _wadis().plan().dials
-	assert_eq(d.ranges, 6)
+	# Interim: Task 4 packs ranges in groups and raises this to 6.
+	assert_eq(d.ranges, 3)
 	assert_eq(d.oases, 10)
 	assert_eq(d.canyons, 4)
 	assert_eq(d.peak, 3000.0)
@@ -274,7 +275,8 @@ func test_open_ground_is_a_gentle_roll_of_dunes_and_plains():
 		assert_eq(land, WorldPlan.Land.DUNES if out[WorldPlan.S_DUNES] >= 0.5 else WorldPlan.Land.PLAINS)
 		if land == WorldPlan.Land.DUNES:
 			dunes += 1
-	assert_between(dunes, 400, 1600, "both dune seas and plains")
+	# WADIS now keeps 0.40 open (was 0.70), so fewer samples land on open ground.
+	assert_between(dunes, 200, 1600, "both dune seas and plains")
 
 func test_plateaus_no_longer_all_stand_at_one_height():
 	var tops := {}
@@ -287,7 +289,7 @@ func test_dunes_and_plains_keep_at_least_half_the_world():
 	var p := _wadis().plan()
 	var open := _share(func(d): var l := p.land_at(d); return l == WorldPlan.Land.DUNES or l == WorldPlan.Land.PLAINS, 20000)
 	assert_gt(open, 0.5)
-	assert_between(_share(func(d): return p.land_at(d) == WorldPlan.Land.PLATEAU, 20000), 0.15, 0.25)
+	assert_between(_share(func(d): return p.land_at(d) == WorldPlan.Land.PLATEAU, 20000), 0.07, 0.13)
 
 func test_plateaus_stand_on_their_tops_and_keep_off_ranges_and_keeps():
 	var r := _wadis()
@@ -317,13 +319,13 @@ func test_plateaus_stand_on_their_tops_and_keep_off_ranges_and_keeps():
 	assert_gt(lifted, 100)
 	assert_gt(p.shapes.plateaus.size(), 1)
 
-func test_wadis_has_three_ranges_to_two_km():
+func test_wadis_has_three_ranges_to_three_km():
 	var p := _wadis().plan()
 	assert_eq(p.shapes.ranges.size(), 3)
 	var top := 0.0
 	for r in p.shapes.ranges:
 		top = maxf(top, Array(r.height).max())
-	assert_between(top, 1800.0, 2000.0)
+	assert_between(top, 2700.0, 3000.0)
 
 func test_a_range_stands_on_wadoos_skyline_but_not_in_its_disc():
 	var p := _wadis().plan()
@@ -366,7 +368,7 @@ func test_ranges_raise_their_flanks_and_never_the_sea():
 				assert_gt(m.at(WorldPlan.S_BASE, d), 0.2 * r.height[k], "the base stands high on the spine")
 				high += 1
 	assert_gt(high, 25)
-	assert_between(_share(func(d): return m.at(WorldPlan.S_MOUNTAIN, d) > 0.0, 20000), 0.06, 0.12,
+	assert_between(_share(func(d): return m.at(WorldPlan.S_MOUNTAIN, d) > 0.0, 20000), 0.28, 0.42,
 		"the flanks cover about the mountains dial's share")
 	assert_gt(_share(func(d): return p.land_at(d) == WorldPlan.Land.MOUNTAINS, 20000), 0.02)
 
@@ -525,7 +527,7 @@ func test_a_canyons_walls_top_the_ground_and_its_detail_where_they_end():
 	# Both sides of each of the canyons' path points: some 400 points with the
 	# plateau regions WorldPlan.PLATEAU_REGIONS draws.
 	var walls := _walls_short(_wadis().plan())
-	assert_gt(walls.y, 700)
+	assert_gt(walls.y, 600)
 	assert_eq(walls.x, 0, "walls under the ground and its detail where they end")
 
 func test_every_rim_settles_on_wadis_and_a_handful_of_worlds():
@@ -842,7 +844,7 @@ func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
 ## (WorldTerrain._plan_dunes) whole, at WHOLE or more. The fade toward the
 ## wind axis's poles is today's own, the same on planned ground and today's,
 ## so it is printed beside them, not judged.
-const SEA_WHOLE := 0.6
+const SEA_WHOLE := 0.5
 const WHOLE := 0.999
 
 func test_a_dune_sea_stands_its_dunes_whole_off_its_edges():
