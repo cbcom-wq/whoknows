@@ -24,7 +24,11 @@ var seas: Array[Dictionary] = []
 ## Each mountain range: {"spine": PackedVector3Array, unit directions about
 ## WorldPlan.SPINE_STEP apart, end to end; "height": PackedFloat32Array, by
 ## spine point, metres it stands over the open ground; "half_width": float,
-## metres from the spine to its flanks' foot}.
+## metres from the spine to its flanks' foot; "group": int, the group of
+## ranges it stands in, side by side (WorldPlan._group_sizes), numbered from 0;
+## "beside": int, the index of the range of its group it was drawn beside, -1
+## for a group's first; "passes": PackedInt32Array, in order, the spine points
+## where its passes' lows stand}.
 var ranges: Array[Dictionary] = []
 ## Each plateau region, one connected body of cells: {"cells":
 ## PackedInt32Array, "top": float, metres above radius its top stands at}.
