@@ -743,7 +743,12 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 ## A sea cliff's face this tall or more, for the test below.
 const FACE_TALL := 30.0
 
-## A point on one of WADIS's plateau sea cliffs whose face is FACE_TALL or more,
+## A world whose plateau country meets the sea in cliffs (the recipe of seed 139, as
+## test_world_plan.gd's cliff tests have it): WADIS's plateaus meet no sea since
+## its design's dials (2026-12-01).
+const PLATEAU_CLIFF_SEED := 139
+
+## A point on one of `t`'s plateau sea cliffs whose face is FACE_TALL or more,
 ## and the way inland from it: [direction, inland tangent], or [] if none is
 ## found.
 func _sea_cliff(t: WorldTerrain) -> Array:
@@ -786,9 +791,9 @@ func test_a_coarse_chunk_draws_a_sheer_face_as_a_slope_a_quad_wide():
 	# On a chunk whose quads are q across it slopes over about q, never much
 	# steeper than its height over a quad, so it is never slats point-sampled
 	# from a 4 m face (Checkpoint 1's cliff coast from 1.2 km).
-	var t := _wadis()
+	var t := WorldTerrain.new(WorldRecipe.from_seed(PLATEAU_CLIFF_SEED))
 	var at := _sea_cliff(t)
-	assert_false(at.is_empty(), "a sea cliff on WADIS")
+	assert_false(at.is_empty(), "a plateau sea cliff on seed %d" % PLATEAU_CLIFF_SEED)
 	if at.is_empty():
 		return
 	var d: Vector3 = at[0]
@@ -869,8 +874,11 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 			var h := t.height_at(d, q)
 			assert_true(h >= t.lowest - 0.01 and h <= t.highest + 0.01, "%.1f m at a quad of %.0f m" % [h, q])
 
-## Green canyon floors (wadis land spec §9.1).
-const PINNED_HEIGHTS := [27.761, 81.096, 27.761, 81.092, 27.761, 81.096, 27.761, 79.824, 21.027, 74.36]
+## Green canyon floors (wadis land spec §9.1). Re-pinned for the 27.5 km WADIS on
+## 2026-12-01: its radius and dials moved the canyons, so the first six picks are
+## all canyon 1's, each floor at its plan floor (-26.376) and the walls 40 m past
+## it risen PlanShapes.wall_rise(40) as before (the first two still on the floor).
+const PINNED_HEIGHTS := [-26.376, -26.376, -26.376, -26.376, -26.376, 26.957, -26.376, 26.958, -26.376, 26.957, -26.376, 26.877]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].
