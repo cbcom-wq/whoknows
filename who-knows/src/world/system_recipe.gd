@@ -409,10 +409,13 @@ static func _planet_limit(p: SystemBody) -> float:
 
 func _make_ring(i: int, p: SystemBody) -> AsteroidShapes.Ring:
 	var rng := WorldSeed.rng(seed, StringName("ring_%d" % i))
-	if p.radius < RING_MIN_RADIUS or rng.randf() >= RING_CHANCE:
+	# Sized by the radius the seed rolled (scale_m), as the well is: a design that
+	# changes the ground's radius leaves the orbit as it is.
+	var scale := p.recipe.scale_m()
+	if scale < RING_MIN_RADIUS or rng.randf() >= RING_CHANCE:
 		return null
 	var ring := AsteroidShapes.Ring.new()
-	ring.inner = p.radius * rng.randf_range(RING_INNER.x, RING_INNER.y)
+	ring.inner = scale * rng.randf_range(RING_INNER.x, RING_INNER.y)
 	ring.outer = ring.inner + rng.randf_range(RING_WIDTH.x, RING_WIDTH.y)
 	ring.half_thickness = RING_HALF_THICKNESS
 	var axis := Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0))
@@ -425,7 +428,8 @@ func _make_ring(i: int, p: SystemBody) -> AsteroidShapes.Ring:
 ## planet's centre, all told.
 func _make_moons(i: int, p: SystemBody, room: float) -> Array:
 	var rng := WorldSeed.rng(seed, StringName("moons_%d" % i))
-	var t := inverse_lerp(WorldRecipe.RADIUS[0].x, WorldRecipe.RADIUS[0].y, p.radius)
+	# By the radius the seed rolled (scale_m), so a design's radius keeps the moons.
+	var t := inverse_lerp(WorldRecipe.RADIUS[0].x, WorldRecipe.RADIUS[0].y, p.recipe.scale_m())
 	var count := mini(MOST_MOONS, floori(rng.randf_range(0.0, 1.5 + 2.5 * t)))
 	var out := []
 	for k in count:

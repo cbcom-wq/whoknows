@@ -81,6 +81,7 @@ func test_planets_pull_at_most_seven():
 func test_air_top_by_atmosphere():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.NONE
 	assert_almost_eq(r.air_top(), 3000.0, 0.01)
 	r.atmosphere = WorldRecipe.Atmosphere.THIN
@@ -107,6 +108,7 @@ func test_gravity_change_moves_nothing_else():
 func test_air_is_nothing_at_the_top_and_whole_on_thick_ground():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.THICK   # air top 4000 m
 	assert_eq(r.air_at(4000.0), 0.0)
 	assert_eq(r.air_at(9000.0), 0.0)
@@ -117,6 +119,7 @@ func test_air_is_nothing_at_the_top_and_whole_on_thick_ground():
 func test_thin_air_and_none():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.THIN
 	assert_almost_eq(r.air_at(0.0), 0.35, 1e-6)
 	r.atmosphere = WorldRecipe.Atmosphere.NONE

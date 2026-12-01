@@ -242,14 +242,8 @@ func test_no_design_no_change() -> void:
 	assert_not_null(designed.design)
 	# Only p3 and its moons are named differently (WADIS); every other line is the same.
 	assert_eq(_unnamed(designed.describe(), "WADIS"), _unnamed(plain.describe(), "DRANAXNAX-50"))
-	# WADIS half across (the smaller WADIS spec §5) holds one moon in its smaller
-	# well, not two: p3.m2 is the one body the design drops.
-	assert_eq(designed.bodies.size(), plain.bodies.size() - 1)
-	assert_not_null(plain.body(&"p3.m2"))
-	assert_null(designed.body(&"p3.m2"))
+	assert_eq(designed.bodies.size(), plain.bodies.size())
 	for b in plain.bodies:
-		if b.id == &"p3.m2":
-			continue
 		var other := designed.body(b.id)
 		if b.recipe == null:
 			continue
@@ -330,6 +324,35 @@ func test_a_radius_tweak_keeps_the_rolled_radius_for_the_ground():
 	var p2 := SystemRecipe.from_seed(1337).body(&"p2").recipe
 	assert_eq(p2.ground_radius_m, p2.radius_m, "no tweak, the radius it rolled")
 	assert_eq(p2.ground_stamps.size(), 0)
+
+## WADIS as the seed rolled it, with the rest of its design: no radius tweak, so
+## radius_m is ground_radius_m.
+func _untweaked_wadis() -> WorldRecipe:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))
+	data["bodies"]["p3"]["tweak"].erase("radius")
+	var u := WorldRecipe.from_seed(SystemRecipe.from_seed(1337).body(&"p3").recipe.seed, WorldRecipe.Kind.PLANET)
+	SystemDesign.from_data(data).apply_to(u, &"p3")
+	return u
+
+## Half across, WADIS keeps its air, its well and its moons as they were (the
+## smaller WADIS spec §5: gravity, air and orbit stay as they are).
+func test_wadis_half_across_keeps_its_air_well_and_moons():
+	var designed := SystemRecipe.from_seed(1337)
+	var plain := SystemRecipe.from_seed(1337, false)
+	var r := designed.body(&"p3").recipe
+	var u := _untweaked_wadis()
+	assert_eq(u.radius_m, u.ground_radius_m)
+	assert_ne(r.radius_m, u.radius_m)
+	assert_eq(r.air_top(), u.air_top())
+	assert_eq(r.well_radius(), u.well_radius())
+	for altitude in [0.0, 500.0, 3000.0, 8000.0]:
+		assert_eq(r.air_at(altitude), u.air_at(altitude))
+	assert_not_null(designed.body(&"p3.m1"))
+	assert_not_null(designed.body(&"p3.m2"), "WADIS keeps its second moon")
+	assert_eq(designed.body(&"p3").well_radius, plain.body(&"p3").well_radius)
+	assert_eq(designed.body(&"p3").warp_limit, plain.body(&"p3").warp_limit)
+	for id: StringName in [&"p3.m1", &"p3.m2"]:
+		assert_true(designed.body(id).point.minus(plain.body(id).point).length() < 1.0, "%s's orbit" % id)
 
 func test_wadis_pins_its_plan():
 	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe

@@ -33,7 +33,7 @@ const RADIUS: Array[Vector2] = [Vector2(15000.0, 60000.0), Vector2(4000.0, 15000
 ## heaviest planet with ShipRules.LIFT_MARGIN to spare (the desert world spec
 ## §5.4); the starter's two-way vertical is 9.5 m/s2.
 const GRAVITY: Array[Vector2] = [Vector2(2.0, 7.0), Vector2(1.0, 4.0)]
-## Where the air ends, as a share of radius above the surface, by Atmosphere
+## Where the air ends, as a share of the rolled radius (scale_m) above the surface, by Atmosphere
 ## (NONE / THIN / THICK): the "ground" the gravity hold stops at.
 const AIR_TOP: Array[float] = [0.15, 0.12, 0.20]
 ## Peak-to-trough terrain, as a share of radius, and never more than
@@ -192,11 +192,18 @@ func start_plan() -> int:
 		return -1
 	return WorkerThreadPool.add_task(plan, false, "world plan")
 
+## The radius this world's air and well are sized by: the one the seed rolled
+## (ground_radius_m), so a design that changes the ground's radius leaves its
+## gravity, air and orbit as they are (the smaller WADIS spec §5). radius_m on
+## a recipe made by hand.
+func scale_m() -> float:
+	return ground_radius_m if ground_radius_m > 0.0 else radius_m
+
 ## Metres above `radius_m` where this world's air ends: below it gravity holds
 ## the avatar, loose items and NPCs (the desert world spec §5.1, §6.1). Ships
-## feel the whole well, out to well_radius().
+## feel the whole well, out to well_radius(). Sized by scale_m().
 func air_top() -> float:
-	return radius_m * AIR_TOP[atmosphere]
+	return scale_m() * AIR_TOP[atmosphere]
 
 ## How much air a world holds at its ground, by Atmosphere: none, thin, thick
 ## (the desert world spec §6.1, call 1).
@@ -210,5 +217,8 @@ func air_at(altitude: float) -> float:
 	var s := clampf(1.0 - altitude / air_top(), 0.0, 1.0)
 	return AIR_GROUND[atmosphere] * s * s
 
+## Where this world's well ends, metres from its centre: WELL_RADII of
+## scale_m(), so it stays where the seed put it whatever a design does to the
+## ground's radius.
 func well_radius() -> float:
-	return radius_m * WELL_RADII
+	return scale_m() * WELL_RADII
