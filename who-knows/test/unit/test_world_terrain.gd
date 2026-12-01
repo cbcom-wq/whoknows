@@ -694,6 +694,25 @@ static func _across_walls(t: WorldTerrain, n: int, i: int, metres: float) -> Arr
 		out.append([d, float(m)])
 	return out
 
+## The first [canyon, path point] of WADIS's canyons, canyon by canyon, whose
+## wall (out to half its run, past the floor's edge) shows both a rock riser and
+## a ground_high ledge at full detail, off any kept disc; [] if none does. The
+## ledges' look is read there, wherever on the world that is.
+static func _ledged_wall(t: WorldTerrain) -> Array:
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in range(1, path.size() - 1):
+			if t.plan.keep_weight(path[i]) > 0.0:
+				continue
+			var kinds := {}
+			for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+				if float(at[1]) > 0.0:
+					kinds[t.ground_at(at[0], 0.0)] = true
+			if kinds.has(&"rock") and kinds.has(&"ground_high"):
+				return [n, i]
+	return []
+
 func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 	# At full detail the walls climb in steps, risers twice as steep as the
 	# straight wall; averaged over a step's run (a coarse chunk's quad) they are
@@ -819,13 +838,18 @@ func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
 	assert_gt(float(dust_fine), dust_full * 0.8, "and on quads that can show them")
 	assert_eq(dust_coarse, 0, "none on quads that cannot")
 	# A canyon's walls: risers rock and ledges ground_high, each half a step's
-	# run; on quads over half that, all rock.
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := (c.path as PackedVector3Array).size() / 2
+	# run; on quads over half that, all rock. Read where a wall has a ledge.
+	var at_wall := _ledged_wall(t)
+	assert_eq(at_wall.size(), 2, "some canyon wall has a ground_high ledge at full detail")
+	if at_wall.size() != 2:
+		return
+	var n: int = at_wall[0]
+	var i: int = at_wall[1]
+	var c: Dictionary = t.plan.shapes.canyons[n]
 	var band := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN * WorldPlan.CANYON_WALL_LEDGE
 	var kinds := {}
 	var kinds_q := {}
-	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+	for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
 		var d: Vector3 = at[0]
 		kinds[t.ground_at(d, 0.0)] = true
 		kinds_q[t.ground_at(d, 0.0, band / WorldTerrain.BAND_QUADS * 1.1)] = true
@@ -947,10 +971,15 @@ func test_a_canyon_mouth_on_the_beach_stays_damp():
 
 func test_the_walls_keep_their_colours():
 	var t := _wadis()
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := (c.path as PackedVector3Array).size() / 2
+	var at_wall := _ledged_wall(t)
+	assert_eq(at_wall.size(), 2, "some canyon wall has a ground_high ledge at full detail")
+	if at_wall.size() != 2:
+		return
+	var n: int = at_wall[0]
+	var i: int = at_wall[1]
+	var c: Dictionary = t.plan.shapes.canyons[n]
 	var kinds := {}
-	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+	for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
 		if float(at[1]) > 0.0:
 			kinds[t.ground_at(at[0], 0.0)] = true
 	gut.p("canyon wall colours: %s" % [kinds.keys()])
