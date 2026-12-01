@@ -719,14 +719,33 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 	# the straight wall, never steeper than it by much (the wadis land spec §8.2;
 	# Checkpoint 1's sawtooth risers from 300 m).
 	var t := _wadis()
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := 4
-	for k in range(4, (c.path as PackedVector3Array).size() - 4):
-		if float(c.rim[k]) > float(c.rim[i]):
-			i = k
 	var q := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN
-	# Two steps out, under the rim (CANYON_DEPTH.x or more), where the walls are the ground.
-	var walk := _across_walls(t, 0, i, minf(2.0 * q, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.8))
+	# The point of any canyon with the tallest rim whose walk out (two steps,
+	# under the rim, CANYON_DEPTH.x or more, where the walls are the ground) runs
+	# straight across its wall: off a bend, where it would run along the floor
+	# (as at canyon 0's tallest rim on WADIS's land of 2026-12-01).
+	var n := -1
+	var i := -1
+	for at in t.plan.shapes.canyons.size():
+		var path: PackedVector3Array = t.plan.shapes.canyons[at].path
+		var rims: PackedFloat32Array = t.plan.shapes.canyons[at].rim
+		for k in range(4, path.size() - 4):
+			if (n >= 0 and rims[k] <= float(t.plan.shapes.canyons[n].rim[i])) or t.plan.keep_weight(path[k]) > 0.0:
+				continue
+			var out := _across_walls(t, at, k, minf(2.0 * q, rims[k] * WorldPlan.CANYON_WALL_RUN * 0.8))
+			var straight := true
+			for e: Array in out:
+				var d: Vector3 = e[0]
+				var parts := t.plan.shapes.canyon_parts_at(d, t.plan.map.cell_number(d))
+				straight = straight and absf(parts.x - parts.y - float(e[1])) < 5.0
+			if straight:
+				n = at
+				i = k
+	assert_gt(n, -1, "a canyon point whose walk runs across its wall")
+	if n < 0:
+		return
+	var c: Dictionary = t.plan.shapes.canyons[n]
+	var walk := _across_walls(t, n, i, minf(2.0 * q, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.8))
 	var steepest := 0.0
 	var steepest_q := 0.0
 	for k in range(1, walk.size()):
@@ -734,8 +753,8 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 		var b: Vector3 = walk[k][0]
 		steepest = maxf(steepest, t.height_at(b) - t.height_at(a))
 		steepest_q = maxf(steepest_q, t.height_at(b, q) - t.height_at(a, q))
-	gut.p("canyon 0 at point %d (rim %.0f m): steepest metre %.2f m at full detail, %.2f m on quads of %.0f m" % [
-		i, float(c.rim[i]), steepest, steepest_q, q])
+	gut.p("canyon %d at point %d (rim %.0f m): steepest metre %.2f m at full detail, %.2f m on quads of %.0f m" % [
+		n, i, float(c.rim[i]), steepest, steepest_q, q])
 	var wall := 1.0 / WorldPlan.CANYON_WALL_RUN
 	assert_gt(steepest, wall * 1.8, "steps at full detail")
 	assert_lt(steepest_q, wall * 1.15, "their ramp on a coarse chunk")
@@ -878,7 +897,11 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 ## 2026-12-01: its radius and dials moved the canyons, so the first six picks are
 ## all canyon 1's, each floor at its plan floor (-26.376) and the walls 40 m past
 ## it risen PlanShapes.wall_rise(40) as before (the first two still on the floor).
-const PINNED_HEIGHTS := [-26.376, -26.376, -26.376, -26.376, -26.376, 26.957, -26.376, 26.958, -26.376, 26.957, -26.376, 26.877]
+## Re-pinned again on 2026-12-01 when WADIS's six ranges came to stand in groups:
+## the new land moved the canyons, so five picks now (canyons 1 and 2), each
+## floor at its plan floor and each wall at that floor plus wall_rise of its
+## metres past the edge (40, and 40.17 at canyon 2's point 12).
+const PINNED_HEIGHTS := [-20.746, 32.588, -20.746, 32.587, 92.526, 145.859, 92.526, 146.085, 51.528, 104.862]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].

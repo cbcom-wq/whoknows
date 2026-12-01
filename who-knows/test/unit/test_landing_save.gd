@@ -144,6 +144,23 @@ func _to_a_world() -> void:
 func _centre() -> Vector3:
 	return _universe.to_engine(_planet.point)
 
+## Moves `_up`, `_ground` and `_basis` from where _to_a_world left them to the
+## nearest level, clear ground (LevelGround.near): where the hop's point is no
+## flat (on WADIS since its six ranges came to stand in groups, 2026-12-01, a
+## range's flank 1.5 km up). False, asserted, if none is near.
+func _onto_level_ground() -> bool:
+	var surface: WorldSurface = (_root.star_system.proxy(_planet.id) as BodyProxy).surface()
+	var level: Variant = LevelGround.near(surface.terrain, _up)
+	assert_not_null(level, "level, clear ground near the hop")
+	if level == null:
+		return false
+	_up = level
+	assert_lt(LevelGround.tilt(surface.terrain, _up), LevelGround.LEVEL, "level ground")
+	_ground = _planet.radius + surface.terrain.height_at(_up)
+	var along := _up.cross(Vector3.UP).normalized()
+	_basis = Basis(along, _up, along.cross(_up).normalized())
+	return true
+
 ## The starter's save with its stance plane `height` m over the ground, landed:
 ## what a save made on the world's old ground reads like on its new one.
 func _saved_landed_at(height: float) -> Dictionary:
@@ -180,6 +197,8 @@ func _within(seconds: float, done: Callable) -> bool:
 
 func test_restored_landed_off_the_ground_falls_and_settles():
 	await _to_a_world()
+	if not _onto_level_ground():
+		return
 	var whole := _starter.damage.hull_whole()
 	# Saved landed 3 m over the ground: it must not hang there frozen.
 	_fleet.restore_hull(_starter, _saved_landed_at(3.0))
@@ -310,6 +329,8 @@ func test_a_ship_saved_where_the_floor_moved_settles():
 ## where it is: not moved first.
 func test_restored_landed_a_metre_up_falls_from_where_it_is():
 	await _to_a_world()
+	if not _onto_level_ground():
+		return
 	_fleet.restore_hull(_starter, _saved_landed_at(1.2))
 	var monitor := _starter.landing
 	var at := _universe.to_universe(_starter.exterior.global_position)
@@ -371,16 +392,8 @@ func test_restored_landed_where_it_stands_stays_put():
 ## the air on its ramp's tip.
 func test_restored_landed_hovering_on_its_ramp_s_tip_is_set_down():
 	await _to_a_world()
-	var surface: WorldSurface = (_root.star_system.proxy(_planet.id) as BodyProxy).surface()
-	var level: Variant = LevelGround.near(surface.terrain, _up)
-	assert_not_null(level, "level, clear ground near the hop")
-	if level == null:
+	if not _onto_level_ground():
 		return
-	_up = level
-	assert_lt(LevelGround.tilt(surface.terrain, _up), LevelGround.LEVEL, "level ground")
-	_ground = _planet.radius + surface.terrain.height_at(_up)
-	var along := _up.cross(Vector3.UP).normalized()
-	_basis = Basis(along, _up, along.cross(_up).normalized())
 	var monitor := _starter.landing
 	var ramps: Array[LandingRamp] = []
 	for lock: Airlock in _starter.airlocks.values():
