@@ -1541,13 +1541,27 @@ func _brute_cut(p: WorldPlan, d: Vector3) -> Vector2:
 const CLIFF_SPOTS := 40
 const CLIFF_DROP := 50.0
 const CLIFF_RUN_MOST := 30.0
+## The cliff tests walk WADIS's range cliffs, and a plateau's on ALLOROR-29 (this
+## seed, 60 km across): WADIS's plateau country meets no sea. Its design's dials
+## (plateaus 0.10 in seven regions, mountains 0.35) leave no region a cell beside
+## a sea's at 27.5 km or at 55 km, where with the dials it had before (0.20 and
+## 0.10) 63 and 46 of their cells were.
+const PLATEAU_CLIFF_SEED := 139
 
 func test_ranges_and_plateaus_meet_the_sea_in_cliffs():
-	var t := WorldTerrain.new(_wadis())
+	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
+		_cliffs_stand_sheer(t, _cliff_spots(t, CLIFF_SPOTS, kind))
+
+## The terrain whose cliffs of `kind` the cliff tests walk (PLATEAU_CLIFF_SEED).
+func _cliff_terrain(kind: StringName) -> WorldTerrain:
+	return WorldTerrain.new(_wadis() if kind == &"range" else WorldRecipe.from_seed(PLATEAU_CLIFF_SEED))
+
+## From each of `spots` down the shore's fall to past the cliff's foot: the cliff
+## stands over the water, its foot at it, falls sheer and its face is rock.
+func _cliffs_stand_sheer(t: WorldTerrain, spots: Array[Vector3]) -> void:
 	var p := t.plan
 	var radius := t.radius
-	var spots := _cliff_spots(t, CLIFF_SPOTS, &"range")
-	spots.append_array(_cliff_spots(t, CLIFF_SPOTS, &"plateau"))
 	for d in spots:
 		# Down the shore's fall, half a metre at a time, to past the cliff's foot.
 		var fall := _shore_fall(p, d, radius)
@@ -1644,9 +1658,9 @@ const WANDER_SPREAD := 150.0
 const HEADLAND_MOST := 60.0
 
 func test_sea_cliffs_wander_in_headlands_and_bays():
-	var t := WorldTerrain.new(_wadis())
 	var window := int(WANDER_WINDOW / WANDER_STEP) + 1
 	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
 		var walks := _cliff_walks(t, kind, WANDER_WALKS)
 		assert_eq(walks.size(), WANDER_WALKS, "walks along %s cliffs" % kind)
 		for walk: Array in walks:
@@ -1680,11 +1694,11 @@ const BAY_FOOT_SLACK := 2.0
 const BAY_POINTS_LEAST := 20
 
 func test_a_bay_has_a_beach_between_the_cliff_and_the_water():
-	var t := WorldTerrain.new(_wadis())
-	var p := t.plan
-	var radius := t.radius
 	var bays := 0
 	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
+		var p := t.plan
+		var radius := t.radius
 		for walk: Array in _cliff_walks(t, kind, WANDER_WALKS):
 			for q: Vector3 in walk:
 				var line := _cliff_line_from(t, q)
@@ -1798,10 +1812,16 @@ func test_a_cliff_top_has_no_pit_behind_it():
 
 ## A cliff coast is seamless: where a cell's edge or a cube face's edge crosses a
 ## cliff's face, and along the coast where the line turns between headland and
-## bay, the ground steps from one metre to the next no more than the face's own
-## fall over that metre allows: the cliff's height over the sea (the most along
-## the way) times what S_SHORE and the line (WorldTerrain._cliff_line) move in it,
-## over CLIFF_RUN, and SEAM_SLACK more for the ground's own slope. And the line,
+## bay, the ground's step from one metre to the next is off the ground's own slope
+## there (the mean of the steps either side) by no more than the face's own fall
+## over those metres allows: the cliff's height over the sea (the most along the
+## way) times what S_SHORE and the line (WorldTerrain._cliff_line) move in the
+## metre, over CLIFF_RUN, and the mean of that over the metres either side; and
+## SEAM_SLACK more. A seam is a step the metres beside it do not take. (On WADIS a
+## range's base held to the water, PlanMap.held, sweeps 170 m round a cell's lone
+## corner on the water, rising evenly 2.7 m a metre along the cliff top 44 m from
+## it: the ground's slope, not a seam, but over SEAM_SLACK where the line turns
+## and allows no fall, when the step alone was measured.) And the line,
 ## read at the water's edge each point faces (WorldTerrain._shore_point), moves
 ## no more than LINE_STEP_MOST in a metre, so no Newton step there overshoots to
 ## another shore's bays; S_SHORE no more than SHORE_STEP_MOST (the plan's field,
@@ -1836,7 +1856,7 @@ func test_a_cliff_coast_is_seamless_over_cell_and_face_edges():
 		var seams := _seams(WorldTerrain.new(r))
 		var most: Array = seams[3]
 		face_edges += seams[1]
-		gut.p("%s: %d crossings of the cliff line with cell edges (%d on face edges), the face crossed %d times along the coast; the line moves up to %.2f m in a metre, S_SHORE %.2f, the ground over the face's fall by %.2f m" % [
+		gut.p("%s: %d crossings of the cliff line with cell edges (%d on face edges), the face crossed %d times along the coast; the line moves up to %.2f m in a metre, S_SHORE %.2f, the ground off its own slope over the face's fall by %.2f m" % [
 			r.name, seams[0], seams[1], seams[2], most[0], most[1], most[2]])
 		assert_gt(seams[0], 0, "%s: cell edges crossing its cliff lines" % r.name)
 		assert_gt(seams[2], 0, "%s: the face crossed along the coast" % r.name)
@@ -1955,7 +1975,7 @@ func _seam_crossings(t: WorldTerrain) -> Array:
 
 ## How many of the metre steps along `path` break test_a_cliff_coast_is_seamless's
 ## bounds; `most` keeps [the line's largest step, S_SHORE's, and the ground's most
-## over the face's fall]. The cliff's height is the highest ground along the way:
+## off its own slope over the face's fall]. The cliff's height is the highest ground along the way:
 ## each runs through a crossing, where the ground stands at the cliff's top. The
 ## line and S_SHORE are read where height_at reads the ground, `d` normalised once
 ## more: on a face a few millimetres' rounding is a metre or more of height.
@@ -1968,18 +1988,66 @@ func _seam_steps(t: WorldTerrain, path: Array[Vector3], most: Array) -> int:
 		heights.append(t.height_at(d))
 		lines.append(t._cliff_line(d.normalized()))
 		shores.append(p.map.at(WorldPlan.S_SHORE, d.normalized()))
-	var face: float = heights.max() - p.sea_level
+	return _seam_count(heights, lines, shores, heights.max() - p.sea_level, most)
+
+## _seam_steps's count over the ground's `heights` along a path, the cliff line
+## and S_SHORE there, and the cliff's height over the sea, `face`.
+func _seam_count(heights: Array[float], lines: Array[float], shores: Array[float], face: float, most: Array) -> int:
+	var steps := heights.size() - 1
+	# By step: the line's move, S_SHORE's, the ground's rise, and the face's fall
+	# those moves allow.
+	var line := PackedFloat64Array()
+	var shore := PackedFloat64Array()
+	var rise := PackedFloat64Array()
+	var fall := PackedFloat64Array()
+	for k in steps:
+		line.append(absf(lines[k + 1] - lines[k]))
+		shore.append(absf(shores[k + 1] - shores[k]))
+		rise.append(heights[k + 1] - heights[k])
+		fall.append(face * (line[k] + shore[k]) / WorldTerrain.CLIFF_RUN)
 	var bad := 0
-	for k in path.size() - 1:
-		var line := absf(lines[k + 1] - lines[k])
-		var shore := absf(shores[k + 1] - shores[k])
-		var over := absf(heights[k + 1] - heights[k]) - face * (line + shore) / WorldTerrain.CLIFF_RUN
-		most[0] = maxf(most[0], line)
-		most[1] = maxf(most[1], shore)
-		most[2] = maxf(most[2], over)
-		if line > LINE_STEP_MOST or shore > SHORE_STEP_MOST or over > SEAM_SLACK:
+	for k in steps:
+		# The ground's own slope: the mean of the steps either side (the one
+		# there is, at an end), and the mean of the face's fall they allow.
+		var own := 0.0
+		var own_fall := 0.0
+		var beside := 0
+		for j in [k - 1, k + 1]:
+			if j >= 0 and j < steps:
+				own += rise[j]
+				own_fall += fall[j]
+				beside += 1
+		if beside > 0:
+			own /= beside
+			own_fall /= beside
+		var step := absf(rise[k] - own) - fall[k] - own_fall
+		most[0] = maxf(most[0], line[k])
+		most[1] = maxf(most[1], shore[k])
+		most[2] = maxf(most[2], step)
+		if line[k] > LINE_STEP_MOST or shore[k] > SHORE_STEP_MOST or step > SEAM_SLACK:
 			bad += 1
 	return bad
+
+## The seam test's measure tells a step from a slope: along a cliff top whose line
+## stands still, an even rise of 2.7 m a metre (WADIS's held fan) is no seam, and
+## a 2 m step on level ground or on that rise is one, at a path's end too.
+func test_the_seam_measure_tells_a_step_from_a_slope():
+	var lines: Array[float] = []
+	var shores: Array[float] = []
+	var slope: Array[float] = []
+	for k in 21:
+		lines.append(41.5)
+		shores.append(44.4)
+		slope.append(560.0 + 2.7 * k)
+	assert_eq(_seam_count(slope, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "an even slope")
+	for at in [10, 20]:
+		var level: Array[float] = []
+		var sloped: Array[float] = []
+		for k in 21:
+			level.append(560.0 + (2.0 if k >= at else 0.0))
+			sloped.append(slope[k] + (2.0 if k >= at else 0.0))
+		assert_gt(_seam_count(level, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "a step on level ground, at %d" % at)
+		assert_gt(_seam_count(sloped, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "a step on the slope, at %d" % at)
 
 ## A sea cliff's bay lays its beach a little over sea level up to the world's bay
 ## depth (WorldTerrain.bay_depth) of S_SHORE inland of the water
