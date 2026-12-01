@@ -331,7 +331,8 @@ const KEPT_HIGH := 300.0
 ## at a range's foot (some mountain weight but not mountains), within
 ## OASIS_COAST metres of the shore, or, among dunes, in a hollow (the cell's
 ## base OASIS_HOLLOW metres or more under the mean of the base at the cells
-## OASIS_HOLLOW_REACH off each way along the face's grid, PlanSites.hollow_cells).
+## OASIS_HOLLOW_REACH off each way along the face's grid, PlanSites.hollow_cells,
+## and over a face's edge for a candidate near one).
 ## The hollow's reach is meant in metres: it reads the open ground's roll, whose
 ## swells are BASE_WAVE metres across on any world; 4,000 m is the three cells it
 ## was on WADIS 55 km across. A low base ranks better by up to OASIS_LOW_RANK,
@@ -351,6 +352,8 @@ const OASIS_EXTRA := 4
 const OASIS_FAVOUR := 0.15
 const OASIS_COAST := 4000.0
 const OASIS_HOLLOW := 1.0
+## Metres off each way a dune candidate's hollow is read (meant in metres; see the
+## sites' paragraph above SITE_RADIUS), in whole cells: PlanSites.hollow_cells.
 const OASIS_HOLLOW_REACH := 4000.0
 const OASIS_LOW_RANK := 0.4
 ## A shore site is a cell's middle 0 to SHORE_SITE_REACH metres from the water,

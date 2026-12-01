@@ -714,6 +714,54 @@ func test_the_plans_metre_rules_keep_their_metres_on_a_smaller_world():
 		assert_almost_eq(metres[-1], WorldPlan.OASIS_HOLLOW_REACH, 0.5 * edge, "the hollow's reach at %.0f m" % radius)
 	assert_almost_eq(metres[0], metres[1], CubeSphere.edge_m(27500.0, PlanMap.PLAN_DEPTH), "the same metres on both")
 
+## Every dune candidate gets the hollow rule, near a face's edge too: there its
+## hollow is read through the map, over the edge (PlanSites._around_over_edges).
+## Wherever the face's own corners reach, that read agrees with them: on WADIS's
+## open dune ground (no range's, plateau's or beach's corners among the five), by
+## the corners every SITE_STRIDEth cell, all but HOLLOW_READS_APART_MOST of them
+## to within HOLLOW_READS_AGREE metres. The map's points stand 50 to 100 m from
+## the face's corners (its grid lines are not great circles), and the base's roll
+## barely bends between them; a read differs more only where a range's raised
+## corner shares the point's cell (on WADIS 5 of 493 more than 0.5 m, the most
+## 4.2 m; the share allowed is twice that).
+const HOLLOW_READS_AGREE := 0.5
+const HOLLOW_READS_APART_MOST := 0.02
+
+func test_a_hollow_read_over_a_face_edge_agrees_with_the_faces_own():
+	var p := _wadis().plan()
+	var dirs := p._corner_dirs()
+	var sites := PlanSites.new(p)
+	var hollow := PlanSites.hollow_cells(_wadis().radius_m)
+	var up := PlanMap.SIDE
+	var base := p.map.values_of(WorldPlan.S_BASE)
+	var dunes := p.map.values_of(WorldPlan.S_DUNES)
+	var shore := p.map.values_of(WorldPlan.S_SHORE)
+	var raised := p.map.values_of(WorldPlan.S_MOUNTAIN)
+	var plateau := p.map.values_of(WorldPlan.S_PLATEAU)
+	var worst := 0.0
+	var read := 0
+	var apart := 0
+	for face in CubeSphere.FACES:
+		for j in range(hollow, PlanMap.CELLS - hollow, WorldPlan.SITE_STRIDE):
+			for i in range(hollow, PlanMap.CELLS - hollow, WorldPlan.SITE_STRIDE):
+				var k := (face * up + j) * up + i
+				if dunes[k] < WorldPlan.DUNES_FROM or shore[k] < WorldPlan.BEACH_WIDTH:
+					continue
+				var open := true
+				for at in [k, k - hollow, k + hollow, k - hollow * up, k + hollow * up]:
+					open = open and raised[at] == 0.0 and plateau[at] == 0.0 and shore[at] >= WorldPlan.BEACH_WIDTH
+				if not open:
+					continue
+				var own := 0.25 * (base[k - hollow] + base[k + hollow] + base[k - hollow * up] + base[k + hollow * up])
+				var diff := absf(sites._around_over_edges(dirs, k, hollow) - own)
+				worst = maxf(worst, diff)
+				read += 1
+				if diff > HOLLOW_READS_AGREE:
+					apart += 1
+	gut.p("%d dune corners, %d of them read more than %.1f m apart, the most %.2f m" % [read, apart, HOLLOW_READS_AGREE, worst])
+	assert_gt(read, 100, "dune corners read")
+	assert_lte(apart, HOLLOW_READS_APART_MOST * read, "reads that disagree")
+
 ## WADIS's seed and design with its radius tweaked to `radius`.
 func _wadis_at_radius(radius: float) -> WorldRecipe:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))

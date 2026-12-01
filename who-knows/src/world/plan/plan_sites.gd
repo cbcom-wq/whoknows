@@ -16,6 +16,20 @@ func _init(p_plan: WorldPlan) -> void:
 static func hollow_cells(radius: float) -> int:
 	return maxi(1, roundi(WorldPlan.OASIS_HOLLOW_REACH / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)))
 
+## The mean of the base `hollow` cells off corner k each way along its face's
+## grid, for a candidate within that of a face's edge: read from the map, so
+## across the edge, each way `hollow` times the corner's own cell side along it
+## (as the corners `hollow` off are, on the face).
+func _around_over_edges(dirs: PackedVector3Array, k: int, hollow: int) -> float:
+	var at := dirs[k]
+	var sum := 0.0
+	for next: Vector3 in [dirs[k + 1], dirs[k + PlanMap.SIDE]]:
+		var way := (next - at * at.dot(next)).normalized()
+		var angle := hollow * at.angle_to(next)
+		for side: float in [-1.0, 1.0]:
+			sum += plan.map.at(WorldPlan.S_BASE, (at * cos(angle) + way * (side * sin(angle))).normalized())
+	return 0.25 * sum
+
 ## Lists the plan's sites (§5.4 step 7). `cv` is the map's base, shore, dunes,
 ## mountain and plateau fields by corner (corner_values). Candidates are cells,
 ## weighed from their corners alone: oases among every SITE_STRIDEth cell each
@@ -70,9 +84,12 @@ func list(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedFloat32
 				var favours := int(m > 0.0) + int(s <= WorldPlan.OASIS_COAST) + int(plan.shapes.canyon_floor_low(c) < INF)
 				var mean := 0.25 * (a + b + d + e)
 				var dune := 0.25 * (dunes[k] + dunes[k + 1] + dunes[k + up] + dunes[k + up + 1])
-				if dune >= WorldPlan.DUNES_FROM and i >= hollow and j >= hollow \
-						and i < PlanMap.CELLS - hollow and j < PlanMap.CELLS - hollow:
-					var around := 0.25 * (base[k - hollow] + base[k + hollow] + base[k - hollow * up] + base[k + hollow * up])
+				if dune >= WorldPlan.DUNES_FROM:
+					var around: float
+					if i >= hollow and j >= hollow and i < PlanMap.CELLS - hollow and j < PlanMap.CELLS - hollow:
+						around = 0.25 * (base[k - hollow] + base[k + hollow] + base[k - hollow * up] + base[k + hollow * up])
+					else:
+						around = _around_over_edges(dirs, k, hollow)
 					favours += int(mean <= around - WorldPlan.OASIS_HOLLOW)
 				wide[c] = spread / steep
 				rank[c] = wide[c] + WorldPlan.OASIS_LOW_RANK * clampf((mean + WorldPlan.BASE_ROLL) / (2.0 * WorldPlan.BASE_ROLL), 0.0, 1.0) \
