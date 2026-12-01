@@ -251,7 +251,12 @@ func _over(d: Vector3) -> float:
 	return _fields[WorldPlan.S_BASE] + _reach[WorldPlan.land_in(_fields)]
 
 ## Marks the cells canyon `i`'s path crosses, and the cells beside them,
-## its own, where no canyon has them yet.
+## its own, where no canyon has them yet. The ring of one is meant in cells: it
+## keeps two canyons' routes from sharing a cell's corners; where their walls
+## meet, the ground is the lower cut (PlanShapes.canyon_at). The canyons' lengths
+## and branches' reaches are metres, counted in cells only to bound the walks
+## (CANYON_LENGTH, CANYON_BRANCH_FROM over the edge), and the pull to a parent is
+## CANYON_PULL metres a metre over steps of a cell's edge.
 func mark(i: int) -> void:
 	var near := PackedInt32Array()
 	near.resize(4)

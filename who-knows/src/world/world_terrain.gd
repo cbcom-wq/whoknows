@@ -203,9 +203,11 @@ const TOWER_EASE := 0.1
 ## CLIFF_WAVE metres across read along the water's edge, eased from headland to
 ## bay as its size goes from BAY_NOISE.x to BAY_NOISE.y: a headland wherever the
 ## noise passes zero, every kilometre or few, and between them bays of every
-## width and depth. A bay's back stays well inside a coastal cell (on WADIS the
-## first corner off the water is 985 m or more inland of it): on a world whose
-## plan's cells are small, no deeper than BAY_CELL of a cell's edge (bay_depth),
+## width and depth. A bay's back stays well inside a coastal cell (on WADIS, half
+## across, the first corner off the water is 496 m or more inland of it; 985 m at
+## 55 km): on a world whose plan's cells are small, no deeper than BAY_CELL of a
+## cell's edge (bay_depth: meant in cells, for the reason below; on WADIS it is
+## CLIFF_BAY at either size, its cells' 0.7 being 472 m and 938 m),
 ## since deeper the water's edge a point faces (_shore_point) is found through
 ## cells whose field rises slowly, a Newton step runs on two cells and more, and
 ## the line jumps about the back of the bay in slots of beach a few metres wide

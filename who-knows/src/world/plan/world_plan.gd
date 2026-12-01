@@ -120,7 +120,9 @@ const SUMMIT_WAVE := 8000.0
 ## of it.
 const RANGE_TOP_LEAST := 0.6
 ## A range's flanks keep this many cells clear of a kept disc's blend, so no
-## corner of a cell reaching into the disc has any of a range's weight.
+## corner of a cell reaching into the disc has any of a range's weight. Meant in
+## cells, not metres: the weight is read bilinearly from the cells' corners, so
+## the room it needs is a cell's, and on a world half across it is half the metres.
 const KEEP_CLEAR_CELLS := 2.0
 ## Seeded spines tried for each range before its rules are given up on.
 const RANGE_TRIES := 32
@@ -133,7 +135,10 @@ const RANGE_TRIES := 32
 ## cells inland, and its outline is pushed in and out by a noise PLATEAU_WAVE
 ## metres across, up to PLATEAU_ROUGH times a round region's radius. Several small
 ## regions rather than a few big ones, so that from over open ground one is more
-## often in sight (the spec's §3).
+## often in sight (the spec's §3). PLATEAU_INLAND_CELLS is meant in cells, not
+## metres: a region's reach is a share of the sphere, so it grows with the radius
+## as a cell does, and three cells is the same part of a region's reach on any
+## world (about 0.6 of it on WADIS).
 const PLATEAU_TOP := Vector2(100.0, 400.0)
 const PLATEAU_REGIONS := Vector2i(7, 10)
 const PLATEAU_WAVE := 12000.0
@@ -148,7 +153,9 @@ const PLATEAU_FULL := 0.9
 const PLATEAU_GROW := 1.2
 ## S_PLATEAU rises from 0 on a region's outline to 1 this many cells in (a
 ## smoothstep): the edge band, where terraces and towers are laid. _lay_plateaus
-## knows only the two cells it is.
+## knows only the two cells it is. Meant in cells: the band is counted in cells
+## from the outline (and WorldTerrain's terraces climb so many to a cell), so on a
+## world half across it is half as wide.
 const PLATEAU_EDGE_CELLS := 2
 ## Plateau country is where S_PLATEAU is this or more.
 const PLATEAU_FROM := 0.5
@@ -323,20 +330,28 @@ const KEPT_HIGH := 300.0
 ## A candidate is favoured (rank less by OASIS_FAVOUR for each) beside a canyon,
 ## at a range's foot (some mountain weight but not mountains), within
 ## OASIS_COAST metres of the shore, or, among dunes, in a hollow (the cell's
-## base OASIS_HOLLOW metres or more under the mean of the cells beside it). A
-## low base ranks better by up to OASIS_LOW_RANK, over the roll's whole height.
+## base OASIS_HOLLOW metres or more under the mean of the base at the cells
+## OASIS_HOLLOW_REACH off each way along the face's grid, PlanSites.hollow_cells).
+## The hollow's reach is meant in metres: it reads the open ground's roll, whose
+## swells are BASE_WAVE metres across on any world; 4,000 m is the three cells it
+## was on WADIS 55 km across. A low base ranks better by up to OASIS_LOW_RANK,
+## over the roll's whole height.
 const SITE_RADIUS := 500.0
 const SITE_ROUGH_SLOPE := 0.1
 const OASIS_SPACING := 4000.0
 const OASIS_SHORE_MIN := 300.0
 const OASIS_LEVEL_MAX := 0.25
 ## An oasis site is looked for among every SITE_STRIDEth cell each way; the
-## `oases` dial's count and OASIS_EXTRA more are listed.
+## `oases` dial's count and OASIS_EXTRA more are listed. The stride is meant in
+## cells: the search's grain, finer on a smaller world and never coarser than
+## OASIS_SPACING. A cell's level (SITE_ROUGH_SLOPE over its edge) is a slope, the
+## same at any cell's size.
 const SITE_STRIDE := 2
 const OASIS_EXTRA := 4
 const OASIS_FAVOUR := 0.15
 const OASIS_COAST := 4000.0
 const OASIS_HOLLOW := 1.0
+const OASIS_HOLLOW_REACH := 4000.0
 const OASIS_LOW_RANK := 0.4
 ## A shore site is a cell's middle 0 to SHORE_SITE_REACH metres from the water,
 ## no rougher than SHORE_LEVEL_MAX, at least SHORE_SPACING metres from any
@@ -840,7 +855,8 @@ func _shore_from(place: Vector3, place_cell: int, cells: PackedInt32Array, dirs:
 	return -near if member[place_cell] == 1 else near
 
 ## Marks `cells` a sea's (1), and every cell within two of them too near for
-## another sea (2), so two seas never meet, even at a corner.
+## another sea (2), so two seas never meet, even at a corner. Meant in cells: it
+## keeps the bodies' corners apart, whatever a cell's metres.
 func _take(cells: PackedInt32Array, taken: PackedByteArray) -> void:
 	for c in cells:
 		taken[c] = 1
@@ -1007,7 +1023,9 @@ func _outline(cells: PackedInt32Array, member: PackedByteArray) -> PackedInt32Ar
 ## design pins a range (`pins.range`) the first range passes within the pin's
 ## reach of its place, its middle aimed halfway between that and the place's
 ## kept disc; on a world with a sea one range runs inland from the coast, its
-## first point within a cell of the shore. If no candidate keeps every rule,
+## first point within a cell of the shore (meant in cells: the land's corners
+## nearest the water, where a range's weight starts; it is found by the shore's
+## fall half a cell either way). If no candidate keeps every rule,
 ## that is an error, and the nearest miss is kept. `shore` is each corner's
 ## metres to the nearest shore, by k; `copies` are each face-edge corner's
 ## copies (_corner_copies).
@@ -1370,7 +1388,8 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 	var rough := PLATEAU_ROUGH * reach
 	var step := edge / 8.0
 	# 1 for each cell of the sea, and then of each region and the two cells
-	# round it, so no two regions share even a corner.
+	# round it, so no two regions share even a corner (meant in cells, as _take
+	# says).
 	var taken := PackedByteArray()
 	taken.resize(CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
 	taken.fill(0)
@@ -1700,7 +1719,8 @@ func _cell_neighbours(c: int, out: PackedInt32Array) -> void:
 
 ## True if no point of the cell centred on `mid` lies within a kept disc's
 ## radius and blend. Every point of a cell is within one cell edge of its
-## centre (0.77 of one, at most).
+## centre (0.77 of one, at most). The edge here, and wherever a cell is tested
+## against a kept disc (_plateaus, PlanBounds), is meant in cells: a cell's reach.
 static func _clear_of_keeps(recipe: WorldRecipe, mid: Vector3) -> bool:
 	var reach := CubeSphere.edge_m(recipe.radius_m, PlanMap.PLAN_DEPTH)
 	for keep: Dictionary in recipe.keeps:

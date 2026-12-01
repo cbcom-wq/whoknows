@@ -698,6 +698,30 @@ func test_oasis_sites_are_low_level_dry_and_spaced():
 			if o != s:
 				assert_gte(s.dir.angle_to(o.dir) * _wadis().radius_m, WorldPlan.OASIS_SPACING)
 
+## The plan's rules meant in metres keep their metres on a smaller world (the
+## smaller WADIS spec §5): WADIS's seed and design at 27,500 m and at 55,000 m reads
+## a dune oasis's hollow OASIS_HOLLOW_REACH off (in whole cells, so to within half
+## of one) on both. The rules meant in cells (KEEP_CLEAR_CELLS,
+## PLATEAU_INLAND_CELLS, PLATEAU_EDGE_CELLS, WorldTerrain.bay_depth and the rest
+## their doc comments name) halve in metres with the cell, as they are meant to.
+func test_the_plans_metre_rules_keep_their_metres_on_a_smaller_world():
+	var metres: Array[float] = []
+	for radius: float in [27500.0, 55000.0]:
+		var r := _wadis_at_radius(radius)
+		assert_eq(r.radius_m, radius)
+		var edge := CubeSphere.edge_m(r.radius_m, PlanMap.PLAN_DEPTH)
+		metres.append(PlanSites.hollow_cells(r.radius_m) * edge)
+		assert_almost_eq(metres[-1], WorldPlan.OASIS_HOLLOW_REACH, 0.5 * edge, "the hollow's reach at %.0f m" % radius)
+	assert_almost_eq(metres[0], metres[1], CubeSphere.edge_m(27500.0, PlanMap.PLAN_DEPTH), "the same metres on both")
+
+## WADIS's seed and design with its radius tweaked to `radius`.
+func _wadis_at_radius(radius: float) -> WorldRecipe:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))
+	data["bodies"]["p3"]["tweak"]["radius"] = radius
+	var r := WorldRecipe.from_seed(_wadis().seed, WorldRecipe.Kind.PLANET)
+	SystemDesign.from_data(data).apply_to(r, &"p3")
+	return r
+
 func test_a_world_lists_at_least_its_dials_oases():
 	# WADIS, the first three deserts by seed, and the smallest of the first twelve.
 	var worlds: Array[WorldRecipe] = [_wadis()]

@@ -90,7 +90,8 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 
 ## Widens the bounds of every cell within `keep`'s radius and blend (those
 ## _clear_of_keeps says are not clear), found by a flood from its place, to
-## KEPT_LOW and KEPT_HIGH.
+## KEPT_LOW and KEPT_HIGH. The edge it reaches by is meant in cells: a cell's
+## reach from its middle.
 func _widen_to_kept(keep: Dictionary, dirs: PackedVector3Array, low: PackedFloat32Array,
 		high: PackedFloat32Array) -> void:
 	var radius := plan.shapes.radius_m

@@ -11,6 +11,11 @@ var plan: WorldPlan
 func _init(p_plan: WorldPlan) -> void:
 	plan = p_plan
 
+## How many cells off a dune oasis candidate's cell its hollow is read, on a
+## world of `radius`: WorldPlan.OASIS_HOLLOW_REACH in whole cells, at least one.
+static func hollow_cells(radius: float) -> int:
+	return maxi(1, roundi(WorldPlan.OASIS_HOLLOW_REACH / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)))
+
 ## Lists the plan's sites (§5.4 step 7). `cv` is the map's base, shore, dunes,
 ## mountain and plateau fields by corner (corner_values). Candidates are cells,
 ## weighed from their corners alone: oases among every SITE_STRIDEth cell each
@@ -41,6 +46,7 @@ func list(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedFloat32
 	var shores := PackedFloat64Array()
 	# The rise across a cell that is a level of 1.
 	var steep := WorldPlan.SITE_ROUGH_SLOPE * edge
+	var hollow := hollow_cells(radius)
 	var c := -1
 	for face in CubeSphere.FACES:
 		for j in PlanMap.CELLS:
@@ -64,8 +70,9 @@ func list(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedFloat32
 				var favours := int(m > 0.0) + int(s <= WorldPlan.OASIS_COAST) + int(plan.shapes.canyon_floor_low(c) < INF)
 				var mean := 0.25 * (a + b + d + e)
 				var dune := 0.25 * (dunes[k] + dunes[k + 1] + dunes[k + up] + dunes[k + up + 1])
-				if dune >= WorldPlan.DUNES_FROM and i >= 3 and j >= 3 and i < PlanMap.CELLS - 3 and j < PlanMap.CELLS - 3:
-					var around := 0.25 * (base[k - 3] + base[k + 3] + base[k - 3 * up] + base[k + 3 * up])
+				if dune >= WorldPlan.DUNES_FROM and i >= hollow and j >= hollow \
+						and i < PlanMap.CELLS - hollow and j < PlanMap.CELLS - hollow:
+					var around := 0.25 * (base[k - hollow] + base[k + hollow] + base[k - hollow * up] + base[k + hollow * up])
 					favours += int(mean <= around - WorldPlan.OASIS_HOLLOW)
 				wide[c] = spread / steep
 				rank[c] = wide[c] + WorldPlan.OASIS_LOW_RANK * clampf((mean + WorldPlan.BASE_ROLL) / (2.0 * WorldPlan.BASE_ROLL), 0.0, 1.0) \
