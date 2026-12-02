@@ -180,6 +180,21 @@ const MOUNTAIN_SHORE := 200.0
 const MOUNTAIN_TALUS := Vector2(0.25, 0.5)
 const FAN_RISE := 7.0
 const FAN := Vector2(0.2, 0.3)
+## Foothills (smaller WADIS spec §6): a band of low hills about FOOTHILL_BAND
+## metres wide (x at the least, y at the most) outside a mountain group's outer
+## flanks, from a flank's foot, standing up to FOOTHILL_MOST of the nearest
+## spine's height and easing into the open ground; none on a flank that faces a
+## neighbour across a valley. The plan holds how tall they may stand
+## (WorldPlan.S_FOOTHILL); here they are hills under that: that height times
+## 0.5 and FOOTHILL_SWING of an fBm noise FOOTHILL_WAVE metres across (held to
+## 0 to 1), faded out by a beach, a plateau's edge and the mountains' edge
+## (from FOOTHILL_FADE of a range's weight to MOUNTAINS_FROM).
+const FOOTHILL_BAND := Vector2(1000.0, 3000.0)
+const FOOTHILL_MOST := 0.15
+const FOOTHILL_WAVE := 2000.0
+const FOOTHILL_OCTAVES := 3
+const FOOTHILL_SWING := 0.8
+const FOOTHILL_FADE := 0.4
 ## Plateau country: the inner half of a region's edge band (S_PLATEAU from
 ## WorldPlan.PLATEAU_FROM to 1) climbs to the region's own top (S_PLATEAU_TOP) in
 ## TERRACES flat terraces, each rising first in a near-sheer rock riser over
@@ -429,6 +444,7 @@ var _roll: FastNoiseLite
 var _peaks: FastNoiseLite
 var _wander: FastNoiseLite
 var _bays: FastNoiseLite
+var _foothills: FastNoiseLite
 ## The back of a bay on this world: bay_depth.
 var _bay_depth := CLIFF_BAY
 ## How many terraces a metre a planned plateau's climb crosses, about: the
@@ -441,6 +457,7 @@ var _terrace_rate := 0.0
 ## (_first_octaves).
 var _hills_fewer: Array[FastNoiseLite] = []
 var _peaks_fewer: Array[FastNoiseLite] = []
+var _foothills_fewer: Array[FastNoiseLite] = []
 
 var _continents := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
@@ -517,6 +534,7 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 		_peaks = _simplex(&"plan_peaks", MOUNTAIN_OCTAVES)
 		_peaks.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 		_bays = _simplex(&"plan_bays", 1)
+		_foothills = _simplex(&"plan_foothills", FOOTHILL_OCTAVES)
 		_bay_depth = bay_depth(radius)
 		_terrace_rate = TERRACES * (1.0 + 0.5 * TERRACE_WANDER) / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
 		_planned_range()
@@ -1074,8 +1092,9 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 ## alone, the basin's shelf and deep floor; on plateau country its terraces
 ## (_terraces) and its top; on a range's mountains its ridged peaks; on open
 ## ground today's dunes on the dune seas (_plan_dunes, faded toward the wind
-## axis's poles as today's are), the plains' roll and a range's fans at its
-## foot, and a butte where one stands (_butte). Over a range's flanks, mountains
+## axis's poles as today's are), the plains' roll, a range's fans at its foot
+## and its foothills (S_FOOTHILL, _foothill), and a butte where one stands
+## (_butte). Over a range's flanks, mountains
 ## and foot alike, its spurs stand on that (PlanShapes.spur_rise: the higher of
 ## the flank and each spur's ridge, falling at the flank's slope either side of
 ## its line). The map's land fields are sampled, and a spur, a butte or a canyon
@@ -1087,7 +1106,7 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 ## over SHAPE_QUADS quads (the detail by level note, above).
 func _planned_height(d: Vector3, q := 0.0) -> float:
 	var f := _fields
-	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS)
+	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
 	var ground := f[WorldPlan.S_BASE]
 	var shore := f[WorldPlan.S_SHORE]
 	if shore > 0.0:
@@ -1131,6 +1150,16 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 					fan *= smoothstep(0.0, MOUNTAIN_SHORE, shore)
 				if fan > 0.0:
 					ground += FAN_RISE * fan * _peak(d, q)
+			var hill := f[WorldPlan.S_FOOTHILL]
+			if hill > 0.0:
+				if mountain > FOOTHILL_FADE:
+					hill *= 1.0 - smoothstep(FOOTHILL_FADE, WorldPlan.MOUNTAINS_FROM, mountain)
+				if shore < WorldPlan.BEACH_WIDTH:
+					hill *= smoothstep(0.0, WorldPlan.BEACH_WIDTH, shore)
+				if plateau > 0.0:
+					hill *= 1.0 - smoothstep(0.0, WorldPlan.PLATEAU_FROM, plateau)
+				if hill > 0.0:
+					ground += hill * _foothill(d, q)
 			if plain > 0.0:
 				ground += PLAINS_ROLL * plain * _roll.get_noise_3dv(d * (radius / PLAINS_ROLL_WAVE))
 			if plateau > 0.0:
@@ -1269,6 +1298,18 @@ func _terraces_mean(d: Vector3, t: float, top: float, span: float, q: float) -> 
 func _terrace_climb(d: Vector3, u: float) -> float:
 	var wander := clampf((_wander.get_noise_3dv(d * (radius / TERRACE_WANDER_WAVE)) + 1.0) * 0.5, 0.0, 1.0)
 	return u - TERRACE_WANDER * wander * (1.0 - u)
+
+## A planned desert's foothills' share of how tall they may stand at the unit
+## direction `d` (FOOTHILL_SWING), 0 to 1; on a coarse chunk (`q`, its quads'
+## metres) with only the octaves a quad can show.
+func _foothill(d: Vector3, q := 0.0) -> float:
+	var p := d * (radius / FOOTHILL_WAVE)
+	var n: float
+	if q > 0.0:
+		n = _first_octaves(_foothills, _foothills_fewer, _octaves_kept(FOOTHILL_WAVE, FOOTHILL_OCTAVES, q, false), p)
+	else:
+		n = _foothills.get_noise_3dv(p)
+	return clampf(0.5 + FOOTHILL_SWING * n, 0.0, 1.0)
 
 ## The mountains' ridged noise at the unit direction `d`, cubed, 0 to 1: 1 on
 ## its ridges. On a coarse chunk (`q`, its quads' metres) with only the octaves a

@@ -11,19 +11,21 @@ var plan: WorldPlan
 func _init(p_plan: WorldPlan) -> void:
 	plan = p_plan
 
-## The map's base, shore, dunes, mountain and plateau fields by corner (by k),
-## indexed by field; the others are empty.
+## The map's base, shore, dunes, mountain, plateau and foothill fields by corner
+## (by k), indexed by field; the others are empty.
 static func corner_values(map: PlanMap) -> Array[PackedFloat32Array]:
 	var out: Array[PackedFloat32Array] = []
 	out.resize(WorldPlan.S_SIZE)
-	for field in [WorldPlan.S_BASE, WorldPlan.S_SHORE, WorldPlan.S_DUNES, WorldPlan.S_MOUNTAIN, WorldPlan.S_PLATEAU]:
+	for field in [WorldPlan.S_BASE, WorldPlan.S_SHORE, WorldPlan.S_DUNES, WorldPlan.S_MOUNTAIN, WorldPlan.S_PLATEAU,
+			WorldPlan.S_FOOTHILL]:
 		out[field] = map.values_of(field)
 	return out
 
 ## Sets the map's bounds (§5.4 step 8, §8.3): by cell, the base's corners' least
 ## less, and most plus, the most DETAIL_REACH of every land a corner's fields
 ## allow (a sea corner, or a mountain's, counts the open ground too); over it,
-## the most any spur listed near the cell stands over its flank; under it,
+## the most any spur listed near the cell stands over its flank, and the most
+## foothills may stand at any of its corners (S_FOOTHILL); under it,
 ## the lowest floor of any canyon listed near the cell; up to a plateau's top
 ## and its DETAIL_REACH in every cell with plateau country; up to a butte's top
 ## and the most DETAIL_REACH of the land at the cell's corners in every cell the
@@ -70,13 +72,17 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 		for c: int in s.cells:
 			high[c] += spur_top[c]
 			spur_top[c] = 0.0
-	# A plateau stands at its top to the water's edge, whose corners stay at sea
+	# Foothills stand on the ground under them, at most S_FOOTHILL over it. A
+	# plateau stands at its top to the water's edge, whose corners stay at sea
 	# level (the cliff's foot): up to the top in every cell with plateau country.
 	var tops := PackedFloat32Array()
 	plan.map.cell_side(WorldPlan.S_PLATEAU_TOP, tops, true)
 	var weights := PackedFloat32Array()
 	plan.map.cell_side(WorldPlan.S_PLATEAU, weights, true)
+	var hills := PackedFloat32Array()
+	plan.map.cell_side(WorldPlan.S_FOOTHILL, hills, true)
 	for c in high.size():
+		high[c] += hills[c]
 		if weights[c] >= WorldPlan.PLATEAU_FROM:
 			high[c] = maxf(high[c], tops[c] + plateau_reach)
 	var up := PlanMap.SIDE

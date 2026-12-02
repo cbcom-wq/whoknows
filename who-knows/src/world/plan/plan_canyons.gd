@@ -55,7 +55,7 @@ func _init(p_plan: WorldPlan, p_recipe: WorldRecipe, p_dirs: PackedVector3Array)
 	_lie.fill(NAN)
 	_coast.resize(cells)
 	_coast.fill(NAN)
-	_fields.resize(WorldPlan.LAND_FIELDS)
+	_fields.resize(WorldPlan.S_SIZE)
 	_reach.resize(WorldPlan.Land.size())
 	for land: int in WorldPlan.DETAIL_REACH:
 		_reach[land] = WorldPlan.DETAIL_REACH[land]
@@ -246,11 +246,12 @@ func keep(i: int, c: Dictionary) -> void:
 		push_error("WorldPlan: canyon %d of %s has a rim that does not settle at %d of its points within %d looks (CANYON_RIM_LOOKS): the ground there rises about as fast as its walls" % [
 			i, recipe.name, unsettled, WorldPlan.CANYON_RIM_LOOKS])
 
-## The height the walls must stand over at `d` where they end: the base and the
-## DETAIL_REACH of the land there, from one sample of the fields that tell it.
+## The height the walls must stand over at `d` where they end: the base, the
+## most foothills may stand there and the DETAIL_REACH of the land there, from
+## one sample of the fields that tell it.
 func _over(d: Vector3) -> float:
-	plan.map.sample(d, _fields, WorldPlan.LAND_FIELDS)
-	return _fields[WorldPlan.S_BASE] + _reach[WorldPlan.land_in(_fields)]
+	plan.map.sample(d, _fields, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
+	return _fields[WorldPlan.S_BASE] + _fields[WorldPlan.S_FOOTHILL] + _reach[WorldPlan.land_in(_fields)]
 
 ## Marks the cells canyon `i`'s path crosses, and the cells beside them,
 ## its own, where no canyon has them yet. The ring of one is meant in cells: it

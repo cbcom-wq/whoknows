@@ -158,7 +158,7 @@ func _pick(keys: PackedFloat64Array, rank: PackedFloat32Array, wide: PackedFloat
 	var near := cos(minf(spacing * 1.001 / radius, PI))
 	var out: Array[PlanSite] = []
 	var fields := PackedFloat64Array()
-	fields.resize(WorldPlan.LAND_FIELDS)
+	fields.resize(WorldPlan.S_SIZE)
 	for key in keys:
 		if out.size() >= cap:
 			break
@@ -188,11 +188,13 @@ func _pick(keys: PackedFloat64Array, rank: PackedFloat32Array, wide: PackedFloat
 ## if there can be none there: the ground is not what that kind needs (OASIS:
 ## dune or gravel ground OASIS_SHORE_MIN or more from the water; SHORE: land 0
 ## to SHORE_SITE_REACH from it), a kept disc is within SITE_RADIUS, a butte's
-## reach within SITE_RADIUS and BUTTE_SITE_CLEAR, a canyon's walls reach it or the
-## ring of points SITE_RADIUS round it, or its level is over the kind's most.
-## `fields` is scratch, LAND_FIELDS long.
+## reach within SITE_RADIUS and BUTTE_SITE_CLEAR, a canyon's walls or foothills
+## reach it or the ring of points SITE_RADIUS round it, or its level is over the
+## kind's most. `fields` is scratch, S_SIZE long.
 func _site_at(mid: Vector3, c: int, kind: PlanSite.Kind, radius: float, fields: PackedFloat64Array) -> float:
-	plan.map.sample(mid, fields, WorldPlan.LAND_FIELDS)
+	plan.map.sample(mid, fields, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
+	if fields[WorldPlan.S_FOOTHILL] > 0.0:
+		return -1.0
 	var metres := fields[WorldPlan.S_SHORE]
 	var land := WorldPlan.land_in(fields)
 	var most: float
@@ -214,6 +216,8 @@ func _site_at(mid: Vector3, c: int, kind: PlanSite.Kind, radius: float, fields: 
 	for n in 8:
 		var d := WorldPlan._toward(mid, angle, n * TAU / 8.0)
 		if near_canyon and plan.shapes.canyon_at(d, plan.map.cell_number(d)).x < INF:
+			return -1.0
+		if plan.map.at(WorldPlan.S_FOOTHILL, d) > 0.0:
 			return -1.0
 		worst = maxf(worst, absf(plan.map.at(WorldPlan.S_BASE, d) - base))
 	var level := minf(worst / WorldPlan.SITE_RADIUS / WorldPlan.SITE_ROUGH_SLOPE, 1.0)

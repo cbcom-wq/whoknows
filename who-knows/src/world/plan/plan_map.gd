@@ -91,6 +91,33 @@ func set_corner(field: int, face: int, i: int, j: int, value: float) -> void:
 	else:
 		_values[k * fields + field] = value
 
+## Sets `field` at each corner k of `which`, from values[k], and at every copy
+## of it, as set_corner would one corner at a time; or with `add`, adds values[k]
+## to what is there (the k's own, on a face's edge). Each k in `which` stands for
+## its copies (one of them, never two).
+func set_at(field: int, which: PackedInt32Array, values: PackedFloat32Array, add := false) -> void:
+	for k in which:
+		var i := k % SIDE
+		var j := (k / SIDE) % SIDE
+		var at := k * fields + field
+		var value: float = _values[at] + values[k] if add else values[k]
+		if i == 0 or j == 0 or i == CELLS or j == CELLS:
+			for c: int in _copies[k]:
+				_values[c * fields + field] = value
+		else:
+			_values[at] = value
+
+## Marks 1 in `out` (a byte by k) each corner k of `which` and every copy of it.
+func mark_at(which: PackedInt32Array, out: PackedByteArray) -> void:
+	for k in which:
+		var i := k % SIDE
+		var j := (k / SIDE) % SIDE
+		if i == 0 or j == 0 or i == CELLS or j == CELLS:
+			for c: int in _copies[k]:
+				out[c] = 1
+		else:
+			out[k] = 1
+
 ## Sets `field` at every corner from `values` (by k), as set_corner would one
 ## corner at a time in k's order: a corner on a face's edge takes, at every
 ## copy, the value of its last copy's k. In one go, for a field worked out at
@@ -159,10 +186,11 @@ func held(field: int, over: int, dir: Vector3) -> float:
 	return sum / weight if weight > 0.0 else NAN
 
 ## Every field at `dir` into `out` (fields long), each as at() gives it, to the
-## bit, or only the first `count` of them, and gives back the number of the
-## cell it falls in (as cell_number does). Where it falls (_locate) and the
-## blend are written out here, since this runs per height.
-func sample(dir: Vector3, out: PackedFloat64Array, count := -1) -> int:
+## bit, or only the first `count` of them and field `also` too if given, and
+## gives back the number of the cell it falls in (as cell_number does). Where it
+## falls (_locate) and the blend are written out here, since this runs per
+## height.
+func sample(dir: Vector3, out: PackedFloat64Array, count := -1, also := -1) -> int:
 	# _locate(dir), written out.
 	var d := dir.normalized()
 	var ax := absf(d.x)
@@ -219,6 +247,17 @@ func sample(dir: Vector3, out: PackedFloat64Array, count := -1) -> int:
 			var s := a * w00 + e * w10 + g * w01 + h * w11
 			out[f] = s if s == s else INF   # as in at()
 		k += 1
+	if also >= 0:
+		k = ((face * SIDE + iy) * SIDE + ix) * stride + also
+		var a := values[k]
+		var e := values[k + stride]
+		var g := values[k + up]
+		var h := values[k + over]
+		if a == e and a == g and a == h:
+			out[also] = a
+		else:
+			var s := a * w00 + e * w10 + g * w01 + h * w11
+			out[also] = s if s == s else INF
 	return (face * CELLS + iy) * CELLS + ix
 
 ## The number of the cell `dir` falls in, (face * CELLS + j) * CELLS + i: as
