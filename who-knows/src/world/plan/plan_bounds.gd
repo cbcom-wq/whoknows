@@ -72,11 +72,10 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 			spur_top[c] = 0.0
 	# A plateau stands at its top to the water's edge, whose corners stay at sea
 	# level (the cliff's foot): up to the top in every cell with plateau country.
-	var least := PackedFloat32Array()
 	var tops := PackedFloat32Array()
-	plan.map.cell_range(WorldPlan.S_PLATEAU_TOP, least, tops)
+	plan.map.cell_side(WorldPlan.S_PLATEAU_TOP, tops, true)
 	var weights := PackedFloat32Array()
-	plan.map.cell_range(WorldPlan.S_PLATEAU, least, weights)
+	plan.map.cell_side(WorldPlan.S_PLATEAU, weights, true)
 	for c in high.size():
 		if weights[c] >= WorldPlan.PLATEAU_FROM:
 			high[c] = maxf(high[c], tops[c] + plateau_reach)
@@ -87,8 +86,7 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 			high[c] = maxf(high[c], b.top + maxf(maxf(reach[k], reach[k + 1]), maxf(reach[k + up], reach[k + up + 1])))
 	if plan.sea_level > -INF:
 		var wet := PackedFloat32Array()
-		var spare := PackedFloat32Array()
-		plan.map.cell_range(WorldPlan.S_SHORE, wet, spare)
+		plan.map.cell_side(WorldPlan.S_SHORE, wet, false)
 		var bay := WorldTerrain.bay_depth(recipe.radius_m)
 		for c in wet.size():
 			if wet[c] < 0.0:

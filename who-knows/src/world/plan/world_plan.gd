@@ -446,6 +446,12 @@ var _keep_cull := PackedFloat64Array()
 ## per height may pass over by one dot. With no keeps, it holds nothing.
 var keeps_centre := Vector3.ZERO
 var keeps_cos := 2.0
+## While a sea or a plateau region is grown (_seas, _plateaus): by cell, its
+## middle and the part of its growing priority every attempt shares, once
+## worked out (_cell_known 1). Empty otherwise.
+var _cell_mid := PackedVector3Array()
+var _cell_term := PackedFloat64Array()
+var _cell_known := PackedByteArray()
 
 static func build(recipe: WorldRecipe) -> WorldPlan:
 	var p := WorldPlan.new()
@@ -597,15 +603,7 @@ func bounds_of(key: Vector4i) -> Vector2:
 
 ## Every corner's direction, by k as PlanMap numbers them.
 func _corner_dirs() -> PackedVector3Array:
-	var dirs := PackedVector3Array()
-	dirs.resize(CubeSphere.FACES * PlanMap.SIDE * PlanMap.SIDE)
-	var k := 0
-	for face in CubeSphere.FACES:
-		for j in PlanMap.SIDE:
-			for i in PlanMap.SIDE:
-				dirs[k] = map.corner_dir(face, i, j)
-				k += 1
-	return dirs
+	return map.corner_dirs()
 
 ## Fills the map with the open ground, sunk into its seas: the base's roll
 ## and the dunes' patches, from noises of the plan's own that live only while
@@ -620,22 +618,25 @@ func _open_ground(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFl
 		map.fill(S_SHORE, INF)
 	map.fill(S_RIDGE, INF)
 	map.fill(S_CANYON, INF)
-	var k := 0
-	for face in CubeSphere.FACES:
-		for j in PlanMap.SIDE:
-			for i in PlanMap.SIDE:
-				var d := dirs[k]
-				var rolled := clampf(roll.get_noise_3dv(d), -1.0, 1.0)
-				var base := BASE_ROLL * rolled
-				if sea:
-					var s := shore[k]
-					# Past the beach, as _coast gives it, without the call.
-					base = _coast(base, s) if s < BEACH_WIDTH else maxf(base, sea_level + LAND_ABOVE)
-					map.set_corner(S_SHORE, face, i, j, s)
-				map.set_corner(S_BASE, face, i, j, base)
-				map.set_corner(S_DUNES, face, i, j, clampf(
-					0.5 + DUNES_CONTRAST * dunes.get_noise_3dv(d) - DUNES_LOW_LEAN * rolled, 0.0, 1.0))
-				k += 1
+	var count := dirs.size()
+	var bases := PackedFloat32Array()
+	bases.resize(count)
+	var patches := PackedFloat32Array()
+	patches.resize(count)
+	for k in count:
+		var d := dirs[k]
+		var rolled := clampf(roll.get_noise_3dv(d), -1.0, 1.0)
+		var base := BASE_ROLL * rolled
+		if sea:
+			var s := shore[k]
+			# Past the beach, as _coast gives it, without the call.
+			base = _coast(base, s) if s < BEACH_WIDTH else maxf(base, sea_level + LAND_ABOVE)
+		bases[k] = base
+		patches[k] = clampf(0.5 + DUNES_CONTRAST * dunes.get_noise_3dv(d) - DUNES_LOW_LEAN * rolled, 0.0, 1.0)
+	if sea:
+		map.set_field(S_SHORE, shore)
+	map.set_field(S_BASE, bases)
+	map.set_field(S_DUNES, patches)
 
 ## The base `shore` metres from the coast (negative at sea) where the open
 ## ground's would be `open`: sea level at the water's edge, rising over a beach
@@ -687,6 +688,7 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 		var group: PackedInt32Array = copies[k]
 		if group.size() == 3:
 			full[group[0]] = 3
+	_cell_terms(taken.size())
 	for s in dials.seas:
 		# The first sea is aimed at the pin; any other only keeps off it.
 		var aimed := pin and s == 0
@@ -696,10 +698,18 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 		for attempt in SEA_TRIES:
 			var centre := _toward(pin.dir, aim / radius, rng.randf() * TAU) if aimed else _anywhere(rng)
 			var priority := func(c: int) -> float:
-				var mid := _cell_centre(c, dirs)
-				if not _clear_of_keeps(recipe, mid):
+				# A cell's middle and its roughness (INF where a kept disc is), the
+				# same for every attempt, worked out once (_cell_terms).
+				if _cell_known[c] == 0:
+					var at := _cell_centre(c, dirs)
+					_cell_mid[c] = at
+					_cell_term[c] = rough * (1.0 + clampf(noise.get_noise_3dv(at), -1.0, 1.0)) \
+						if _clear_of_keeps(recipe, at) else INF
+					_cell_known[c] = 1
+				var term := _cell_term[c]
+				if term == INF:
 					return INF
-				return mid.angle_to(centre) * radius + rough * (1.0 + clampf(noise.get_noise_3dv(mid), -1.0, 1.0))
+				return _cell_mid[c].angle_to(centre) * radius + term
 			var start := PlanShapes.cell_index(map.cell_of(centre))
 			if taken[start] != 0 or priority.call(start) == INF:
 				continue
@@ -727,10 +737,19 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 			continue
 		shapes.seas.append(best)
 		_take(best.cells, taken)
+	_cell_terms(0)
 	if shapes.seas.is_empty():
 		sea_level = -INF
 		return shore
 	return _shore_field(dirs, copies, canon, full, radius)
+
+## Readies _cell_mid, _cell_term and _cell_known for `cells` cells, none worked
+## out; 0 empties them.
+func _cell_terms(cells: int) -> void:
+	_cell_mid.resize(cells)
+	_cell_term.resize(cells)
+	_cell_known.resize(cells)
+	_cell_known.fill(0)
 
 ## The design's pin on the sea's shore (§5.3): {"place", "dir", "within":
 ## Vector2(least, most) metres from the place to the nearest shore}, or {} if
@@ -763,13 +782,23 @@ func _grow(start: int, area: float, priority: Callable, step: float, taken: Pack
 	var got := 0.0
 	var near := PackedInt32Array()
 	near.resize(4)
+	var n := PlanMap.CELLS
 	while got < area:
 		var c := queue.pop()
 		if c < 0:
 			break
 		cells.append(c)
 		got += _cell_area(c, dirs)
-		_cell_neighbours(c, near)
+		# _cell_neighbours, written out away from a face's edge.
+		var i := c % n
+		var j := (c / n) % n
+		if i > 0 and j > 0 and i < n - 1 and j < n - 1:
+			near[0] = c + 1
+			near[1] = c - 1
+			near[2] = c + n
+			near[3] = c - n
+		else:
+			_cell_neighbours(c, near)
 		for o in near:
 			if seen[o] == 0 and taken[o] == 0:
 				seen[o] = 1
@@ -995,31 +1024,42 @@ func _shore_field(dirs: PackedVector3Array, copies: Dictionary, canon: PackedInt
 		var right := i < PlanMap.CELLS
 		var down := j > 0
 		var top := j < PlanMap.CELLS
-		if left:
-			near[m] = k - 1
-			m += 1
-		if right:
-			near[m] = k + 1
-			m += 1
-		if down:
-			near[m] = k - up
-			m += 1
+		if left and right and down and top:
+			# Inside a face: all eight, in the order below.
+			near[0] = k - 1
+			near[1] = k + 1
+			near[2] = k - up
+			near[3] = k - up - 1
+			near[4] = k - up + 1
+			near[5] = k + up
+			near[6] = k + up - 1
+			near[7] = k + up + 1
+			m = 8
+		else:
 			if left:
-				near[m] = k - up - 1
+				near[m] = k - 1
 				m += 1
 			if right:
-				near[m] = k - up + 1
+				near[m] = k + 1
 				m += 1
-		if top:
-			near[m] = k + up
-			m += 1
-			if left:
-				near[m] = k + up - 1
+			if down:
+				near[m] = k - up
 				m += 1
-			if right:
-				near[m] = k + up + 1
+				if left:
+					near[m] = k - up - 1
+					m += 1
+				if right:
+					near[m] = k - up + 1
+					m += 1
+			if top:
+				near[m] = k + up
 				m += 1
-		if m < 8:
+				if left:
+					near[m] = k + up - 1
+					m += 1
+				if right:
+					near[m] = k + up + 1
+					m += 1
 			# On a face's edge: each copy is reached too, and goes on over its face.
 			for c: int in copies[k]:
 				near[m] = c
@@ -1032,10 +1072,11 @@ func _shore_field(dirs: PackedVector3Array, copies: Dictionary, canon: PackedInt
 					chord[o] = to
 					from[o] = src
 					var b := int(to / step)
-					item.append(o)
 					after.append(head[b])
-					head[b] = item.size() - 1
-					low = mini(low, b)
+					head[b] = item.size()
+					item.append(o)
+					if b < low:
+						low = b
 	var shore := PackedFloat32Array()
 	shore.resize(count)
 	for k in count:
@@ -1606,11 +1647,15 @@ static func _notch(tall: PackedFloat64Array, along: PackedFloat64Array, at: int,
 ## raised by the spine's height there times that weight squared, the most of
 ## any range. Neither weight nor rise on the water's edge or at sea: a range
 ## ends at the coast, and its shore is a cliff. `canon` is by k the k standing
-## for a corner's copies.
+## for a corner's copies. Each segment's angle to a point is _segment_angle's,
+## written out over the segments' chords and their squares worked out once: this
+## runs for every cell and corner a range reaches, and the calls cost most of it.
 func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float) -> void:
 	var radius := shapes.radius_m
 	var count := dirs.size()
 	var up := PlanMap.SIDE
+	var n := PlanMap.CELLS
+	var shore := map.values_of(S_SHORE)
 	var ridge := PackedFloat32Array()
 	ridge.resize(count)
 	ridge.fill(INF)
@@ -1637,6 +1682,14 @@ func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float)
 		var half: float = shape.half_width
 		var end := spine.size() - 2
 		var reach := (half + edge) / radius
+		# By segment: its chord, and the chord's square.
+		var chord := PackedVector3Array()
+		chord.resize(end + 1)
+		var square := PackedFloat64Array()
+		square.resize(end + 1)
+		for s in end + 1:
+			chord[s] = spine[s + 1] - spine[s]
+			square[s] = chord[s].length_squared()
 		# The front: cells to visit, and by each where to start looking, the
 		# nearest segment and the window of the cell it was reached from.
 		var todo := PackedInt32Array()
@@ -1657,15 +1710,21 @@ func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float)
 			# The segment nearest the centre: down or up the spine from the
 			# hint while it nears.
 			var h := from.x
-			var best := _segment_angle(spine, h, mid)
+			var p := spine[h]
+			var ab := chord[h]
+			var best := mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[h], 0.0, 1.0))
 			while h > 0:
-				var a := _segment_angle(spine, h - 1, mid)
+				p = spine[h - 1]
+				ab = chord[h - 1]
+				var a := mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[h - 1], 0.0, 1.0))
 				if a >= best:
 					break
 				best = a
 				h -= 1
 			while h < end:
-				var a := _segment_angle(spine, h + 1, mid)
+				p = spine[h + 1]
+				ab = chord[h + 1]
+				var a := mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[h + 1], 0.0, 1.0))
 				if a >= best:
 					break
 				best = a
@@ -1676,20 +1735,46 @@ func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float)
 			# from the last cell's, out while within it or in while not.
 			var bound := best + span
 			var first := mini(from.y, h)
-			if first > 0 and _segment_angle(spine, first - 1, mid) <= bound:
+			var out := false
+			if first > 0:
+				p = spine[first - 1]
+				ab = chord[first - 1]
+				out = mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[first - 1], 0.0, 1.0)) <= bound
+			if out:
 				first -= 1
-				while first > 0 and _segment_angle(spine, first - 1, mid) <= bound:
+				while first > 0:
+					p = spine[first - 1]
+					ab = chord[first - 1]
+					if mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[first - 1], 0.0, 1.0)) > bound:
+						break
 					first -= 1
 			else:
-				while first < h and _segment_angle(spine, first, mid) > bound:
+				while first < h:
+					p = spine[first]
+					ab = chord[first]
+					if mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[first], 0.0, 1.0)) <= bound:
+						break
 					first += 1
 			var last := maxi(from.z, h)
-			if last < end and _segment_angle(spine, last + 1, mid) <= bound:
+			out = false
+			if last < end:
+				p = spine[last + 1]
+				ab = chord[last + 1]
+				out = mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[last + 1], 0.0, 1.0)) <= bound
+			if out:
 				last += 1
-				while last < end and _segment_angle(spine, last + 1, mid) <= bound:
+				while last < end:
+					p = spine[last + 1]
+					ab = chord[last + 1]
+					if mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[last + 1], 0.0, 1.0)) > bound:
+						break
 					last += 1
 			else:
-				while last > h and _segment_angle(spine, last, mid) > bound:
+				while last > h:
+					p = spine[last]
+					ab = chord[last]
+					if mid.angle_to(p + ab * clampf((mid - p).dot(ab) / square[last], 0.0, 1.0)) <= bound:
+						break
 					last -= 1
 			shapes.add_near(c, PlanShapes.RANGE * PlanShapes.SHAPES + r, first, last)
 			var k0 := _first_corner(c)
@@ -1703,19 +1788,28 @@ func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float)
 				var height := 0.0
 				for s in range(first, last + 1):
 					var a := spine[s]
-					var ab := spine[s + 1] - a
-					var t := clampf((d - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+					ab = chord[s]
+					var t := clampf((d - a).dot(ab) / square[s], 0.0, 1.0)
 					var by := d.angle_to(a + ab * t)
 					if by < angle:
 						angle = by
 						height = lerpf(tall[s], tall[s + 1], t)
 				var metres := angle * radius
 				ridge[k] = minf(ridge[k], metres)
-				if _corner_at(S_SHORE, k) > 0.0:
+				if shore[k] > 0.0:
 					var w := 1.0 - minf(metres / half, 1.0)
 					weight[k] = maxf(weight[k], w)
 					lift[k] = maxf(lift[k], height * w * w)
-			_cell_neighbours(c, near)
+			# _cell_neighbours, written out away from a face's edge.
+			var i := c % n
+			var j := (c / n) % n
+			if i > 0 and j > 0 and i < n - 1 and j < n - 1:
+				near[0] = c + 1
+				near[1] = c - 1
+				near[2] = c + n
+				near[3] = c - n
+			else:
+				_cell_neighbours(c, near)
 			for o in near:
 				if seen[o] != r:
 					seen[o] = r
@@ -1970,6 +2064,7 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 		var dir: Vector3 = keep.dir
 		discs.append(Vector4(dir.x, dir.y, dir.z, cos(angle)))
 	var inland := PLATEAU_INLAND_CELLS * edge
+	_cell_terms(taken.size())
 	for n in count:
 		var top := rng.randf_range(PLATEAU_TOP.x, PLATEAU_TOP.y)
 		var best := PackedInt32Array()
@@ -1983,10 +2078,18 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 			var priority := func(c: int) -> float:
 				if blocked[c] != 0:
 					return INF
-				var at := _cell_centre(c, dirs)
-				if _in_discs(at, discs):
+				# A cell's middle and its roughness (INF in a kept disc), the same
+				# for every region and attempt, worked out once (_cell_terms).
+				if _cell_known[c] == 0:
+					var at := _cell_centre(c, dirs)
+					_cell_mid[c] = at
+					_cell_term[c] = INF if _in_discs(at, discs) \
+						else rough * (1.0 + clampf(noise.get_noise_3dv(at), -1.0, 1.0))
+					_cell_known[c] = 1
+				var term := _cell_term[c]
+				if term == INF:
 					return INF
-				return acos(minf(at.dot(mid), 1.0)) * radius + rough * (1.0 + clampf(noise.get_noise_3dv(at), -1.0, 1.0))
+				return acos(minf(_cell_mid[c].dot(mid), 1.0)) * radius + term
 			var grown := _grow(start, area, priority, step, taken, dirs)
 			var cells := _tidy(grown.cells, priority, taken, canon, full)
 			# Tidying moves a few cells: the grown area is near enough.
@@ -2000,6 +2103,7 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 			continue
 		shapes.plateaus.append({"cells": best, "top": top})
 		_take(best, taken)
+	_cell_terms(0)
 	_lay_plateaus(canon, full)
 
 ## True if `d` is within any of `discs` (Vector4 of a direction and the cosine

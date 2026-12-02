@@ -137,7 +137,13 @@ static func _cluster(plan: WorldPlan, terrain: WorldTerrain, rng: RandomNumberGe
 			var offset := tangent * along + across_dir * across
 			var east := offset.dot(frame.x)
 			var north := -offset.dot(frame.z)
-			if palms.any(func(p: Array) -> bool: return Vector2(east, north).distance_to(Vector2(p[0], p[1])) < GROVE_APART):
+			var spot := Vector2(east, north)
+			var crowded := false
+			for p: Array in palms:
+				if spot.distance_to(Vector2(p[0], p[1])) < GROVE_APART:
+					crowded = true
+					break
+			if crowded:
 				continue
 			var offset_m := frame * Vector3(east, 0.0, -north)
 			var angle := offset_m.length() / radius

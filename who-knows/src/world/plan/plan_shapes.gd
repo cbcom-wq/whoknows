@@ -414,8 +414,9 @@ func canyon_floor_low(cell: int) -> float:
 ## Lowers `low` (a height by cell) to the lowest floor of any canyon listed near
 ## the cell, where there is one.
 func lower_by_canyons(low: PackedFloat32Array) -> void:
+	var canyon := 1 << CANYON
 	for c in low.size():
-		if _near_from[c + 1] > _near_from[c]:
+		if kinds[c] & canyon != 0:
 			low[c] = minf(low[c], canyon_floor_low(c))
 
 ## A canyon's walls' rise over its floor `past` metres out from the floor's edge

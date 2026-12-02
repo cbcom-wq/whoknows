@@ -49,11 +49,23 @@ func _init(p_fields: int) -> void:
 	var shared := {}
 	for face in CubeSphere.FACES:
 		var axes: Array = CubeSphere.AXES[face]
+		var a0: Vector3 = axes[0]
+		var a1: Vector3 = axes[1]
+		var a2: Vector3 = axes[2]
 		for j in SIDE:
 			var v := -1.0 + j * 2.0 / CELLS
 			for i in SIDE:
 				var k := (face * SIDE + j) * SIDE + i
-				_dirs[k] = CubeSphere.direction(face, -1.0 + i * 2.0 / CELLS, v)
+				# CubeSphere.direction(face, u, v), written out: it runs for
+				# every corner of every plan.
+				var q := a0 + a1 * (-1.0 + i * 2.0 / CELLS) + a2 * v
+				var x2 := q.x * q.x
+				var y2 := q.y * q.y
+				var z2 := q.z * q.z
+				_dirs[k] = Vector3(
+					q.x * sqrt(maxf(0.0, 1.0 - y2 * 0.5 - z2 * 0.5 + y2 * z2 / 3.0)),
+					q.y * sqrt(maxf(0.0, 1.0 - z2 * 0.5 - x2 * 0.5 + z2 * x2 / 3.0)),
+					q.z * sqrt(maxf(0.0, 1.0 - x2 * 0.5 - y2 * 0.5 + x2 * y2 / 3.0)))
 				if i == 0 or j == 0 or i == CELLS or j == CELLS:
 					var p := Vector3i(axes[0] * CELLS + axes[1] * (2 * i - CELLS) + axes[2] * (2 * j - CELLS))
 					if not shared.has(p):
@@ -78,6 +90,27 @@ func set_corner(field: int, face: int, i: int, j: int, value: float) -> void:
 			_values[c * fields + field] = value
 	else:
 		_values[k * fields + field] = value
+
+## Sets `field` at every corner from `values` (by k), as set_corner would one
+## corner at a time in k's order: a corner on a face's edge takes, at every
+## copy, the value of its last copy's k. In one go, for a field worked out at
+## every corner.
+func set_field(field: int, values: PackedFloat32Array) -> void:
+	var k := 0
+	for face in CubeSphere.FACES:
+		for j in SIDE:
+			var row_edge := j == 0 or j == CELLS
+			for i in SIDE:
+				if row_edge or i == 0 or i == CELLS:
+					for c: int in _copies[k]:
+						_values[c * fields + field] = values[k]
+				else:
+					_values[k * fields + field] = values[k]
+				k += 1
+
+## Every corner's direction (corner_dir), by k: a copy.
+func corner_dirs() -> PackedVector3Array:
+	return _dirs.duplicate()
 
 func corner(field: int, face: int, i: int, j: int) -> float:
 	return _values[((face * SIDE + j) * SIDE + i) * fields + field]
@@ -292,6 +325,28 @@ func cell_range(field: int, low: PackedFloat32Array, high: PackedFloat32Array, p
 					corner += 1
 				low[cell] = minf(minf(a, b), minf(c, e)) - by
 				high[cell] = maxf(maxf(a, b), maxf(c, e)) + by
+				k += fields
+				cell += 1
+
+## Fills `out`, one per cell in set_bounds' order, with the least (`most`
+## false) or the most of `field` over each cell's four corners: one side of
+## cell_range, for a caller that needs only that.
+func cell_side(field: int, out: PackedFloat32Array, most: bool) -> void:
+	out.resize(CubeSphere.FACES * CELLS * CELLS)
+	var up := SIDE * fields
+	var cell := 0
+	for face in CubeSphere.FACES:
+		for j in CELLS:
+			var k := ((face * SIDE + j) * SIDE) * fields + field
+			for i in CELLS:
+				var a := _values[k]
+				var b := _values[k + fields]
+				var c := _values[k + up]
+				var e := _values[k + up + fields]
+				if most:
+					out[cell] = maxf(maxf(a, b), maxf(c, e))
+				else:
+					out[cell] = minf(minf(a, b), minf(c, e))
 				k += fields
 				cell += 1
 
