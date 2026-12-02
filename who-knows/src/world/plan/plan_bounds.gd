@@ -22,7 +22,8 @@ static func corner_values(map: PlanMap) -> Array[PackedFloat32Array]:
 
 ## Sets the map's bounds (§5.4 step 8, §8.3): by cell, the base's corners' least
 ## less, and most plus, the most DETAIL_REACH of every land a corner's fields
-## allow (a sea corner, or a mountain's, counts the open ground too); under it,
+## allow (a sea corner, or a mountain's, counts the open ground too); over it,
+## the most any spur listed near the cell stands over its flank; under it,
 ## the lowest floor of any canyon listed near the cell; up to a plateau's top
 ## and its DETAIL_REACH in every cell with plateau country; up to a butte's top
 ## and the most DETAIL_REACH of the land at the cell's corners in every cell the
@@ -57,6 +58,18 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 	var high := PackedFloat32Array()
 	plan.map.cell_range(WorldPlan.S_BASE, low, high, reach)
 	plan.shapes.lower_by_canyons(low)
+	# A spur stands on its flank's ground, at most its crest's most over it.
+	var spur_top := PackedFloat32Array()
+	spur_top.resize(high.size())
+	spur_top.fill(0.0)
+	for s: Dictionary in plan.shapes.spurs:
+		var most: float = Array(s.over).max()
+		for c: int in s.cells:
+			spur_top[c] = maxf(spur_top[c], most)
+	for s: Dictionary in plan.shapes.spurs:
+		for c: int in s.cells:
+			high[c] += spur_top[c]
+			spur_top[c] = 0.0
 	# A plateau stands at its top to the water's edge, whose corners stay at sea
 	# level (the cliff's foot): up to the top in every cell with plateau country.
 	var least := PackedFloat32Array()

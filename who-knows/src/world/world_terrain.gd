@@ -257,9 +257,10 @@ const BAY_SHORE := 60.0
 ## the detail lifts or lowers it there.
 const DAMP_BAND := Vector2(2.0, 0.6)
 const DAMP_LOOK := 50.0
-## PlanShapes.kinds' bits for a canyon and for a butte listed near a cell.
+## PlanShapes.kinds' bits for a canyon, a butte and a spur listed near a cell.
 const _CANYON_NEAR := 1 << PlanShapes.CANYON
 const _BUTTE_NEAR := 1 << PlanShapes.BUTTE
+const _SPUR_NEAR := 1 << PlanShapes.SPUR
 ## Of a plateau's whole climb from its outline, how far under its top the first
 ## terrace stands: the edge band's inner half climbs the upper half of it, and
 ## the first of TERRACES terraces a TERRACES'th of that.
@@ -1074,13 +1075,16 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 ## (_terraces) and its top; on a range's mountains its ridged peaks; on open
 ## ground today's dunes on the dune seas (_plan_dunes, faded toward the wind
 ## axis's poles as today's are), the plains' roll and a range's fans at its
-## foot, and a butte where one stands (_butte). The map's land fields are
-## sampled, and a butte or a canyon is asked only in a cell with one near. Written
+## foot, and a butte where one stands (_butte). Over a range's flanks, mountains
+## and foot alike, its spurs stand on that (PlanShapes.spur_rise: the higher of
+## the flank and each spur's ridge, falling at the flank's slope either side of
+## its line). The map's land fields are sampled, and a spur, a butte or a canyon
+## is asked only in a cell with one near. Written
 ## out in one function: this runs per height, and a GDScript call costs about
 ## what a noise lookup does. On a coarse chunk (`q`, its quads' metres) each at
 ## the detail a quad can show: the peaks' finer octaves left out, and the dunes,
-## the terraces, a cliff's face, a butte and a canyon's walls averaged over
-## SHAPE_QUADS quads (the detail by level note, above).
+## the terraces, a cliff's face, a spur, a butte and a canyon's walls averaged
+## over SHAPE_QUADS quads (the detail by level note, above).
 func _planned_height(d: Vector3, q := 0.0) -> float:
 	var f := _fields
 	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS)
@@ -1137,6 +1141,8 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 					var first := top - _FIRST_TERRACE * (top - f[WorldPlan.S_BASE]) / (1.0 - plateau)
 					if first > ground:
 						ground = lerpf(ground, first, tower * smoothstep(0.0, TOWER_EASE, plateau))
+		if mountain > 0.0 and _near_kinds[cell] & _SPUR_NEAR != 0:
+			ground += plan.shapes.spur_rise(d, cell, SHAPE_QUADS * q)
 		if shore < CLIFF_LOOK and (mountain > 0.0 or plateau > 0.0):
 			ground = _cliff(d, f, ground, q)
 	var near := _near_kinds[cell]

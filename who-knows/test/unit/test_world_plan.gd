@@ -587,6 +587,206 @@ func test_ridge_m_is_the_way_to_the_nearest_spine():
 	# mountains a third of it (2026-12-01).
 	assert_gt(far, 400)
 
+## Spurs (smaller WADIS spec §6): on WADIS every range has spurs on both its
+## flanks; on it and on rolled worlds each spur leaves its range's flank where
+## the flank stands SPUR_HEIGHT of the spine beside it, runs SPUR_LENGTH out
+## toward the flank's foot, ever farther from the spine and never past the
+## foot, its crest never climbing; it stands SPUR_PASS_CLEAR or more along the
+## spine from every pass, its sides reaching less than that (beside a pass,
+## never across its line); and the spurs
+## of a flank stand SPUR_EVERY apart along the spine, but where the flank nears
+## the water (within SPUR_SHORE of a spur's length past its foot), where none
+## stand.
+func test_every_range_has_spurs_on_both_flanks():
+	var worlds := _pass_worlds()
+	for w in worlds.size():
+		var r := worlds[w]
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for i in p.shapes.ranges.size():
+			var g: Dictionary = p.shapes.ranges[i]
+			var spine: PackedVector3Array = g.spine
+			var along := _along(spine, radius)
+			var half: float = g.half_width
+			# No spur stands across a pass's line, straight out from it to the feet.
+			for at: int in g.passes:
+				var across := spine[at].cross(spine[at + 1] - spine[at - 1]).normalized()
+				var m := -half
+				while m <= half:
+					var d := (spine[at] * cos(m / radius) + across * sin(m / radius)).normalized()
+					assert_eq(p.shapes.spur_rise(d, p.map.cell_number(d)), 0.0,
+						"%s range %d: no spur on its pass's line %.0f m out" % [r.name, i, m])
+					m += 50.0
+			for side: int in [-1, 1]:
+				var mine := p.shapes.spurs.filter(func(s): return s.range == i and s.side == side)
+				mine.sort_custom(func(a, b): return a.along < b.along)
+				gut.p("%s range %d side %d: %d spurs at %s m along its %.0f m" % [r.name, i, side, mine.size(),
+					mine.map(func(s): return snappedf(s.along, 1.0)), along[-1]])
+				if w == 0:
+					assert_gt(mine.size(), 0, "%s range %d has spurs on side %d" % [r.name, i, side])
+				for s: Dictionary in mine:
+					_check_spur(p, g, along, s, "%s range %d side %d spur at %.0f m" % [r.name, i, side, s.along])
+				for k in range(1, mine.size()):
+					var gap: float = mine[k].along - mine[k - 1].along
+					assert_gte(gap, WorldPlan.SPUR_EVERY.x - 1e-3, "%s range %d side %d: spurs %d apart" % [r.name, i, side, k])
+					if gap <= WorldPlan.SPUR_EVERY.y + 1e-3:
+						continue
+					# A longer gap only where the flank between them nears the water.
+					var wet := false
+					for e in spine.size():
+						if along[e] > mine[k - 1].along and along[e] < mine[k].along \
+								and p.nearest_shore_m(spine[e]) < WorldPlan.SPUR_SHORE + half + WorldPlan.SPUR_LENGTH.y:
+							wet = true
+					gut.p("  a gap of %.0f m, %s" % [gap, "by the water" if wet else "dry"])
+					assert_true(wet, "%s range %d side %d: spurs %d and %d within SPUR_EVERY" % [r.name, i, side, k - 1, k])
+
+## One spur's rules, `s` of range `g` (`along` its spine's metres by point).
+func _check_spur(p: WorldPlan, g: Dictionary, along: PackedFloat64Array, s: Dictionary, what: String) -> void:
+	var radius := p.shapes.radius_m
+	var path: PackedVector3Array = s.path
+	var tall: PackedFloat32Array = s.height
+	assert_eq(path.size(), tall.size(), what)
+	var length := 0.0
+	for k in range(1, path.size()):
+		length += path[k - 1].angle_to(path[k]) * radius
+	assert_between(length, WorldPlan.SPUR_LENGTH.x - 1.0, WorldPlan.SPUR_LENGTH.y + 1.0, what + ": its length")
+	var root := _spine_foot(g, path[0])
+	# The spine's height where the spur leaves it, `along` metres along.
+	var seg := 0
+	while seg < along.size() - 2 and along[seg + 1] <= s.along:
+		seg += 1
+	var spine_h := lerpf(g.height[seg], g.height[seg + 1], (s.along - along[seg]) / (along[seg + 1] - along[seg]))
+	assert_between(tall[0] / spine_h, WorldPlan.SPUR_HEIGHT.x - 1e-4, WorldPlan.SPUR_HEIGHT.y + 1e-4,
+		what + ": its height where it leaves the spine")
+	for k: int in [s.from - 1, s.from + 1]:
+		if k >= 0 and k < along.size():
+			assert_lte(absf(along[s.from] - s.along), absf(along[k] - s.along), what + ": from, the nearest point")
+	var was := root.x
+	for k in range(1, path.size()):
+		assert_lte(tall[k], tall[k - 1] + 1e-3, what + ": its crest falls")
+		var out := _spine_foot(g, path[k]).x
+		assert_gt(out, was, what + ": it runs away from the spine")
+		was = out
+	assert_lte(was * radius, g.half_width, what + ": it ends on its flank")
+	for at: int in g.passes:
+		assert_gte(absf(s.along - along[at]), WorldPlan.SPUR_PASS_CLEAR - 1e-3, what + ": clear of the pass at %d" % at)
+	# Its sides keep off a pass's line, SPUR_PASS_CLEAR off along the spine.
+	assert_lt(s.reach, WorldPlan.SPUR_PASS_CLEAR - 200.0, what + ": its sides' reach")
+
+## Vector2(radians from `d` to the nearest point of range `g`'s spine, the
+## spine's height there).
+func _spine_foot(g: Dictionary, d: Vector3) -> Vector2:
+	var spine: PackedVector3Array = g.spine
+	var at := _nearest_on(spine, d)
+	var s := int(at.y)
+	return Vector2(at.x, lerpf(g.height[s], g.height[s + 1], at.z))
+
+## A flank cut into spurs and side valleys (spec §6): walked along each range
+## of WADIS half its half-width out (where its mountains end, S_MOUNTAIN at
+## MOUNTAINS_FROM), on either side, PASS_FROM of its length or more from its
+## ends, its ground rises and falls in ridges. Each stretch the walk makes
+## unbroken has a crest standing SPUR_RELIEF or more over the hollow on either
+## side of it for every SPUR_EVERY.y of its length (one a 5 km). A canyon's
+## walls, a kept disc and the coast's cliffs (WorldTerrain.CLIFF_LOOK) break it.
+const SPUR_RELIEF := 80.0
+const CROSS_STEP := 100.0
+
+func test_spurs_cut_a_flank_into_ridges_and_hollows():
+	var t := WorldTerrain.new(_wadis())
+	var p := t.plan
+	var radius := t.radius
+	for i in p.shapes.ranges.size():
+		var g: Dictionary = p.shapes.ranges[i]
+		var spine: PackedVector3Array = g.spine
+		var along := _along(spine, radius)
+		var out: float = 0.5 * g.half_width / radius
+		for side: float in [-1.0, 1.0]:
+			var runs: Array[PackedFloat64Array] = [PackedFloat64Array()]
+			var m := WorldPlan.PASS_FROM * along[-1]
+			var s := 0
+			while m <= (1.0 - WorldPlan.PASS_FROM) * along[-1]:
+				while along[s + 1] < m:
+					s += 1
+				var q := spine[s].lerp(spine[s + 1], (m - along[s]) / (along[s + 1] - along[s])).normalized()
+				var across := q.cross(spine[s + 1] - spine[s]).normalized() * side
+				var d := (q * cos(out) + across * sin(out)).normalized()
+				m += CROSS_STEP
+				if p.keep_weight(d) > 0.0 or p.nearest_shore_m(d) < WorldTerrain.CLIFF_LOOK \
+						or p.shapes.canyon_at(d, p.map.cell_number(d)).x < INF:
+					if not runs[-1].is_empty():
+						runs.append(PackedFloat64Array())
+					continue
+				runs[-1].append(t.height_at(d))
+			var need := 0
+			var crests := 0
+			var metres := 0.0
+			for run in runs:
+				need += floori(run.size() * CROSS_STEP / WorldPlan.SPUR_EVERY.y)
+				crests += _crests(run, SPUR_RELIEF)
+				metres += run.size() * CROSS_STEP
+			gut.p("range %d side %d: %d crests over %.0f m of flank (%d runs), %d wanted" % [i, side, crests, metres, runs.size(), need])
+			assert_gte(crests, need, "range %d side %d: a crest a SPUR_EVERY.y" % [i, side])
+			assert_gt(crests, 0, "range %d side %d has a crest" % [i, side])
+
+## How many of `heights`' local highs stand `relief` or more over the lowest
+## ground on either side of them before the ground rises higher (or the run
+## ends).
+static func _crests(heights: PackedFloat64Array, relief: float) -> int:
+	var count := 0
+	for k in range(1, heights.size() - 1):
+		var h := heights[k]
+		if h < heights[k - 1] or h <= heights[k + 1]:
+			continue
+		var low_left := h
+		var e := k - 1
+		while e >= 0 and heights[e] <= h:
+			low_left = minf(low_left, heights[e])
+			e -= 1
+		var low_right := h
+		e = k + 1
+		while e < heights.size() and heights[e] <= h:
+			low_right = minf(low_right, heights[e])
+			e += 1
+		if h - low_left >= relief and h - low_right >= relief:
+			count += 1
+	return count
+
+## spur_m is the way to the nearest spur's centreline and its crest's height
+## there, against every segment of every spur tried, at 200 points by a range
+## within their nearest spur's reach (where its listing promises it).
+func test_spur_m_is_the_way_to_the_nearest_spur():
+	var p := _wadis().plan()
+	var radius := p.shapes.radius_m
+	assert_gt(p.shapes.spurs.size(), 0, "WADIS has spurs")
+	var rng := RandomNumberGenerator.new(); rng.seed = 31
+	var checked := 0
+	var tries := 0
+	while checked < 200 and tries < 20000 and not p.shapes.spurs.is_empty():
+		tries += 1
+		var g: Dictionary = p.shapes.ranges[rng.randi() % p.shapes.ranges.size()]
+		var at: Vector3 = g.spine[rng.randi() % g.spine.size()]
+		var d := _off(at, rng.randf() * g.half_width / radius, rng)
+		var want := _nearest_spur(p, d)
+		if want.x * radius > want.z:
+			continue
+		var got := p.shapes.spur_m(d, p.map.cell_of(d))
+		assert_almost_eq(got.x, want.x * radius, 1.0, "metres to the nearest spur")
+		assert_almost_eq(got.y, want.y, 1.0, "its crest's height there")
+		checked += 1
+	gut.p("%d points within a spur's reach of %d tried" % [checked, tries])
+	assert_eq(checked, 200)
+
+## Vector3(radians from `d` to the nearest point of any spur's path, its crest's
+## height there, that spur's reach), every segment tried.
+func _nearest_spur(p: WorldPlan, d: Vector3) -> Vector3:
+	var out := Vector3(INF, 0.0, 0.0)
+	for s: Dictionary in p.shapes.spurs:
+		var at := _nearest_on(s.path, d)
+		if at.x < out.x:
+			var k := int(at.y)
+			out = Vector3(at.x, lerpf(s.height[k], s.height[k + 1], at.z), s.reach)
+	return out
+
 func test_every_canyon_reaches_the_sea_or_a_basin_and_never_climbs():
 	var p := _wadis().plan()
 	assert_eq(p.shapes.canyons.filter(func(c): return not c.has("joins")).size(), 4)

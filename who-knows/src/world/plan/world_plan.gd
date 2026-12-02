@@ -150,6 +150,27 @@ const PASS_SUMMIT := 3000.0
 const PASS_WIDTH := 2000.0
 const PASS_FROM := 0.2
 const PASS_APART := 6000.0
+## Spurs (smaller WADIS spec §6; _spurs): short side ridges straight down a
+## range's flanks, cutting them into ridges and side valleys. Along each flank
+## of a spine one leaves every SPUR_EVERY metres (drawn), SPUR_LENGTH long. Each
+## leaves its flank where the flank stands SPUR_HEIGHT of the spine beside it
+## and runs out toward the flank's foot, ending SPUR_FOOT of the half-width
+## from the spine at most and reaching past the mountains' edge (MOUNTAINS_FROM)
+## at least SPUR_CROSS times as far as that edge is from where it leaves (where
+## it can within SPUR_LENGTH). Path points stand about SPUR_STEP apart. A spur
+## leaves SPUR_PASS_CLEAR or more from a pass along the spine, so its sides
+## (which reach about 0.14 of the half-width from its line at most, ending
+## SPUR_FOOT out: 1.1 km on the widest flanks) keep off the pass's line; and
+## none comes within SPUR_SHORE of the water (with its sides), where the sea
+## cliffs (WorldTerrain.CLIFF_LOOK) shape the ground.
+const SPUR_EVERY := Vector2(2000, 5000)
+const SPUR_LENGTH := Vector2(1000, 3000)
+const SPUR_HEIGHT := Vector2(0.3, 0.6)
+const SPUR_FOOT := 0.8
+const SPUR_CROSS := 1.5
+const SPUR_STEP := 500.0
+const SPUR_PASS_CLEAR := 1500.0
+const SPUR_SHORE := 2000.0
 ## The plateau country (§5.4 step 4, §6). The `plateaus` dial's share is split
 ## between PLATEAU_REGIONS regions (how many, seeded), each grown over the
 ## cells (as a sea is) from a seeded centre, and each standing at its own top
@@ -439,6 +460,7 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 	var shore := p._seas(recipe, dirs, copies)
 	p._open_ground(recipe, dirs, shore)
 	p._ranges(recipe, dirs, shore, copies)
+	p._spurs(recipe, dirs, shore)
 	p._plateaus(recipe, dirs, shore, copies)
 	p._canyons(recipe, dirs)
 	# The map is whole from here: its corners' values serve the buttes, the
@@ -1709,6 +1731,191 @@ func _lay_ranges(dirs: PackedVector3Array, canon: PackedInt32Array, edge: float)
 		map.set_corner(S_MOUNTAIN, face, i, j, weight[k])
 		if lift[k] > 0.0:
 			map.set_corner(S_BASE, face, i, j, map.corner(S_BASE, face, i, j) + lift[k])
+
+## Draws the ranges' spurs into shapes.spurs and lists each near the cells its
+## sides reach (smaller WADIS spec §6, §11: analytic shapes, as the spines are).
+## Along each flank of each range, from its first point: the first spur half
+## SPUR_EVERY (drawn) on, each next SPUR_EVERY (drawn) on from the last, while
+## half SPUR_EVERY.x of the spine is left; one that would leave within
+## SPUR_PASS_CLEAR of a pass is moved out of its reach, past it if that keeps it
+## SPUR_EVERY.y or less from the last, else before it (which then keeps it
+## SPUR_EVERY.x or more on). Each is then drawn by _spur and listed by
+## _list_spur, or left out if a cell it would be listed near has a corner
+## within SPUR_SHORE of the water (so the sea cliffs, which look CLIFF_LOOK in
+## from the water, never meet one). `shore` is each corner's metres to the
+## nearest shore, by k.
+func _spurs(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32Array) -> void:
+	var radius := recipe.radius_m
+	var rng := WorldSeed.rng(recipe.seed, &"plan_spurs")
+	var edge := CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
+	var seen := PackedInt32Array()
+	seen.resize(CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
+	seen.fill(0)
+	var tried := 0
+	for r in shapes.ranges.size():
+		var g: Dictionary = shapes.ranges[r]
+		var along := _along(g.spine, radius)
+		var length := along[along.size() - 1]
+		var passes := PackedFloat64Array()
+		for k: int in g.passes:
+			passes.append(along[k])
+		for side: int in [1, -1]:
+			var last := -INF
+			var at := 0.5 * rng.randf_range(SPUR_EVERY.x, SPUR_EVERY.y)
+			while true:
+				for low in passes:
+					if absf(at - low) < SPUR_PASS_CLEAR:
+						var past := low + SPUR_PASS_CLEAR
+						at = past if last == -INF or past - last <= SPUR_EVERY.y else low - SPUR_PASS_CLEAR
+				if at > length - 0.5 * SPUR_EVERY.x:
+					break
+				var spur := _spur(g, along, at, side, rng)
+				spur["range"] = r
+				tried += 1
+				if _list_spur(spur, dirs, shore, edge, seen, tried):
+					last = at
+				at += rng.randf_range(SPUR_EVERY.x, SPUR_EVERY.y)
+
+## A spur of range `g` (whose spine's metres along by point are `along`) leaving
+## it `at` metres along, on its `side` (1: the side spine[k].cross(spine[k + 1]
+## - spine[k]) points to; -1 the other), as PlanShapes.spurs records it (without
+## its "range" and "cells"). Its height and length are drawn from `rng`. It runs
+## straight out across the spine, on the great circle through where it leaves
+## (`foot`) square to the spine's segment there. Its crest leaves the flank
+## (whose rise over the open ground, _lay_ranges', is the spine's height H there
+## times (1 - m / half-width) squared, m metres out) where the flank stands s of
+## H, s drawn from SPUR_HEIGHT, at first level with the flank's own fall there
+## (`lean`); it stands over the flank by lean * t * (1 - t / L) t metres along it
+## (L its length), so it falls more gently than the flank, stands clear of it
+## most at its middle, a quarter of its length times lean over it, and meets it
+## again at its end. Its sides fall either side of its line at the flank's own
+## slope at each of its points (its "fall"), gentler the farther out: so it is
+## narrow where it leaves the crest and broad lower down, and its "reach" is
+## the most its sides reach, over its points (between two, the ratio of two
+## straight lines, at its larger end). Its length is drawn so it ends SPUR_FOOT
+## of the half-width out at most and reaches past the mountains' edge SPUR_CROSS
+## times as far as that edge is from where it leaves, within SPUR_LENGTH.
+func _spur(g: Dictionary, along: PackedFloat64Array, at: float, side: int, rng: RandomNumberGenerator) -> Dictionary:
+	var radius := shapes.radius_m
+	var spine: PackedVector3Array = g.spine
+	var tall: PackedFloat32Array = g.height
+	var half: float = g.half_width
+	var k := 0
+	while k < spine.size() - 2 and along[k + 1] <= at:
+		k += 1
+	var f := (at - along[k]) / (along[k + 1] - along[k])
+	var a := spine[k]
+	var b := spine[k + 1]
+	var foot := a.lerp(b, f).normalized()
+	var across := foot.cross(b - a).normalized() * side
+	# Beside a pass on a bending spine, square to the spine would close on the
+	# pass's line (the great circle through the pass square to the spine there,
+	# as a path through it runs): there it heads the way of that line instead.
+	var ahead := SPUR_LENGTH.y / radius
+	for low: int in g.passes:
+		if absf(along[low] - at) > SPUR_PASS_CLEAR + SPUR_EVERY.x:
+			continue
+		var pole := spine[low].cross(spine[low].cross(spine[low + 1] - spine[low - 1])).normalized()
+		var end := foot * cos(ahead) + across * sin(ahead)
+		if absf(end.dot(pole)) < absf(foot.dot(pole)):
+			var way := pole.cross(foot).normalized()
+			across = way if way.dot(across) > 0.0 else -way
+	var top := lerpf(tall[k], tall[k + 1], f)
+	var u := sqrt(rng.randf_range(SPUR_HEIGHT.x, SPUR_HEIGHT.y))
+	var leaves := half * (1.0 - u)
+	var longest := minf(SPUR_LENGTH.y, half * (SPUR_FOOT - 1.0 + u))
+	var least := clampf(SPUR_CROSS * half * (u - MOUNTAINS_FROM), SPUR_LENGTH.x, longest)
+	var length := rng.randf_range(least, longest)
+	var lean := 2.0 * top * u / half
+	var count := maxi(2, ceili(length / SPUR_STEP) + 1)
+	var path := PackedVector3Array()
+	var height := PackedFloat32Array()
+	var over := PackedFloat32Array()
+	var fall := PackedFloat32Array()
+	var reach := 0.0
+	for j in count:
+		var t := length * j / (count - 1)
+		var m := leaves + t
+		var clear := lean * t * (1.0 - t / length)
+		var flank := 1.0 - m / half
+		path.append(foot * cos(m / radius) + across * sin(m / radius))
+		height.append(top * flank * flank + clear)
+		over.append(clear)
+		fall.append(2.0 * top * flank / half)
+		reach = maxf(reach, clear / fall[j])
+	return {"side": side, "along": at, "from": k + 1 if f > 0.5 else k, "path": path, "height": height,
+		"over": over, "fall": fall, "reach": reach}
+
+## Adds `spur` (_spur's, with its "range") to shapes.spurs and lists it near
+## every cell its sides may reach (its "cells"), and gives true; or, if any of
+## those cells has a corner within SPUR_SHORE of the water (`shore`, by k),
+## leaves it out and gives false. Its cells are those whose centre lies within
+## its reach and 0.8 of a cell (`edge` metres: a point of a cell is within 0.77
+## of a cell of its centre) of its path, found by a front from the cell of its
+## path's first point. `seen` is by cell the last spur tried to look at it, `id`
+## this one's (numbered from 1 by the spurs tried), shared by every spur so it
+## is never cleared. By dot products alone: this runs for every cell round
+## every spur while the plan is built.
+func _list_spur(spur: Dictionary, dirs: PackedVector3Array, shore: PackedFloat32Array, edge: float,
+		seen: PackedInt32Array, id: int) -> bool:
+	var path: PackedVector3Array = spur.path
+	var root := path[0]
+	var end := path[path.size() - 1]
+	var pole := root.cross(end).normalized()
+	var way := pole.cross(root)
+	var span := root.angle_to(end)
+	var span_cos := cos(span)
+	var span_sin := sin(span)
+	var within: float = (spur.reach + 0.8 * edge) / shapes.radius_m
+	var within_sin := sin(within)
+	var within_cos := cos(within)
+	var cells := PackedInt32Array()
+	# From the cell of its root: the cells within reach of its path are one
+	# body round it.
+	var todo := PackedInt32Array([map.cell_number(root)])
+	seen[todo[0]] = id
+	var near := PackedInt32Array()
+	near.resize(4)
+	var n := PlanMap.CELLS
+	var up := PlanMap.SIDE
+	var at := 0
+	while at < todo.size():
+		var c := todo[at]
+		at += 1
+		# _cell_centre(c, dirs), written out.
+		var k := ((c / (n * n)) * up + (c / n) % n) * up + c % n
+		var mid := (dirs[k] + dirs[k + 1] + dirs[k + up] + dirs[k + up + 1]).normalized()
+		var x := mid.dot(root)
+		var y := mid.dot(way)
+		# Its foot on the circle between the ends: within reach of the circle;
+		# else within reach of the nearer end.
+		var between := y >= 0.0 and y * span_cos - x * span_sin <= 0.0 and x > 0.0
+		if between:
+			if absf(mid.dot(pole)) > within_sin:
+				continue
+		elif maxf(x, mid.dot(end)) < within_cos:
+			continue
+		if minf(minf(shore[k], shore[k + 1]), minf(shore[k + up], shore[k + up + 1])) < SPUR_SHORE:
+			return false
+		cells.append(c)
+		var i := c % n
+		var j := (c / n) % n
+		if i > 0 and j > 0 and i < n - 1 and j < n - 1:
+			# _cell_neighbours(c, near) off a face's edge, written out.
+			near[0] = c + 1
+			near[1] = c - 1
+			near[2] = c + n
+			near[3] = c - n
+		else:
+			_cell_neighbours(c, near)
+		for o in near:
+			if seen[o] != id:
+				seen[o] = id
+				todo.append(o)
+	shapes.add_near_cells(cells, PlanShapes.SPUR * PlanShapes.SHAPES + shapes.spurs.size())
+	spur["cells"] = cells
+	shapes.spurs.append(spur)
+	return true
 
 ## Draws the dials' plateau regions into shapes.plateaus (§5.4 step 4) and lays
 ## them on the map (_lay_plateaus). The `plateaus` share is split evenly between

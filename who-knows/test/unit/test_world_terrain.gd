@@ -838,6 +838,27 @@ func test_a_coarse_chunk_draws_a_sheer_face_as_a_slope_a_quad_wide():
 		assert_gt(steepest, 4.0, "sheer at full detail")
 		assert_lt(steepest_q, face / q * 1.6, "a slope about a quad wide on quads of %.0f m" % q)
 
+## A spur's cross-section (PlanShapes.spur_rise: a ridge `over` metres over its
+## flank at its line, falling `fall` a metre either side of it) on a coarse
+## chunk is its mean over the quad across it, in closed form
+## (PlanShapes.ridge_mean), here against a mean of 4000 points; with no width
+## it is the ridge itself.
+func test_a_coarse_chunk_draws_a_spur_as_its_mean_across_a_quad():
+	for c: Array in [[0.0, 200.0, 0.6, 90.0], [150.0, 200.0, 0.6, 180.0], [300.0, 200.0, 0.6, 400.0],
+			[40.0, 80.0, 1.2, 720.0], [500.0, 100.0, 0.5, 90.0], [190.0, 100.0, 0.5, 40.0]]:
+		var x: float = c[0]
+		var over: float = c[1]
+		var fall: float = c[2]
+		var w: float = c[3]
+		var n := 4000
+		var sum := 0.0
+		for k in n:
+			var y := x - w * 0.5 + (k + 0.5) * w / n
+			sum += maxf(0.0, over - fall * absf(y))
+		assert_almost_eq(PlanShapes.ridge_mean(x, over, fall, w), sum / n, 0.002 * over, "%s" % [c])
+	assert_almost_eq(PlanShapes.ridge_mean(30.0, 200.0, 0.5, 0.0), 185.0, 1e-9, "no width: the ridge")
+	assert_eq(PlanShapes.ridge_mean(500.0, 200.0, 0.5, 0.0), 0.0, "no width: none past its foot")
+
 func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
 	# A dune's lee face (DUNE_LEE of DUNE_WAVE) is dust at full detail; on quads
 	# over half its width it is left to the sand round it, ground_low.

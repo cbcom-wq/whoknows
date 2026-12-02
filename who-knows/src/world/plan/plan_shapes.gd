@@ -15,6 +15,7 @@ const RANGE := 0
 const CANYON := 1
 const PLATEAU := 2
 const BUTTE := 3
+const SPUR := 4
 ## Shapes of one kind, at most.
 const SHAPES := 4096
 
@@ -61,6 +62,23 @@ var canyons: Array[Dictionary] = []
 ## touch}. No two buttes' reaches overlap. The record the plan is built and
 ## tested by; butte_at reads the same values from the typed arrays below.
 var buttes: Array[Dictionary] = []
+## Each spur (smaller WADIS spec §6; WorldPlan._spurs), a short side ridge
+## straight down a range's flank: {"range": int, its range's index; "side": int,
+## its flank, 1 for the side spine[k].cross(spine[k + 1] - spine[k]) points to,
+## -1 the other; "along": float, metres along the spine from its first point to
+## where it leaves; "from": int, the spine's point nearest there; "path":
+## PackedVector3Array, unit directions evenly spaced on one great circle about
+## WorldPlan.SPUR_STEP apart, from where it leaves the flank out toward the
+## flank's foot; by path point, "height": PackedFloat32Array, metres its crest
+## stands over the open ground, never climbing, "over": PackedFloat32Array,
+## metres its crest stands over the flank (as the range lifts it), 0 at either
+## end, and "fall": PackedFloat32Array, metres a metre its sides fall either
+## side of its line, the flank's own slope there; "reach": float, the most
+## metres its sides reach from its line (over / fall, at its most); "cells":
+## PackedInt32Array, the cells it is listed near: every cell its sides may
+## reach}. The record the plan is built and tested by; spur_m and spur_rise read
+## the same values from the typed arrays below.
+var spurs: Array[Dictionary] = []
 ## The world's radius, metres: what ridge_m and canyon_at measure in.
 var radius_m := 0.0
 ## By cell, which kinds of shape are listed near it, a bit (1 << kind) each:
@@ -95,6 +113,21 @@ var _butte_top := PackedFloat64Array()
 var _butte_height := PackedFloat64Array()
 var _butte_corners := PackedVector2Array()
 var _butte_from := PackedInt32Array()
+## The spurs' values spur_m and spur_rise read, by spur, copied from `spurs` by
+## pack_near: its path's first point (`root`), the unit tangent there along its
+## great circle (`way`), the circle's pole (root.cross(way)), the radians
+## between its path's points and its reach (metres). Spur i's crest heights,
+## heights over the flank and falls, by path point, are _spur_height, _spur_over
+## and _spur_fall [_spur_first[i]] to [_spur_first[i + 1] - 1].
+var _spur_root := PackedVector3Array()
+var _spur_way := PackedVector3Array()
+var _spur_pole := PackedVector3Array()
+var _spur_step := PackedFloat64Array()
+var _spur_fall := PackedFloat64Array()
+var _spur_reach := PackedFloat64Array()
+var _spur_height := PackedFloat64Array()
+var _spur_over := PackedFloat64Array()
+var _spur_first := PackedInt32Array()
 
 ## The number of the cell `key` (a node at PLAN_DEPTH).
 static func cell_index(key: Vector4i) -> int:
@@ -114,6 +147,25 @@ func add_near(cell: int, shape: int, first := 0, last := -1) -> void:
 	_add_first.append(first)
 	_add_last.append(last)
 
+## While building: lists shape `shape` (kind * SHAPES + i, of a kind with no
+## spine or path segments to name) as near each cell numbered in `cells`, as
+## add_near does one, in one go.
+func add_near_cells(cells: PackedInt32Array, shape: int) -> void:
+	var n := cells.size()
+	var shape_of := PackedInt32Array()
+	shape_of.resize(n)
+	shape_of.fill(shape)
+	var first := PackedInt32Array()
+	first.resize(n)
+	first.fill(0)
+	var last := PackedInt32Array()
+	last.resize(n)
+	last.fill(-1)
+	_add_cell.append_array(cells)
+	_add_shape.append_array(shape_of)
+	_add_first.append_array(first)
+	_add_last.append_array(last)
+
 ## While building: marks 1 in `out` (a byte per cell) every cell a range has
 ## been listed near so far.
 func mark_near_ranges(out: PackedByteArray) -> void:
@@ -128,7 +180,8 @@ func mark_near(kind: int, out: PackedByteArray) -> void:
 
 ## Once every shape is added: files the entries cell by cell, each cell's in the
 ## order they were added, and marks each cell's kinds; and copies the buttes'
-## values butte_at reads into their typed arrays.
+## values butte_at reads, and the spurs' spur_m and spur_rise read, into their
+## typed arrays.
 func pack_near() -> void:
 	var cells := CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS
 	_near_from.resize(cells + 1)
@@ -179,6 +232,39 @@ func pack_near() -> void:
 		_butte_from[i] = _butte_corners.size()
 		_butte_corners.append_array(b.outline)
 	_butte_from[n] = _butte_corners.size()
+	_pack_spurs()
+
+## Copies the spurs' values spur_m and spur_rise read into their typed arrays.
+func _pack_spurs() -> void:
+	var n := spurs.size()
+	_spur_root.resize(n)
+	_spur_way.resize(n)
+	_spur_pole.resize(n)
+	_spur_step.resize(n)
+	_spur_reach.resize(n)
+	_spur_height.clear()
+	_spur_over.clear()
+	_spur_fall.clear()
+	_spur_first.resize(n + 1)
+	for i in n:
+		var s := spurs[i]
+		var path: PackedVector3Array = s.path
+		var root := path[0]
+		var end := path[path.size() - 1]
+		var pole := root.cross(end).normalized()
+		_spur_root[i] = root
+		_spur_way[i] = pole.cross(root)
+		_spur_pole[i] = pole
+		_spur_step[i] = root.angle_to(end) / (path.size() - 1)
+		_spur_reach[i] = s.reach
+		_spur_first[i] = _spur_height.size()
+		for h in s.height:
+			_spur_height.append(h)
+		for h in s.over:
+			_spur_over.append(h)
+		for h in s.fall:
+			_spur_fall.append(h)
+	_spur_first[n] = _spur_height.size()
 
 ## The shapes whose reach touches `cell`, each kind * SHAPES + i. A new array:
 ## a height asked per vertex uses near_count and near_at, which allocate
@@ -221,6 +307,95 @@ func ridge_m(d: Vector3, cell: Vector4i) -> Vector2:
 	if best == INF:
 		return Vector2(INF, 0.0)
 	return Vector2(best * radius_m, height)
+
+## Vector2(great-circle metres from `d`, a unit direction in `cell`, to the
+## nearest point of the path of any spur listed near the cell, its crest's
+## height there over the open ground), or Vector2(INF, 0) with none near: as
+## ridge_m is to the spines. A spur's path lies on one great circle, so the way
+## to it is the way to that circle where `d`'s foot on it falls between the
+## path's ends, else to the nearer end. From any thread once pack_near has run
+## (it reads the typed arrays); allocates nothing.
+func spur_m(d: Vector3, cell: Vector4i) -> Vector2:
+	var c := cell_index(cell)
+	var best := INF
+	var height := 0.0
+	for e in range(_near_from[c], _near_from[c + 1]):
+		var i := _near[e] - SPUR * SHAPES
+		if i < 0 or i >= SHAPES:
+			continue
+		var root := _spur_root[i]
+		var way := _spur_way[i]
+		var step := _spur_step[i]
+		var first := _spur_first[i]
+		var last := _spur_first[i + 1] - 1
+		var span := step * (last - first)
+		var on := atan2(d.dot(way), d.dot(root))
+		var angle: float
+		var h: float
+		if on <= 0.0:
+			angle = d.angle_to(root)
+			h = _spur_height[first]
+		elif on >= span:
+			angle = d.angle_to(root * cos(span) + way * sin(span))
+			h = _spur_height[last]
+		else:
+			angle = absf(asin(clampf(d.dot(_spur_pole[i]), -1.0, 1.0)))
+			var t := on / step
+			var k := mini(int(t), last - first - 1)
+			h = lerpf(_spur_height[first + k], _spur_height[first + k + 1], t - k)
+		if angle < best:
+			best = angle
+			height = h
+	if best == INF:
+		return Vector2(INF, 0.0)
+	return Vector2(best * radius_m, height)
+
+## How far the spurs listed near cell number `cell` (cell_index's) raise the
+## ground over their flank at `d`, a unit direction in it: of each spur whose
+## foot of `d` falls between its path's ends, its height over the flank there
+## less its fall times the metres from its line (ridge_mean: a ridge falling
+## at the flank's own slope either side of its line), at least nothing; the most
+## of them. With `w` over 0 (a coarse chunk's), each as its mean over `w`
+## metres across its line. From any thread once pack_near has run; allocates
+## nothing.
+func spur_rise(d: Vector3, cell: int, w := 0.0) -> float:
+	var top := 0.0
+	for e in range(_near_from[cell], _near_from[cell + 1]):
+		var i := _near[e] - SPUR * SHAPES
+		if i < 0 or i >= SHAPES:
+			continue
+		var x := absf(d.dot(_spur_pole[i])) * radius_m
+		if x >= _spur_reach[i] + 0.5 * w:
+			continue
+		var t := atan2(d.dot(_spur_way[i]), d.dot(_spur_root[i])) / _spur_step[i]
+		var first := _spur_first[i]
+		var steps := _spur_first[i + 1] - 1 - first
+		if t <= 0.0 or t >= steps:
+			continue
+		var k := int(t)
+		var over := lerpf(_spur_over[first + k], _spur_over[first + k + 1], t - k)
+		var fall := lerpf(_spur_fall[first + k], _spur_fall[first + k + 1], t - k)
+		x = asin(x / radius_m) * radius_m
+		top = maxf(top, ridge_mean(x, over, fall, w))
+	return top
+
+## A ridge standing `over` metres at its line and falling `fall` metres a metre
+## either side of it to nothing (a spur's cross-section over its flank), `x`
+## metres from its line (0 or more): with `w` 0 the ridge there; else its mean
+## over `w` metres across its line about `x`, by its area (a coarse chunk's).
+## From any thread.
+static func ridge_mean(x: float, over: float, fall: float, w: float) -> float:
+	if over <= 0.0:
+		return 0.0
+	if w <= 0.0:
+		return maxf(0.0, over - fall * x)
+	return (_ridge_area(x + 0.5 * w, over, fall) - _ridge_area(x - 0.5 * w, over, fall)) / w
+
+## The area under ridge_mean's ridge from its line to `y` metres across it,
+## negative for `y` under 0.
+static func _ridge_area(y: float, over: float, fall: float) -> float:
+	var u := minf(absf(y), over / fall)
+	return signf(y) * (over * u - 0.5 * fall * u * u)
 
 ## The lowest floor, metres above radius, of the canyon segments listed near cell
 ## number `cell` (cell_index's): the least the walls can cut to in the cell. INF
