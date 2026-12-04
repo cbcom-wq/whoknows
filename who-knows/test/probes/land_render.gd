@@ -117,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases"]:
-		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases, mountains or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -139,6 +139,8 @@ func _run() -> void:
 		await _butte_approach()
 	if which == "oases":
 		await _oases()
+	if which == "mountains":
+		await _mountain_views()
 	if which == "haze":
 		await _haze_views()
 	if which == "haze30":
@@ -429,17 +431,20 @@ func _canyon_views() -> void:
 func _wadoo_dir() -> Vector3:
 	return _sites(PlanSite.Kind.KEPT)[0].dir
 
+## Wadoo's pad is its own: places/oasis.json's "pad" "at", metres east and north
+## of the place.
+func _wadoo_pad() -> Vector3:
+	var oasis := _wadoo_dir()
+	var frame := SystemDesign.frame_at(oasis, 0.0)
+	var at: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/places/oasis.json"))["pad"]["at"]
+	return _off(_off(oasis, frame.x, float(at[0])), -frame.z, float(at[1]))
+
 ## From Wadoo's pad at eye height, toward the nearest range's spine (the one on
 ## its skyline).
 func _wadoo_view() -> void:
 	var p := _terrain.plan
 	var oasis := _wadoo_dir()
-	var frame := SystemDesign.frame_at(oasis, 0.0)
-	var east := frame.x
-	var north := -frame.z
-	# The pad is Wadoo's own: places/oasis.json's "pad" "at", metres east and north of the place.
-	var at: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/places/oasis.json"))["pad"]["at"]
-	var pad := _off(_off(oasis, east, float(at[0])), north, float(at[1]))
+	var pad := _wadoo_pad()
 	var spine := Vector3.ZERO
 	var near := INF
 	for rg: Dictionary in p.shapes.ranges:
@@ -452,6 +457,157 @@ func _wadoo_view() -> void:
 	print("wadoo   pad %.0f m off the oasis's middle (inside the kept disc: weight %.2f), nearest range spine %.1f km off, sun %.1f deg up at the pad%s" % [
 		pad.angle_to(oasis) * _planet.radius, p.keep_weight(pad), near / 1000.0, _sun_up(pad), ", relit" if relit else ""])
 	await _view("wadoo_pad_1.6m", pad, _terrain.height_at(pad) + EYE, spine, _terrain.height_at(spine) * 0.5, 30.0, relit)
+
+# --- the mountain country --------------------------------------------------------
+
+## Checkpoint 1 of the smaller WADIS spec: Wadoo's mountain from its pad and the
+## dunes the other way; a group's valley from 2 km up and its floor at eye height;
+## a pass looked through; a flank's spurs from the side; WADIS from 3 radii; and
+## Wadoo from 8 km up. Every spot comes from the plan. Where no candidate is lit
+## the view is relit (and its name says so).
+func _mountain_views() -> void:
+	var p := _terrain.plan
+	var oasis := _wadoo_dir()
+	var pad := _wadoo_pad()
+	var rg: Dictionary = p.shapes.ranges[p.mountain_range]
+	var spine: PackedVector3Array = rg.spine
+	var peak := spine[0]
+	var near := INF
+	for q in spine:
+		var m := oasis.angle_to(q) * _planet.radius
+		if m < near:
+			near = m
+			peak = q
+	var mt_h := _terrain.height_at(peak)
+	var relit := not (_lit(pad) and _lit(peak))
+	print("mount   Wadoo's range %d: nearest spine point %.1f km off, %.0f m over the radius, %.1f deg from the pad, sun %.1f deg up at the pad%s" % [
+		p.mountain_range, near / 1000.0, mt_h, rad_to_deg(pad.angle_to(peak)), _sun_up(pad), ", relit" if relit else ""])
+	await _view("wadoo_pad_mountain_1.6m", pad, _terrain.height_at(pad) + EYE, peak, mt_h * 0.5, 30.0, relit)
+	# The other way: due away from the mountain, 3 km out over the dunes.
+	var away := -_way(pad, peak)
+	var dunes := _off(pad, away, 3000.0)
+	await _view("wadoo_pad_dunes_1.6m", pad, _terrain.height_at(pad) + EYE, dunes, _terrain.height_at(dunes) + 40.0, 30.0, relit)
+	# A group's valley: the first range drawn beside another, with the lit stretch of
+	# the valley between them, else the first (relit).
+	var pick := _valley_pick()
+	if pick.is_empty():
+		_check(false, "a group with a valley between two ranges")
+	else:
+		var mid: Vector3 = pick["mid"]
+		var along: Vector3 = pick["along"]
+		var vrelit: bool = pick["relit"]
+		print("valley  group %d, range %d beside %d: the valley %.0f m wide at its pick, ground %.0f m over the radius, sun %.1f deg up%s" % [
+			pick["group"], pick["range"], pick["beside"], pick["width"], _terrain.height_at(mid), _sun_up(mid), ", relit" if vrelit else ""])
+		var cam := _off(mid, -along, 4000.0)
+		var to := _off(mid, along, 4000.0)
+		await _view("group_2km", cam, _h(cam) + 2000.0, to, _terrain.height_at(to), 40.0, vrelit)
+		await _view("valley_floor_1.6m", mid, _terrain.height_at(mid) + EYE, to, _terrain.height_at(to) + 200.0, 30.0, vrelit)
+	await _pass_view()
+	await _spur_view()
+	await _orbit()
+	var lo := _off(oasis, Vector3.ZERO, 0.0)
+	await _view("wadoo_low_orbit", lo, _terrain.height_at(lo) + 8000.0, peak, mt_h * 0.5, 8000.0, relit)
+
+## The valley between a range and the range of its group it was drawn beside: for
+## each such range, spine points every few, the valley's middle being the midpoint
+## of the spine point and the nearest point of the other spine. Returns {} if no
+## range has a neighbour; else the first lit pick (relit false), else the first.
+func _valley_pick() -> Dictionary:
+	var p := _terrain.plan
+	var first := {}
+	for n in p.shapes.ranges.size():
+		var rg: Dictionary = p.shapes.ranges[n]
+		var b: int = rg.beside
+		if b < 0:
+			continue
+		var spine: PackedVector3Array = rg.spine
+		var other: PackedVector3Array = p.shapes.ranges[b].spine
+		for i in range(2, spine.size() - 2, 3):
+			var s := spine[i]
+			var q := other[0]
+			for o in other:
+				if o.angle_to(s) < q.angle_to(s):
+					q = o
+			var mid := (s + q).normalized()
+			var along := _way(spine[i - 1], spine[i + 1])
+			var cand := {"range": n, "beside": b, "group": rg.group, "mid": mid, "along": along,
+				"width": s.angle_to(q) * _planet.radius, "relit": true}
+			if first.is_empty():
+				first = cand
+			if _lit(mid) and _lit(_off(mid, -along, 4000.0)) and _lit(_off(mid, along, 4000.0)):
+				cand["relit"] = false
+				return cand
+	return first
+
+## A pass looked through: 2 km over the ground 4 km to one side of the first pass
+## found with daylight on it, looking at the pass's low across the range.
+func _pass_view() -> void:
+	var p := _terrain.plan
+	var first := []
+	for n in p.shapes.ranges.size():
+		var rg: Dictionary = p.shapes.ranges[n]
+		var spine: PackedVector3Array = rg.spine
+		for i: int in rg.passes:
+			if i < 1 or i >= spine.size() - 1:
+				continue
+			var s := spine[i]
+			var side := s.cross(_way(spine[i - 1], spine[i + 1])).normalized()
+			var side_t := (side - s * side.dot(s)).normalized()
+			for sg: float in [1.0, -1.0]:
+				var w := side_t * sg
+				var cam := _off(s, -w, 4000.0)
+				var cand := [n, i, s, cam, w]
+				if first.is_empty():
+					first = cand
+				if _lit(s) and _lit(cam):
+					first = cand
+					first.append(false)
+					break
+			if first.size() > 5:
+				break
+		if first.size() > 5:
+			break
+	if first.is_empty():
+		_check(false, "a range with a pass")
+		return
+	var relit := first.size() < 6
+	var s: Vector3 = first[2]
+	var cam: Vector3 = first[3]
+	print("pass    range %d, spine point %d: the low %.0f m over the radius (the spine %.0f m), sun %.1f deg up%s" % [
+		first[0], first[1], _terrain.height_at(s), float(p.shapes.ranges[first[0]].height[first[1]]), _sun_up(s), ", relit" if relit else ""])
+	await _view("pass_2km", cam, _h(cam) + 2000.0, s, _terrain.height_at(s), 40.0, relit)
+
+## A flank's spurs from the side: the spur of the plan with the most reach that has
+## daylight on it, seen from 5 km back along its range and 1.5 km out from its
+## flank, 2 km over the ground, looking at its middle.
+func _spur_view() -> void:
+	var p := _terrain.plan
+	var best := {}
+	var best_score := -INF
+	for sp: Dictionary in p.shapes.spurs:
+		var path: PackedVector3Array = sp.path
+		var mid := path[path.size() / 2]
+		var rg: Dictionary = p.shapes.ranges[sp["range"]]
+		var spine: PackedVector3Array = rg.spine
+		var k: int = clampi(sp["from"], 1, spine.size() - 2)
+		var along := _way(spine[k - 1], spine[k + 1])
+		var cam := _off(_off(mid, -along, 5000.0), _way(mid, path[path.size() - 1]), 1500.0)
+		var lit := _lit(mid) and _lit(cam)
+		var score := float(sp["reach"]) + (100000.0 if lit else 0.0)
+		if score > best_score:
+			best_score = score
+			best = {"mid": mid, "cam": cam, "lit": lit, "sp": sp}
+	if best.is_empty():
+		_check(false, "a spur in the plan")
+		return
+	var mid: Vector3 = best["mid"]
+	var cam: Vector3 = best["cam"]
+	var relit: bool = not best["lit"]
+	var sp: Dictionary = best["sp"]
+	print("spur    of range %d, side %d, %d path points, reach %.0f m, crest %.0f m over the open ground, sun %.1f deg up%s" % [
+		sp["range"], sp["side"], (sp["path"] as PackedVector3Array).size(), float(sp["reach"]),
+		float((sp["height"] as PackedFloat32Array)[0]), _sun_up(mid), ", relit" if relit else ""])
+	await _view("spurs_2km", cam, _h(cam) + 2000.0, mid, _terrain.height_at(mid), 40.0, relit)
 
 # --- the haze --------------------------------------------------------------------
 
