@@ -18,9 +18,11 @@ const REACH := 20.0
 ## as wide as REACH holds a stone or two on most of a desert's flats.
 const CLEAR := 12.0
 ## The search: rings this far apart, m, out to this far, this many bearings
-## round each.
+## round each. On WADIS the landing tests' hop point is on a range, its
+## valleys' sides sloping, and the nearest level ground about 9 km off
+## (2026-12-03).
 const RING_STEP := 100.0
-const SEARCH := 8000.0
+const SEARCH := 12000.0
 const BEARINGS := 24
 ## Round a level spot with a stone on it, the search looks for a clear one on
 ## rings this far apart, m, out to this far, this many bearings round each:
