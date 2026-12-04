@@ -117,7 +117,7 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains", "lab"]:
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains", "lab", "labhead"]:
 		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases, mountains, lab or all" % which)
 		quit(1)
 		return
@@ -143,6 +143,8 @@ func _run() -> void:
 		await _mountain_views()
 	if which == "lab":
 		await _lab_views()
+	if which == "labhead":
+		await _lab_wall(_terrain.plan.lab_site, true)
 	if which == "haze":
 		await _haze_views()
 	if which == "haze30":
@@ -692,7 +694,7 @@ func _along_walk(route: PackedVector3Array, at: PackedFloat32Array, m: float) ->
 
 ## The lab's wall from the open floor beside it at eye height, and the canyon from
 ## LAB_UP m over the floor out from it, looking at the wall's middle.
-func _lab_wall(site: PlanSite) -> void:
+func _lab_wall(site: PlanSite, head_only := false) -> void:
 	var wall := site.dir
 	var floor_c := site.sky_centre
 	var out := _way(wall, floor_c)
@@ -702,7 +704,27 @@ func _lab_wall(site: PlanSite) -> void:
 	print("lab     site: wall %.0f m long, %.1f m high over the floor, floor %.0f m over the radius, open floor %.0f m from the wall's middle, sun %.1f deg up%s" % [
 		site.wall_from.angle_to(site.wall_to) * _planet.radius, site.wall_height, _terrain.height_at(wall),
 		wall.angle_to(floor_c) * _planet.radius, _sun_up(wall), ", relit" if relit else ""])
-	await _view("lab_head_1.6m", floor_c, _terrain.height_at(floor_c) + EYE, wall, top, 30.0, relit)
+	# The ground along the facing, from the eye out to 120 m: the plan's heights and the drawn ones.
+	var line := "lab     ground facing the wall, m out: "
+	for m in [0, 20, 35, 50, 70, 90, 120]:
+		var d := _off(floor_c, _way(floor_c, wall), float(m))
+		line += " %d: plan %.0f drawn %.0f;" % [m, _terrain.height_at(d), _surface.terrain.height_at(d)]
+	print(line)
+	# The wall is a climb, not a face: aim at where it tops out (the first ground 0.9 of its
+	# height over the floor, stepping on from its foot), not at its foot's mid-height.
+	var crest := wall
+	for m in range(0, 400, 5):
+		crest = _off(wall, -out, float(m))
+		if _terrain.height_at(crest) >= _terrain.height_at(wall) + 0.9 * site.wall_height:
+			break
+	await _view("lab_head_1.6m", floor_c, _terrain.height_at(floor_c) + EYE, crest, _terrain.height_at(crest), 30.0, relit)
+	if head_only:
+		var fwd := -_cam.global_basis.z
+		var up := _up(_cam.global_position)
+		print("lab     lab_head camera: pitch %.1f deg, the crest %.0f m off, %.2f of its facing along the wall's way, eye %.2f m over the ground" % [
+			rad_to_deg(asin(fwd.dot(up))), crest.angle_to(floor_c) * _planet.radius, fwd.dot(_way(floor_c, wall)) / maxf((fwd - up * fwd.dot(up)).length(), 0.001),
+			_gravity.altitude_at(_cam.global_position)])
+		return
 	await _view("lab_300m", far, _h(far) + LAB_UP, wall, top, 40.0, relit)
 
 ## The near oasis (wild oasis 0): from 300 m, then on foot at the pool's edge.
