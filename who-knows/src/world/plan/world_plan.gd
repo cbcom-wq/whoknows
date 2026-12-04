@@ -366,6 +366,48 @@ const CANYON_BEACH_PULL := 1.0
 ## miss, with an error.
 const CANYON_BRANCHES := Vector2i(1, 2)
 const CANYON_BRANCH_FROM := Vector2(4000.0, 12000.0)
+## The lab's canyon (smaller WADIS spec §7; `pins.lab_canyon`, _lab_canyon_pin;
+## PlanCanyons.lab_canyon, lab_canyon): on a world whose design pins one by a
+## place with a mountain (mountain_range), a canyon of its own besides the
+## dial's, drawn after them and their branches, and taking none. Its head is cut
+## into the mountain's flank on the place's side, in the hollow between two
+## spurs there (or a fold under the spine), LAB_HEAD_SPARE short of the pin's
+## `within` from the place, or LAB_HEAD_STEP lower for each of LAB_HEADS - 1
+## more heads. From a head it runs straight, a point every LAB_STEP metres, on
+## one of LAB_BEARINGS bearings evenly within LAB_TURN either way of the way
+## down to the place, for one of LAB_LENGTHS lengths evenly in LAB_LENGTH: at
+## least 200 candidates a head. Its floor stands CANYON_DEPTH.x under the base,
+## held as every canyon's, and falls at most LAB_GRADE a metre from its head
+## (30 degrees: walkable); it ends in a dry basin, its depth easing to nothing
+## over its last LAB_OPEN metres, so its mouth opens on the ground there (a
+## walk in, not a pit held at sea level + CANYON_LAND_FLOOR). The candidate kept misses its
+## rules by the fewest metres: its walls clear of the kept discs and the other
+## canyons' cells, none of it at sea, its mouth at the mountain's foot or past
+## it (the flank's weight there LAB_MOUTH or less) and off any plateau, its
+## floor there not held at CANYON_LAND_FLOOR, its rim settled. It is exempt from CANYON_KEEP_CLEAR, the beach, a head in
+## plateau country or on CANYON_FLANK, and CANYON_LENGTH.x. Of equals, the
+## highest head, then the lowest walls. A rim on a flank settles only where the
+## ground across the canyon rises slower than its walls (1 / CANYON_WALL_RUN),
+## and on a range's mountains it must top DETAIL_REACH's 450 m besides, so up
+## there it climbs the flank for kilometres: each candidate's rim is foreseen
+## from the ground LAB_SIDE either side of each point, and one whose ground
+## rises across at LAB_SETTLE of its walls' rise or more looks unsettled there.
+## Of a head's candidates that look to miss nothing, the first LAB_TRIES are
+## drawn whole until one misses nothing (PlanCanyons.lab_canyon).
+const LAB_HEAD_SPARE := 600.0
+const LAB_HEADS := 4
+const LAB_HEAD_STEP := 400.0
+const LAB_STEP := 200.0
+const LAB_BEARINGS := 21
+const LAB_TURN := deg_to_rad(60.0)
+const LAB_LENGTHS := 10
+const LAB_LENGTH := Vector2(1000.0, 4000.0)
+const LAB_GRADE := tan(deg_to_rad(30.0))
+const LAB_OPEN := 800.0
+const LAB_MOUTH := 0.1
+const LAB_SIDE := 500.0
+const LAB_SETTLE := 0.75
+const LAB_TRIES := 8
 ## A canyon's path is listed near the cells in runs of this many segments
 ## (_list_canyon).
 const LIST_RUN := 8
@@ -495,6 +537,9 @@ var sites: Array[PlanSite] = []
 ## The index in shapes.ranges of the place's mountain (`pins.mountain`;
 ## _mountain_pin), -1 on a world with none.
 var mountain_range := -1
+## The index in shapes.canyons of the lab's canyon (`pins.lab_canyon`;
+## PlanCanyons.lab_canyon), -1 on a world with none.
+var lab_canyon := -1
 ## The wild oases, best site first: each WildOasis.make's {"place", "stamps",
 ## "layout"}, its stamps the levelled ones in `stamps`.
 var wild: Array[Dictionary] = []
@@ -1577,6 +1622,20 @@ static func _along(spine: PackedVector3Array, radius: float) -> PackedFloat64Arr
 static func _range_pin(recipe: WorldRecipe) -> Dictionary:
 	var pins: Variant = recipe.plan_pins.get("pins", {})
 	var pin: Variant = pins.get("range") if pins is Dictionary else null
+	if not pin is Dictionary:
+		return {}
+	var place := StringName(str(pin.get("place", "")))
+	var within: Variant = pin.get("within")
+	if not recipe.pin_places.has(place) or not (within is float or within is int):
+		return {}
+	return {"place": place, "dir": recipe.pin_places[place], "within": float(within)}
+
+## The design's pin on the lab's canyon (smaller WADIS spec §7; the LAB_
+## constants): {"place", "dir", "within": metres from the place to the canyon's
+## head, at most}, or {} if it pins none (or names no place on this world).
+static func _lab_canyon_pin(recipe: WorldRecipe) -> Dictionary:
+	var pins: Variant = recipe.plan_pins.get("pins", {})
+	var pin: Variant = pins.get("lab_canyon") if pins is Dictionary else null
 	if not pin is Dictionary:
 		return {}
 	var place := StringName(str(pin.get("place", "")))
@@ -2754,9 +2813,11 @@ func _lay_plateaus(canon: PackedInt32Array, full: PackedByteArray) -> void:
 ## CANYON_BRANCHES), and lists each near every cell its walls can reach
 ## (_list_canyon). On a world with a sea, if no canyon's mouth opens on a beach
 ## (_on_beach), the canyon nearest such a shore is routed to it instead; if none
-## can be, that is an error. PlanCanyons draws each.
+## can be, that is an error. Last, on a world whose design pins one, the lab's
+## canyon (lab_canyon). PlanCanyons draws each.
 func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
-	if dials.canyons <= 0:
+	var lab := _lab_canyon_pin(recipe)
+	if dials.canyons <= 0 and lab.is_empty():
 		return
 	var draw := PlanCanyons.new(self, recipe, dirs)
 	for n in dials.canyons:
@@ -2791,6 +2852,11 @@ func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
 			else:
 				push_error("WorldPlan: no branch of %s's canyons falls to its parent's floor clear of its kept discs and the other canyons; kept the nearest miss" % recipe.name)
 				draw.take(near)
+	if not lab.is_empty():
+		var c := draw.lab_canyon(lab)
+		if not c.is_empty():
+			draw.take(c)
+			lab_canyon = shapes.canyons.size() - 1
 	var seen := PackedInt32Array()
 	seen.resize(CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
 	seen.fill(-1)

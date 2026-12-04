@@ -146,6 +146,210 @@ func branch(mains: int) -> Dictionary:
 		best["missed"] = best_miss
 	return best
 
+## The lab's canyon for `pin` (WorldPlan._lab_canyon_pin; the LAB_ constants,
+## smaller WADIS spec §7): a canyon record as canyon() makes, its mouth &"basin",
+## with "lab" true, cut into the flank of the pin's place's mountain
+## (plan.mountain_range); {} with an error where there is no mountain or no
+## head. From each of _lab_heads' heads in turn, highest first, its candidates
+## (_lab_candidates) that look to miss none of its rules are drawn whole
+## (_lab_shape), lowest walls first, at most WorldPlan.LAB_TRIES a head: the
+## first that misses none once drawn is taken. Else the nearest miss, drawn or
+## not, with an error. Draws nothing from rng.
+func lab_canyon(pin: Dictionary) -> Dictionary:
+	if plan.mountain_range < 0:
+		push_error("WorldPlan: %s pins a lab canyon by a place with no mountain" % recipe.name)
+		return {}
+	var heads := _lab_heads(pin)
+	if heads.is_empty():
+		push_error("WorldPlan: no head for the lab canyon of %s on its mountain's flank" % recipe.name)
+		return {}
+	var best := {}
+	var best_miss := INF
+	var nearest: Array = []
+	for head in heads:
+		var ranked := _lab_candidates(head, pin.dir)
+		if nearest.is_empty() or ranked[0][0].x < nearest[0].x:
+			nearest = ranked[0]
+		for r: Array in ranked.slice(0, WorldPlan.LAB_TRIES):
+			if r[0].x > 0.0:
+				break
+			var shape := _lab_shape(r[1])
+			var missed: float = r[2] + miss(shape) + shape.get("unsettled", 0) * WorldPlan.LAB_STEP
+			if missed == 0.0:
+				shape["lab"] = true
+				return shape
+			if missed < best_miss:
+				best = shape
+				best_miss = missed
+	if best.is_empty() or nearest[0].x < best_miss:
+		best = _lab_shape(nearest[1])
+		best_miss = nearest[2] + miss(best) + best.get("unsettled", 0) * WorldPlan.LAB_STEP
+	push_error("WorldPlan: no lab canyon of %s keeps its rules (its walls clear of the kept discs and the other canyons, on land, its mouth at the mountain's foot, its rim settled); kept the nearest miss, by %.0f m" % [
+		recipe.name, best_miss])
+	best["lab"] = true
+	return best
+
+## The lab canyon down `path` (_lab_candidates'), drawn whole (_shape): its
+## floor CANYON_DEPTH.x under the base, easing to the base over its last
+## WorldPlan.LAB_OPEN metres, falling at most LAB_GRADE a metre, and ending in a
+## dry basin.
+func _lab_shape(path: PackedVector3Array) -> Dictionary:
+	return _shape(path, &"basin", WorldPlan.CANYON_DEPTH.x, -INF, WorldPlan.LAB_GRADE, WorldPlan.LAB_OPEN)
+
+## The lab canyon's candidates from `head`, best first: each [Vector3(the metres
+## it looks to miss its rules by, its walls' reach at the most, its number),
+## its path, the metres its path misses by alone]. Each runs straight from the
+## head on one of WorldPlan.LAB_BEARINGS bearings evenly within LAB_TURN either
+## way of the way down to `place`, for one of LAB_LENGTHS lengths evenly in
+## LAB_LENGTH, a point every LAB_STEP. Its path alone misses: LAB_STEP a point at
+## sea; LAB_STEP a point back from its mouth still up a range's flank (its
+## weight, S_MOUNTAIN, over LAB_MOUTH) or on a plateau's; LAB_STEP if its
+## mouth's floor is held at CANYON_LAND_FLOOR (down at the sea's level); a
+## cell's edge a cell of another canyon's (cell_miss). Its floor and walls are
+## as _shape lays them but for their rim, which is foreseen from the ground
+## LAB_SIDE either side of each point: rising across at `s` metres a metre (the
+## more of the two sides), the walls settle where (rim - s * (half-width +
+## CANYON_WALL_RUN * rim)) tops the ground and its detail over the floor, if
+## CANYON_WALL_RUN * s is under LAB_SETTLE; else the point looks unsettled, a
+## miss of LAB_STEP. With that reach, its walls miss the kept discs as miss()
+## measures (by point). Draws nothing from rng.
+func _lab_candidates(head: Vector3, place: Vector3) -> Array:
+	var step := WorldPlan.LAB_STEP
+	var most := roundi(WorldPlan.LAB_LENGTH.y / step) + 1
+	var run := WorldPlan.CANYON_WALL_RUN
+	var land := WorldPlan.SEA_LEVEL + WorldPlan.CANYON_LAND_FLOOR
+	var side := WorldPlan.LAB_SIDE / radius
+	var down := (place - head * head.dot(place)).normalized()
+	var across := head.cross(down)
+	var out: Array = []
+	# By point along the longest: its direction; what the walls must stand over
+	# there and the base; the floor's width before a basin widens it; the
+	# ground's rise across; and the metres its path misses by there alone (but
+	# for its mouth), and whether it is up a range's flank or on a plateau.
+	var path := PackedVector3Array()
+	path.resize(most)
+	var over := PackedFloat64Array()
+	over.resize(most)
+	var base := PackedFloat32Array()
+	base.resize(most)
+	var wide := PackedFloat32Array()
+	wide.resize(most)
+	var rise := PackedFloat32Array()
+	rise.resize(most)
+	var alone := PackedFloat32Array()
+	alone.resize(most)
+	var high := PackedByteArray()
+	high.resize(most)
+	var bed := PackedFloat32Array()
+	bed.resize(most)
+	for b in WorldPlan.LAB_BEARINGS:
+		var turn := lerpf(-WorldPlan.LAB_TURN, WorldPlan.LAB_TURN, float(b) / (WorldPlan.LAB_BEARINGS - 1))
+		var way := down * cos(turn) + across * sin(turn)
+		var pole := head.cross(way)
+		var last := -1
+		for k in most:
+			var a := k * step / radius
+			var d := (head * cos(a) + way * sin(a)).normalized()
+			path[k] = d
+			var aside := maxf(_over(d * cos(side) + pole * sin(side)), _over(d * cos(side) - pole * sin(side)))
+			over[k] = _over(d)
+			rise[k] = (aside - over[k]) / WorldPlan.LAB_SIDE
+			base[k] = _fields[WorldPlan.S_BASE]
+			alone[k] = step if _fields[WorldPlan.S_SHORE] <= 0.0 else 0.0
+			high[k] = 1 if _fields[WorldPlan.S_MOUNTAIN] > WorldPlan.LAB_MOUTH or _fields[WorldPlan.S_PLATEAU] > 0.0 else 0
+			wide[k] = lerpf(WorldPlan.CANYON_FLOOR_WIDTH.x, WorldPlan.CANYON_FLOOR_WIDTH.y,
+				clampf(0.5 + width.get_noise_3dv(d), 0.0, 1.0))
+			var c := plan.map.cell_number(d)
+			if c != last and owner[c] != 0:
+				alone[k] += edge
+			last = c
+		for l in WorldPlan.LAB_LENGTHS:
+			var length := lerpf(WorldPlan.LAB_LENGTH.x, WorldPlan.LAB_LENGTH.y, float(l) / (WorldPlan.LAB_LENGTHS - 1))
+			var n := roundi(length / step) + 1
+			var low := INF
+			for k in n:
+				var cut := WorldPlan.CANYON_DEPTH.x * (1.0 - smoothstep((n - 1) * step - WorldPlan.LAB_OPEN, (n - 1) * step, k * step))
+				low = minf(low, base[k] - cut)
+				bed[k] = maxf(low, land)
+			for k in range(n - 2, -1, -1):
+				bed[k] = minf(bed[k], bed[k + 1] + WorldPlan.LAB_GRADE * step)
+			var own := step if bed[n - 1] <= land else 0.0
+			var k_mouth := n - 1
+			while k_mouth >= 0 and high[k_mouth] == 1:
+				own += step
+				k_mouth -= 1
+			for k in n:
+				own += alone[k]
+			var missed := own
+			var walls := 0.0
+			var near := PackedFloat64Array()
+			near.resize(recipe.keeps.size())
+			near.fill(INF)
+			for k in n:
+				var half := 0.5 * lerpf(wide[k], WorldPlan.CANYON_FLOOR_WIDTH.y,
+					smoothstep((n - 1) * step - WorldPlan.CANYON_BASIN, (n - 1) * step, k * step))
+				var s := maxf(rise[k], 0.0)
+				if run * s >= WorldPlan.LAB_SETTLE:
+					missed += step
+					s = 0.0
+				var reach := half + run * (over[k] - bed[k] + s * half) / (1.0 - run * s)
+				walls = maxf(walls, reach)
+				for e in recipe.keeps.size():
+					near[e] = minf(near[e], path[k].angle_to(recipe.keeps[e].dir) * radius - reach)
+			for e in recipe.keeps.size():
+				missed += maxf(0.0, recipe.keeps[e].radius + recipe.keeps[e].blend - near[e])
+			out.append([Vector3(missed, walls, out.size()), path.slice(0, n), own])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	return out
+
+## The heads the lab's canyon may set out from, highest first: on the great
+## circle from `pin`'s place toward its mountain's spine, WorldPlan.LAB_HEAD_SPARE
+## short of the pin's `within` from the place, then LAB_HEAD_STEP lower each,
+## WorldPlan.LAB_HEADS of them, short of the spine. Toward the middle of the gap
+## between two neighbouring spurs on the place's side of the spine (by their
+## metres along it) whose middle is nearest the place, so the head is cut into
+## the hollow between them; with fewer than two spurs there, toward the spine's
+## point nearest the place, into the fold below it.
+func _lab_heads(pin: Dictionary) -> PackedVector3Array:
+	var place: Vector3 = pin.dir
+	var g: Dictionary = plan.shapes.ranges[plan.mountain_range]
+	var spine: PackedVector3Array = g.spine
+	var along := WorldPlan._along(spine, radius)
+	var s := 0
+	for k in spine.size() - 1:
+		if WorldPlan._segment_angle(spine, k, place) < WorldPlan._segment_angle(spine, s, place):
+			s = k
+	var side := 1 if place.dot(spine[s].cross(spine[s + 1] - spine[s])) > 0.0 else -1
+	var spurs := PackedFloat64Array()
+	for spur: Dictionary in plan.shapes.spurs:
+		if spur.range == plan.mountain_range and spur.side == side:
+			spurs.append(spur.along)
+	spurs.sort()
+	var ab := spine[s + 1] - spine[s]
+	var top := (spine[s] + ab * clampf((place - spine[s]).dot(ab) / ab.length_squared(), 0.0, 1.0)).normalized()
+	var nearest := INF
+	for i in spurs.size() - 1:
+		var mid := _spine_at(spine, along, 0.5 * (spurs[i] + spurs[i + 1]))
+		if mid.angle_to(place) < nearest:
+			nearest = mid.angle_to(place)
+			top = mid
+	var way := (top - place * place.dot(top)).normalized()
+	var out := PackedVector3Array()
+	for h in WorldPlan.LAB_HEADS:
+		var m: float = pin.within - WorldPlan.LAB_HEAD_SPARE - h * WorldPlan.LAB_HEAD_STEP
+		if m > 0.0 and m < top.angle_to(place) * radius:
+			out.append((place * cos(m / radius) + way * sin(m / radius)).normalized())
+	return out
+
+## The point `at` metres along `spine` (whose metres along by point are
+## `along`), held to its ends.
+static func _spine_at(spine: PackedVector3Array, along: PackedFloat64Array, at: float) -> Vector3:
+	var k := 0
+	while k < spine.size() - 2 and along[k + 1] <= at:
+		k += 1
+	var t := clampf((at - along[k]) / (along[k + 1] - along[k]), 0.0, 1.0)
+	return spine[k].slerp(spine[k + 1], t)
+
 ## Routes a canyon to a beach: a land cell beside the sea with no range's
 ## flank or plateau in it or the land cells beside it, clear of the kept
 ## discs. Of the canyons drawn so far and the beaches, the nearest pairs
@@ -366,6 +570,20 @@ func shape_of(cells: PackedInt32Array, reached: bool, depth: float, joins: int, 
 					path = path.slice(0, i + 1)
 					mouth = &"beach"
 					break
+	var shape := _shape(path, mouth, depth, meets)
+	if joins >= 0:
+		shape["joins"] = joins
+	return shape
+
+## The canyon `depth` deep down `path` (unit directions, head first), as shape_of
+## gives it, ending at `mouth` (&"beach", &"basin", or &"" for a branch whose
+## floor ends at `meets`, its parent's there): its floor falling at most `grade`
+## a metre toward its head (WorldPlan.CANYON_GRADE, or the lab's LAB_GRADE).
+## With `open` over 0 (the lab's LAB_OPEN), its depth under the base eases to
+## nothing over the last `open` metres, so its mouth opens on the ground there.
+## Without "joins". Draws nothing from rng.
+func _shape(path: PackedVector3Array, mouth: StringName, depth: float, meets: float,
+		grade := WorldPlan.CANYON_GRADE, open := 0.0) -> Dictionary:
 	var n := path.size()
 	var along := PackedFloat32Array()
 	along.resize(n)
@@ -381,20 +599,23 @@ func shape_of(cells: PackedInt32Array, reached: bool, depth: float, joins: int, 
 		over[i] = _over(path[i])
 		base[i] = _fields[WorldPlan.S_BASE]
 	# The floor: the running minimum, held over the sea until the mouth,
-	# then from the mouth up never steeper than WorldPlan.CANYON_GRADE.
+	# then from the mouth up never steeper than `grade`.
 	var bed := PackedFloat32Array()
 	bed.resize(n)
 	var low := INF
 	var land := WorldPlan.SEA_LEVEL + WorldPlan.CANYON_LAND_FLOOR
 	for i in n:
-		low = minf(low, base[i] - depth)
+		var cut := depth
+		if open > 0.0:
+			cut *= 1.0 - smoothstep(along[n - 1] - open, along[n - 1], along[i])
+		low = minf(low, base[i] - cut)
 		bed[i] = maxf(maxf(low, land), meets)
 	if mouth == &"beach":
 		bed[n - 1] = plan.sea_level
-	elif joins >= 0:
+	elif meets > -INF:
 		bed[n - 1] = meets
 	for i in range(n - 2, -1, -1):
-		bed[i] = minf(bed[i], bed[i + 1] + WorldPlan.CANYON_GRADE * (along[i + 1] - along[i]))
+		bed[i] = minf(bed[i], bed[i + 1] + grade * (along[i + 1] - along[i]))
 	var half := PackedFloat32Array()
 	half.resize(n)
 	for i in n:
@@ -428,8 +649,6 @@ func shape_of(cells: PackedInt32Array, reached: bool, depth: float, joins: int, 
 	var shape := {"path": path, "floor": bed, "half_floor": half, "rim": rim, "mouth": mouth}
 	if unsettled > 0:
 		shape["unsettled"] = unsettled
-	if joins >= 0:
-		shape["joins"] = joins
 	return shape
 
 ## A smooth curve through `points` (unit directions) from the first to the

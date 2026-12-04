@@ -42,6 +42,7 @@ func _untweaked_wadis(r: WorldRecipe) -> WorldRecipe:
 	data["bodies"]["p3"]["tweak"].erase("radius")
 	data["bodies"]["p3"]["plan"]["pins"].erase("range")
 	data["bodies"]["p3"]["plan"]["pins"].erase("mountain")
+	data["bodies"]["p3"]["plan"]["pins"].erase("lab_canyon")
 	var u := WorldRecipe.from_seed(r.seed, WorldRecipe.Kind.PLANET)
 	SystemDesign.from_data(data).apply_to(u, &"p3")
 	return u

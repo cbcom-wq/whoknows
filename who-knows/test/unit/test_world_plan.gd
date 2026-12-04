@@ -452,6 +452,121 @@ func test_wadoos_mountain_stands_high_over_the_pad():
 		best_h, best.angle_to(pad) * radius, angle])
 	assert_between(angle, 15.0, 25.0)
 
+## The lab's canyon (smaller WADIS spec §7, `pins.lab_canyon`): a canyon of its
+## own, besides the dial's, its head cut into Wadoo's mountain's flank between two
+## spurs on Wadoo's side, within the pin's 5 km of Wadoo's middle.
+func test_the_lab_canyon_heads_into_wadoos_mountain_within_5_km():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	assert_between(p.lab_canyon, 0, p.shapes.canyons.size() - 1, "WADIS has the lab's canyon")
+	if p.lab_canyon < 0 or p.mountain_range < 0:
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	assert_eq(c.get("lab"), true)
+	var head: Vector3 = c.path[0]
+	gut.p("the lab canyon: %d points, head %.0f m from Wadoo at %.0f m, mouth %.0f m from Wadoo at %.0f m" % [
+		c.path.size(), head.angle_to(wadoo) * radius, c.floor[0], c.path[-1].angle_to(wadoo) * radius, c.floor[-1]])
+	assert_lte(head.angle_to(wadoo) * radius, 5000.0, "its head within 5 km of Wadoo")
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	p.sample(head, f)
+	assert_gt(f[WorldPlan.S_MOUNTAIN], 0.0, "on the mountain's flank")
+	# Between two spurs on Wadoo's side, on none of them.
+	var spine: PackedVector3Array = g.spine
+	var at := _nearest_on(spine, head)
+	var s := int(at.y)
+	var along := WorldPlan._along(spine, radius)
+	var head_along := lerpf(along[s], along[s + 1], at.z)
+	var side := 1 if wadoo.dot(spine[s].cross(spine[s + 1] - spine[s])) > 0.0 else -1
+	var before := false
+	var after := false
+	for spur: Dictionary in p.shapes.spurs:
+		if spur.range == p.mountain_range and spur.side == side:
+			before = before or spur.along < head_along
+			after = after or spur.along > head_along
+	assert_true(before and after, "a spur on Wadoo's side either way of its head along the spine")
+	assert_eq(p.shapes.spur_rise(head, p.map.cell_number(head)), 0.0, "on no spur")
+
+## Its mouth (spec §7): a dry basin, on land all its length, never down at the
+## sea, and its walls and all clear of Wadoo's kept disc and blend; and no branch
+## joins it.
+func test_the_lab_canyon_opens_on_a_dry_basin_outside_the_kept_disc():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	if p.lab_canyon < 0:
+		fail_test("no lab canyon")
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	assert_eq(c.mouth, &"basin")
+	assert_false(c.has("joins"))
+	for d in path:
+		assert_gt(p.nearest_shore_m(d), 0.0, "on land")
+	assert_gt(c.floor[-1], p.sea_level + WorldPlan.CANYON_LAND_FLOOR + 1e-3, "its mouth's floor not held at the sea's level")
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	p.sample(path[-1], f)
+	assert_lte(f[WorldPlan.S_MOUNTAIN], WorldPlan.LAB_MOUTH, "its mouth at the mountain's foot")
+	assert_eq(f[WorldPlan.S_PLATEAU], 0.0, "off any plateau")
+	var keep: Dictionary = recipe.keeps[0]
+	var nearest := INF
+	for s in path.size() - 1:
+		var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
+			c.half_floor[s + 1] + c.rim[s + 1] * WorldPlan.CANYON_WALL_RUN)
+		nearest = minf(nearest, _segment_rad(path, s, wadoo) * radius - reach)
+	gut.p("its walls come within %.0f m of Wadoo's middle" % nearest)
+	assert_gt(path[-1].angle_to(wadoo) * radius, keep.radius + keep.blend, "its mouth outside the disc and blend")
+	assert_gte(nearest, keep.radius + keep.blend, "and its walls")
+	for o: Dictionary in p.shapes.canyons:
+		assert_ne(o.get("joins", -1), p.lab_canyon, "no branch joins it")
+
+## Its floor (spec §7): never climbing toward its mouth, and falling at most
+## 30 degrees, a walkable slope, from its head; as wide as any canyon's.
+func test_the_lab_canyon_floor_falls_at_most_30_degrees():
+	var p := _wadis().plan()
+	if p.lab_canyon < 0:
+		fail_test("no lab canyon")
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	var bed: PackedFloat32Array = c.floor
+	var steepest := 0.0
+	for i in range(1, path.size()):
+		var run := path[i - 1].angle_to(path[i]) * p.shapes.radius_m
+		assert_lte(bed[i], bed[i - 1] + 1e-3, "its floor climbs toward its mouth")
+		steepest = maxf(steepest, (bed[i - 1] - bed[i]) / run)
+	gut.p("its floor falls %.0f m, at most %.1f degrees" % [bed[0] - bed[-1], rad_to_deg(atan(steepest))])
+	assert_lte(steepest, tan(deg_to_rad(30.0)) + 1e-3)
+	assert_gte(Array(c.half_floor).min() * 2.0, WorldPlan.CANYON_FLOOR_WIDTH.x - 1e-3)
+
+func test_the_same_seed_gives_the_same_lab_canyon():
+	var a := _wadis().plan()
+	var b := WorldPlan.build(_wadis())
+	assert_eq(a.lab_canyon, b.lab_canyon)
+	if a.lab_canyon < 0 or b.lab_canyon < 0:
+		return
+	var ca: Dictionary = a.shapes.canyons[a.lab_canyon]
+	var cb: Dictionary = b.shapes.canyons[b.lab_canyon]
+	assert_eq(ca.path, cb.path)
+	assert_eq(ca.floor, cb.floor)
+	assert_eq(ca.half_floor, cb.half_floor)
+	assert_eq(ca.rim, cb.rim)
+
+## Only a design that pins one has a lab canyon; its path is the best of at least
+## 200 candidates (spec §7: a few hundred bearings and lengths).
+func test_only_a_world_pinning_it_has_a_lab_canyon():
+	assert_gte(WorldPlan.LAB_BEARINGS * WorldPlan.LAB_LENGTHS, 200)
+	var p := WorldRecipe.from_seed(119).plan()
+	assert_eq(p.lab_canyon, -1)
+	assert_false(p.shapes.canyons.any(func(c: Dictionary) -> bool: return c.has("lab")))
+	assert_eq(WorldPlan._lab_canyon_pin(WorldRecipe.from_seed(119)), {})
+	var pin := WorldPlan._lab_canyon_pin(_wadis())
+	assert_eq(pin.get("within"), 5000.0)
+	assert_eq(pin.get("dir"), _wadis().pin_places[&"oasis"])
+
 func test_some_range_reaches_the_coast():
 	var p := _wadis().plan()
 	assert_true(p.shapes.ranges.any(func(r):
@@ -1211,7 +1326,8 @@ var _terrains := {}
 
 func test_every_canyon_reaches_the_sea_or_a_basin_and_never_climbs():
 	var p := _wadis().plan()
-	assert_eq(p.shapes.canyons.filter(func(c): return not c.has("joins")).size(), 4)
+	# The dial's 4; the lab's canyon (a basin too) is its own (2026-12-04).
+	assert_eq(p.shapes.canyons.filter(func(c): return not c.has("joins") and not c.has("lab")).size(), 4)
 	for c in p.shapes.canyons:
 		var f: PackedFloat32Array = c.floor
 		for i in range(1, f.size()):
@@ -1375,12 +1491,18 @@ func test_rolled_deserts_plan_without_errors():
 	assert_push_error(0, "no plan logs an error: %s" % [said])
 	assert_engine_error(0, "and no engine error")
 
+## The dial's canyons keep CANYON_KEEP_CLEAR's room past Wadoo's disc, walls and
+## all; the lab's canyon is exempt (smaller WADIS spec §7) and keeps out of the
+## disc and its blend alone (test_the_lab_canyon_opens_on_a_dry_basin_outside_the_kept_disc,
+## and test_nothing_planned_comes_near_wadoo's samples).
 func test_no_canyon_reaches_wadoos_disc():
 	var p := _wadis().plan()
 	var radius := _wadis().radius_m
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
 	var nearest := INF
 	for c: Dictionary in p.shapes.canyons:
+		if c.has("lab"):
+			continue
 		var path: PackedVector3Array = c.path
 		for s in path.size() - 1:
 			var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
@@ -1390,8 +1512,22 @@ func test_no_canyon_reaches_wadoos_disc():
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
 	var rng := RandomNumberGenerator.new(); rng.seed = 16
 	for k in 300:
-		p.sample(_off(wadoo, sqrt(rng.randf()) * 3500.0 / radius, rng), out)
-		assert_true(is_inf(out[WorldPlan.S_CANYON]))
+		var d := _off(wadoo, sqrt(rng.randf()) * 3500.0 / radius, rng)
+		p.sample(d, out)
+		assert_true(is_inf(out[WorldPlan.S_CANYON]) or _cut_by_lab(p, d))
+
+## True if the lab's canyon's walls reach `d`.
+func _cut_by_lab(p: WorldPlan, d: Vector3) -> bool:
+	if p.lab_canyon < 0:
+		return false
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	for s in path.size() - 1:
+		var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
+			c.half_floor[s + 1] + c.rim[s + 1] * WorldPlan.CANYON_WALL_RUN)
+		if _segment_rad(path, s, d) * p.shapes.radius_m <= reach:
+			return true
+	return false
 
 func test_a_desert_with_no_sea_digs_its_canyons_basins():
 	var p := _desert_with(func(d: PlanDials): return d.sea == 0.0 and d.canyons >= 2).plan()
@@ -1912,7 +2048,7 @@ func test_planned_heights_on_workers_are_the_main_thread_s_to_the_bit():
 
 func test_canyon_floors_are_level_enough_to_land_on():
 	var t := WorldTerrain.new(_wadis())
-	for d in _canyon_floor_points(t.plan, 400):
+	for d in _canyon_floor_points(t.plan, 400, false):
 		assert_lt(_slope(t, d, 5.0), deg_to_rad(10.0))
 
 func test_ground_stays_within_the_plans_bounds():
@@ -3476,14 +3612,17 @@ const FLOOR_IN := 0.85
 ## `n` seeded points on `p`'s canyon floors: each a seeded point of a seeded
 ## canyon's path moved across it up to FLOOR_IN of its floor's half-width, kept
 ## where the plan has it on a floor (S_CANYON FLOOR_IN or less), out of every
-## kept disc.
-func _canyon_floor_points(p: WorldPlan, n: int) -> Array[Vector3]:
+## kept disc. Without `lab`, none on the lab's canyon (smaller WADIS spec §7),
+## whose floor falls at a walk's slope, not a landing's.
+func _canyon_floor_points(p: WorldPlan, n: int, lab := true) -> Array[Vector3]:
 	var rng := RandomNumberGenerator.new(); rng.seed = 71
 	var radius := p.shapes.radius_m
 	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
 	var out: Array[Vector3] = []
 	while out.size() < n:
 		var c: Dictionary = p.shapes.canyons[rng.randi_range(0, p.shapes.canyons.size() - 1)]
+		if c.has("lab") and not lab:
+			continue
 		var path: PackedVector3Array = c.path
 		var s := rng.randi_range(0, path.size() - 2)
 		var t := rng.randf()
