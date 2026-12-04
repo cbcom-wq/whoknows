@@ -134,6 +134,11 @@ const RANGE_TOP_LEAST := 0.6
 const KEEP_CLEAR_CELLS := 2.0
 ## Seeded spines tried for each range before its rules are given up on.
 const RANGE_TRIES := 32
+## Radians a segment of a range is looked past by, in _spines_angle_under, over
+## what it could reach: room for the 32-bit rounding of a dot product's angle.
+const SPINES_PRUNE := 1e-3
+## Segments of a range passed over together in _spines_angle_under.
+const SPINES_BLOCK := 8
 ## Ranges stand in groups, with valleys between (smaller WADIS spec §6). The
 ## `ranges` dial's ranges are split between RANGE_GROUPS groups (how many,
 ## seeded, within what leaves every group 2 or 3 ranges). A group's first range
@@ -1221,7 +1226,7 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 			else:
 				var mid := _anywhere(rng)
 				spine = _spine_through(mid, _tangent(mid, rng.randf() * TAU), size.x, radius, bend)
-			var miss := _range_miss(recipe, spine, size, pin if aimed else {}, edge if to_coast else 0.0)
+			var miss := _range_miss(recipe, spine, size, pin if aimed else {}, edge if to_coast else 0.0, first_miss)
 			if miss > 0.0:
 				if miss < first_miss:
 					first = _range_record(spine, size.y, g, -1)
@@ -1320,7 +1325,7 @@ func _group_beside(recipe: WorldRecipe, first: Dictionary, count: int, area: flo
 			var most := minf(GROUP_TURN, atan(room / (short / 3.0)))
 			var turn := rng.randf_range(-most, most)
 			var spine := _beside(other.spine, size.x, end.y, apart * mean, turn, wander, GROUP_WANDER * mean, radius, bend)
-			var miss := _range_miss(recipe, spine, size, {}, 0.0)
+			var miss := _range_miss(recipe, spine, size, {}, 0.0, best_miss)
 			if miss < best_miss:
 				best = _range_record(spine, size.y, first.group, start + int(end.x))
 				best_end = attempt % 2
@@ -1535,8 +1540,13 @@ static func _clearance(keep: Dictionary, half_width: float, edge: float) -> floa
 ## rules, in metres; 0 when it keeps them all. No point at sea or on the
 ## water's edge; clear of every kept disc (_clearance); its flanks clear of the
 ## ranges already drawn; with a `pin`, within its reach of its place; with
-## `coast` over 0, an end within `coast` metres of the shore.
-func _range_miss(recipe: WorldRecipe, spine: PackedVector3Array, size: Vector2, pin: Dictionary, coast: float) -> float:
+## `coast` over 0, an end within `coast` metres of the shore. Once the miss so
+## far reaches `cap` it is given back as it stands, no less than `cap` and no
+## more than the whole: a caller looking for a miss under its best so far learns
+## all it needs (each rule's miss is at least 0, so the sum only grows), at a
+## fraction of the cost.
+func _range_miss(recipe: WorldRecipe, spine: PackedVector3Array, size: Vector2, pin: Dictionary, coast: float,
+		cap := INF) -> float:
 	var radius := recipe.radius_m
 	var edge := CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
 	var miss := 0.0
@@ -1549,20 +1559,83 @@ func _range_miss(recipe: WorldRecipe, spine: PackedVector3Array, size: Vector2, 
 		miss += maxf(0.0, _clearance(keep, size.y, edge) - _spine_angle(spine, keep.dir) * radius)
 	var mid := spine[spine.size() / 2]
 	for r: Dictionary in shapes.ranges:
+		if miss >= cap:
+			return miss
 		var other: PackedVector3Array = r.spine
 		var apart: float = size.y + r.half_width
 		# Every point of a spine lies within half its length of its middle.
 		if mid.angle_to(other[other.size() / 2]) * radius > (size.x + _spine_length(other, radius)) * 0.5 + apart:
 			continue
-		var near := INF
-		for d in spine:
-			near = minf(near, _spine_angle(other, d))
-		miss += maxf(0.0, apart - near * radius)
+		miss += maxf(0.0, apart - _spines_angle_under(spine, other, apart / radius) * radius)
 	if pin:
 		miss += maxf(0.0, _spine_angle(spine, pin.dir) * radius - pin.within)
 	if coast > 0.0:
 		miss += maxf(0.0, minf(absf(nearest_shore_m(spine[0])), absf(nearest_shore_m(spine[-1]))) - coast)
 	return miss
+
+## The least, over the points d of `spine`, of _spine_angle(other, d), exactly
+## where it is under `under` radians; else INF or a value no less than it.
+## Written for speed: it runs for every candidate spine against each range near
+## it. Where the least so far (or `under`) is the bound, a run of SPINES_BLOCK
+## segments of `other` whose middle point stands farther from d than the bound,
+## the most its points stand from that middle, half the longest segment and
+## SPINES_PRUNE more is passed over by one dot product, and of the rest, a
+## segment both of whose ends stand farther than the bound, half the longest
+## segment and SPINES_PRUNE more by two. None of either can be nearer (a point
+## of a segment is within half its length of an end), and SPINES_PRUNE is well
+## over the 32-bit rounding in the dot products, so the least is _spine_angle's
+## own.
+static func _spines_angle_under(spine: PackedVector3Array, other: PackedVector3Array, under: float) -> float:
+	var m := other.size()
+	var reach := 0.0
+	for e in m - 1:
+		reach = maxf(reach, other[e].angle_to(other[e + 1]))
+	reach *= 0.5
+	# By run: its middle point, and the radians its points stand within of it.
+	var runs := ceili(float(m - 1) / SPINES_BLOCK)
+	var middle := PackedVector3Array()
+	middle.resize(runs)
+	var span := PackedFloat64Array()
+	span.resize(runs)
+	for b in runs:
+		var lo := b * SPINES_BLOCK
+		var hi := mini(lo + SPINES_BLOCK, m - 1)
+		var at := other[(lo + hi) / 2]
+		var most := 0.0
+		for k in range(lo, hi + 1):
+			most = maxf(most, at.angle_to(other[k]))
+		middle[b] = at
+		span[b] = most
+	var near := INF
+	var bound := under
+	# The cosines past which a run, and a point, stand too far to count.
+	var run_far := PackedFloat64Array()
+	run_far.resize(runs)
+	for b in runs:
+		run_far[b] = cos(minf(bound + span[b] + reach + SPINES_PRUNE, PI))
+	var far := cos(minf(bound + reach + SPINES_PRUNE, PI))
+	var c := PackedFloat64Array()
+	c.resize(m)
+	for d in spine:
+		for b in runs:
+			if d.dot(middle[b]) < run_far[b]:
+				continue
+			var lo := b * SPINES_BLOCK
+			var hi := mini(lo + SPINES_BLOCK, m - 1)
+			for k in range(lo, hi + 1):
+				c[k] = d.dot(other[k])
+			for s in range(lo, hi):
+				if c[s] < far and c[s + 1] < far:
+					continue
+				var a := _segment_angle(other, s, d)
+				if a < near:
+					near = a
+					if near < bound:
+						bound = near
+						far = cos(minf(bound + reach + SPINES_PRUNE, PI))
+						for r in runs:
+							run_far[r] = cos(minf(bound + span[r] + reach + SPINES_PRUNE, PI))
+	return near
 
 ## `length` metres of spine from `from`, setting out along `heading` (a unit
 ## tangent there): a point every SPINE_STEP or so, the heading turned between
