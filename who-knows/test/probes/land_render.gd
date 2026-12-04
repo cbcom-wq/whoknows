@@ -117,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains"]:
-		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases, mountains or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains", "lab"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases, mountains, lab or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -141,11 +141,21 @@ func _run() -> void:
 		await _oases()
 	if which == "mountains":
 		await _mountain_views()
+	if which == "lab":
+		await _lab_views()
 	if which == "haze":
 		await _haze_views()
 	if which == "haze30":
 		await _haze_views([300.0, 30.0], true)
-	await _contact_sheet()
+	if which == "lab":
+		var walk: Array[String] = []
+		var rest: Array[String] = []
+		for n in _taken:
+			(walk if n.begins_with("walk_") else rest).append(n)
+		await _contact_sheet(walk, "land_walk_sheet.png")
+		await _contact_sheet(rest, "land_lab_sheet.png")
+	else:
+		await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
 	for line in _readings:
@@ -608,6 +618,128 @@ func _spur_view() -> void:
 		sp["range"], sp["side"], (sp["path"] as PackedVector3Array).size(), float(sp["reach"]),
 		float((sp["height"] as PackedFloat32Array)[0]), _sun_up(mid), ", relit" if relit else ""])
 	await _view("spurs_2km", cam, _h(cam) + 2000.0, mid, _terrain.height_at(mid), 40.0, relit)
+
+# --- the lab's canyon (Checkpoint 2 of the smaller WADIS spec) --------------------
+
+## The walk's still every this many metres along it.
+const WALK_STILL_EVERY := 500.0
+## Each walk still looks at the walk's point this far ahead of it, m.
+const WALK_LOOK_AHEAD := 250.0
+## The walk's pace, m/s.
+const WALK_PACE := 4.0
+## The lab views stand this far out from the wall (the open floor's way), m, for the
+## view from above, and that high over the ground.
+const LAB_BACK := 450.0
+const LAB_UP := 300.0
+
+## The walk from Wadoo's kept disc's edge, on the bearing to the lab site's open
+## floor, to it (PlanReach.walk), a still every WALK_STILL_EVERY m facing along it; the
+## lab's wall from the open floor beside it and the canyon from LAB_UP m over it; and
+## the near oasis from 300 m and on foot. Every spot comes from the plan; a view with no
+## daylight on it is relit (and says so in its name).
+func _lab_views() -> void:
+	var p := _terrain.plan
+	var site := p.lab_site
+	if site == null or p.lab_canyon < 0:
+		_check(false, "lab: the plan has a lab site")
+		return
+	print("gives   %d: %s" % [p.gives.size(), " | ".join(p.gives)])
+	var wadoo := _wadoo_dir()
+	var keep: Dictionary = _planet.recipe.keeps[0]
+	var way := _way(wadoo, site.sky_centre)
+	var edge := (wadoo * cos(keep.radius / _planet.radius) + way * sin(keep.radius / _planet.radius)).normalized()
+	var route := PlanReach.walk(_terrain, edge, site.sky_centre)
+	_check(route.size() > 1, "lab: a walk from the kept disc's edge to the lab site")
+	if route.size() > 1:
+		await _walk_stills(route, edge, site)
+	await _lab_wall(site)
+	await _near_oasis_views()
+
+func _walk_stills(route: PackedVector3Array, edge: Vector3, site: PlanSite) -> void:
+	var at := PackedFloat32Array()
+	var run := 0.0
+	at.append(0.0)
+	for k in range(1, route.size()):
+		run += route[k - 1].angle_to(route[k]) * _planet.radius
+		at.append(run)
+	var straight := edge.angle_to(site.sky_centre) * _planet.radius
+	print("walk    from the disc's edge to the lab site: %.0f m for %.0f m straight (%.2f times), %.1f minutes at %.0f m/s, %d points; the site %.0f m from Wadoo's middle" % [
+		run, straight, run / straight, run / WALK_PACE / 60.0, WALK_PACE, route.size(), _wadoo_dir().angle_to(site.sky_centre) * _planet.radius])
+	# The point `m` metres along the walk, and the heading there (to the point LOOK_AHEAD on).
+	var stills: Array = []
+	var m := 0.0
+	while m <= run:
+		stills.append(m)
+		m += WALK_STILL_EVERY
+	var relit := false
+	for want: float in stills:
+		var here := _along_walk(route, at, want)
+		relit = relit or not (_lit(here) and _lit(_along_walk(route, at, minf(want + WALK_LOOK_AHEAD, run))))
+	for want: float in stills:
+		var here := _along_walk(route, at, want)
+		var ahead := _along_walk(route, at, minf(want + WALK_LOOK_AHEAD, run))
+		if want + WALK_LOOK_AHEAD > run:
+			ahead = _off(here, _way(_along_walk(route, at, maxf(run - WALK_LOOK_AHEAD, 0.0)), site.sky_centre), WALK_LOOK_AHEAD)
+		await _view("walk_%dm_1.6m" % int(want), here, _terrain.height_at(here) + EYE, ahead, _terrain.height_at(ahead) + EYE, 30.0, relit)
+
+## The route's point `m` metres along it, `at` being the metres at each point.
+func _along_walk(route: PackedVector3Array, at: PackedFloat32Array, m: float) -> Vector3:
+	for k in range(1, route.size()):
+		if at[k] >= m:
+			var t := inverse_lerp(at[k - 1], at[k], m)
+			return route[k - 1].slerp(route[k], clampf(t, 0.0, 1.0))
+	return route[-1]
+
+## The lab's wall from the open floor beside it at eye height, and the canyon from
+## LAB_UP m over the floor out from it, looking at the wall's middle.
+func _lab_wall(site: PlanSite) -> void:
+	var wall := site.dir
+	var floor_c := site.sky_centre
+	var out := _way(wall, floor_c)
+	var far := _off(wall, out, LAB_BACK)
+	var top := _terrain.height_at(wall) + site.wall_height * 0.5
+	var relit := not (_lit(wall) and _lit(floor_c) and _lit(far))
+	print("lab     site: wall %.0f m long, %.1f m high over the floor, floor %.0f m over the radius, open floor %.0f m from the wall's middle, sun %.1f deg up%s" % [
+		site.wall_from.angle_to(site.wall_to) * _planet.radius, site.wall_height, _terrain.height_at(wall),
+		wall.angle_to(floor_c) * _planet.radius, _sun_up(wall), ", relit" if relit else ""])
+	await _view("lab_head_1.6m", floor_c, _terrain.height_at(floor_c) + EYE, wall, top, 30.0, relit)
+	await _view("lab_300m", far, _h(far) + LAB_UP, wall, top, 40.0, relit)
+
+## The near oasis (wild oasis 0): from 300 m, then on foot at the pool's edge.
+func _near_oasis_views() -> void:
+	var p := _terrain.plan
+	if p.wild.is_empty():
+		_check(false, "lab: a near oasis in the plan")
+		return
+	var id := StringName("wild_%s_0" % _planet.id)
+	var g := _world_place(id)
+	if g == null:
+		_check(false, "lab: the near oasis place %s" % id)
+		return
+	var o: Dictionary = p.wild[0]
+	var c := g.dir()
+	var back := _sun_way_at(c).rotated(c, deg_to_rad(SUN_ROUND))
+	var cam := _off(c, back, OASES_NEAR_UP * 2.0)
+	var relit := not (_lit(c) and _lit(cam))
+	var pool: TerrainStamp = null
+	for s: TerrainStamp in o.stamps:
+		if s.kind == TerrainStamp.Kind.BASIN:
+			pool = s
+	print("near    the near oasis %s: %.0f m from Wadoo, pool %.1f m, %d palms, sun %.1f deg up%s" % [
+		id, c.angle_to(_wadoo_dir()) * _planet.radius, pool.radius if pool != null else -1.0,
+		(o.layout.palms as Array).size(), _sun_up(c), ", RELIT" if relit else ""])
+	await _hold_at(_off(c, -back, SEAT_BACK), SEAT_OVER, back)
+	await _place_ready(id)
+	await _view("near_oasis_300m", cam, _h(cam) + OASES_NEAR_UP, c, _terrain.height_at(c), 40.0, relit)
+	var restore := _star_for(relit, c, _off(c, back, 100.0))
+	var palms: Array = o.layout.palms
+	var pm := Vector2.ZERO
+	for q: Array in palms:
+		pm += Vector2(q[0], q[1])
+	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
+	var rim := pool.flat_radius(g.local_dir(away.x, away.y, _terrain.radius)) if pool != null else 6.0
+	await _afoot_view("near_oasis_1.6m" + _relit_tag(relit), g, away * (rim + 2.5), -away, 0.0, "at the near oasis's pool, looking across the water")
+	restore.call()
 
 # --- the haze --------------------------------------------------------------------
 
@@ -1498,10 +1630,11 @@ func _green_foot() -> void:
 ## land_sheet.png: every view taken, SHEET_COLUMNS across at half size, each
 ## with its name and the frame rate seated there, laid out and drawn by a
 ## viewport of its own.
-func _contact_sheet() -> void:
-	if _taken.is_empty():
+func _contact_sheet(names: Array[String] = [], file_name := "land_sheet.png") -> void:
+	var tiles: Array[String] = names if not names.is_empty() else _taken
+	if tiles.is_empty():
 		return
-	var rows := ceili(float(_taken.size()) / SHEET_COLUMNS)
+	var rows := ceili(float(tiles.size()) / SHEET_COLUMNS)
 	var sheet := SubViewport.new()
 	sheet.size = Vector2i(SHEET_TILE.x * SHEET_COLUMNS, SHEET_TILE.y * rows)
 	sheet.disable_3d = true
@@ -1510,8 +1643,8 @@ func _contact_sheet() -> void:
 	ground.color = Color(0.1, 0.1, 0.1)
 	ground.size = Vector2(sheet.size)
 	sheet.add_child(ground)
-	for k in _taken.size():
-		var name_k := _taken[k]
+	for k in tiles.size():
+		var name_k := tiles[k]
 		var at := Vector2(SHEET_TILE.x * (k % SHEET_COLUMNS), SHEET_TILE.y * (k / SHEET_COLUMNS))
 		var tile := TextureRect.new()
 		tile.texture = ImageTexture.create_from_image(_images[name_k])
@@ -1530,7 +1663,7 @@ func _contact_sheet() -> void:
 		sheet.add_child(label)
 	root.add_child(sheet)
 	await _frames(4)
-	var file := "%s/land_sheet.png" % _out
+	var file := "%s/%s" % [_out, file_name]
 	sheet.get_texture().get_image().save_png(file)
-	print("render  %s (%d views)" % [file, _taken.size()])
+	print("render  %s (%d views)" % [file, tiles.size()])
 	sheet.queue_free()
