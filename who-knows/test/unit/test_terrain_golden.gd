@@ -34,13 +34,14 @@ func test_every_other_world_keeps_its_ground_to_the_bit():
 const WADOO_GOLDEN_MM := 0.001
 
 ## WADIS as the seed rolled it, with the rest of its design: radius_m is
-## ground_radius_m, about 55 km. Its range pin is left out: it is set for the
-## 27.5 km world and no range on this one meets it (a push_error), and no range
-## comes near the kept disc's ground, which is all this world is asked for.
+## ground_radius_m, about 55 km. Its range and mountain pins are left out: they
+## are set for the 27.5 km world, and the kept disc's ground, which is all this
+## world is asked for, is no range's.
 func _untweaked_wadis(r: WorldRecipe) -> WorldRecipe:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))
 	data["bodies"]["p3"]["tweak"].erase("radius")
 	data["bodies"]["p3"]["plan"]["pins"].erase("range")
+	data["bodies"]["p3"]["plan"]["pins"].erase("mountain")
 	var u := WorldRecipe.from_seed(r.seed, WorldRecipe.Kind.PLANET)
 	SystemDesign.from_data(data).apply_to(u, &"p3")
 	return u

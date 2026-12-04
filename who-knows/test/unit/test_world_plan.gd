@@ -341,17 +341,115 @@ func test_wadis_has_six_ranges_to_three_km():
 		top = maxf(top, Array(r.height).max())
 	assert_between(top, 2700.0, 3000.0)
 
-func test_a_range_stands_on_wadoos_skyline_but_not_in_its_disc():
+## Every range but Wadoo's mountain keeps its flanks out of Wadoo's disc and
+## blend, with room to spare (WorldPlan._clearance).
+func test_every_range_but_wadoos_mountain_keeps_off_its_disc():
 	var p := _wadis().plan()
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
-	var nearest := INF
-	for r in p.shapes.ranges:
-		var spine_m := INF
+	for i in p.shapes.ranges.size():
+		if i == p.mountain_range:
+			continue
+		var r: Dictionary = p.shapes.ranges[i]
+		var spine_m := _nearest_on(r.spine, wadoo).x * p.shapes.radius_m
+		assert_gte(spine_m, 3500.0 + r.half_width, "range %d's flanks stay out of keep + blend" % i)
+
+## Wadoo's mountain (smaller WADIS spec §7, `pins.mountain`): the first range of
+## a group, 4-5 km in half-width, its flank's foot the pin's 2,400 m from Wadoo's
+## middle (600 m either way keeps the rule), so its nearest spine stands 6-8 km
+## off, nearer than any other range's; it faces Wadoo with an escarpment, no
+## foothill band on that side.
+func test_wadoos_mountain_is_a_groups_first_range_facing_it():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	assert_between(p.mountain_range, 0, p.shapes.ranges.size() - 1, "a range is Wadoo's mountain")
+	if p.mountain_range < 0:
+		return
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	assert_eq(g.beside, -1, "its group's first range")
+	assert_between(g.half_width, 4000.0, 5000.0)
+	assert_eq(g.get("escarpment_toward"), wadoo, "its escarpment faces Wadoo")
+	var spine_m := _nearest_on(g.spine, wadoo).x * radius
+	gut.p("Wadoo's mountain: range %d, nearest spine %.0f m, half-width %.0f m, foot %.0f m" % [
+		p.mountain_range, spine_m, g.half_width, spine_m - g.half_width])
+	assert_between(spine_m, 6000.0, 8000.0, "the nearest spine")
+	assert_between(spine_m - g.half_width, 1800.0, 3000.0, "its flank's foot")
+	for i in p.shapes.ranges.size():
+		if i != p.mountain_range:
+			assert_gt(_nearest_on(p.shapes.ranges[i].spine, wadoo).x * radius, spine_m, "range %d is farther" % i)
+	# No foothills on its face toward Wadoo: none from the disc's edge to its spine.
+	var top := _foot(g.spine, wadoo)
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	var hills := 0
+	for m in range(2000, int(spine_m), 50):
+		p.sample(wadoo.slerp(top, m / spine_m), f)
+		if f[WorldPlan.S_FOOTHILL] > 0.0:
+			hills += 1
+	assert_eq(hills, 0, "no foothills between Wadoo and its mountain")
+
+## The ground first rises out of the kept blend toward the mountain at 2.0-3.0
+## km from Wadoo's middle, a ten-minute walk at 4 m/s (spec §7): along the
+## great circle to the nearest spine point, the first point standing RISE_OVER
+## metres over the ground at the disc's edge (its radius, 2,000 m).
+const RISE_OVER := 20.0
+
+func test_the_ground_rises_to_wadoos_mountain_a_ten_minute_walk_away():
+	var recipe := _wadis()
+	var t := WorldTerrain.new(recipe)
+	var p := t.plan
+	if p.mountain_range < 0:
+		fail_test("no mountain")
+		return
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var spine_m := _nearest_on(g.spine, wadoo).x * p.shapes.radius_m
+	var top := _foot(g.spine, wadoo)
+	var level := t.height_at(wadoo.slerp(top, 2000.0 / spine_m))
+	var first := INF
+	var profile := PackedStringArray()
+	for m in range(2000, int(spine_m), 10):
+		var h := t.height_at(wadoo.slerp(top, m / spine_m)) - level
+		if m % 200 == 0:
+			profile.append("%d:%.0f" % [m, h])
+		if h > RISE_OVER and first == INF:
+			first = m
+	gut.p("over the disc's edge, toward the mountain (m: metres over): %s" % [" ".join(profile)])
+	gut.p("the ground first stands %.0f m over the disc's edge %.0f m from Wadoo" % [RISE_OVER, first])
+	assert_between(first, 2000.0, 3000.0)
+
+## The mountain's summit seen from the pad (spec §7): from an eye 1.6 m over
+## the pad, the highest spine point (by the ground there) within SUMMIT_SEEN of
+## it stands 15-25 degrees over the eye's level, the curve of WADIS and all.
+const SUMMIT_SEEN := 12000.0
+
+func test_wadoos_mountain_stands_high_over_the_pad():
+	var recipe := _wadis()
+	var t := WorldTerrain.new(recipe)
+	var p := t.plan
+	var radius := p.shapes.radius_m
+	var pad := Vector3.ZERO
+	for s: TerrainStamp in recipe.stamps:
+		if s.id == &"pad":
+			pad = s.centre.normalized()
+	assert_ne(pad, Vector3.ZERO, "Wadoo's pad")
+	var eye := pad * (radius + t.height_at(pad) + 1.6)
+	var best := Vector3.ZERO
+	var best_h := -INF
+	for r: Dictionary in p.shapes.ranges:
 		for d: Vector3 in r.spine:
-			spine_m = minf(spine_m, d.angle_to(wadoo) * _wadis().radius_m)
-		assert_gte(spine_m, 3500.0 + r.half_width)   # its flanks stay out of keep + blend
-		nearest = minf(nearest, spine_m)
-	assert_lte(nearest, 15000.0)
+			if d.angle_to(pad) * radius <= SUMMIT_SEEN:
+				var h := t.height_at(d)
+				if h > best_h:
+					best_h = h
+					best = d
+	assert_gt(best_h, -INF, "a spine point within %.0f m" % SUMMIT_SEEN)
+	if best_h == -INF:
+		return
+	var angle := rad_to_deg(asin((best * (radius + best_h) - eye).normalized().dot(pad)))
+	gut.p("the summit: %.0f m high, %.0f m from the pad, %.1f degrees over the eye's level" % [
+		best_h, best.angle_to(pad) * radius, angle])
+	assert_between(angle, 15.0, 25.0)
 
 func test_some_range_reaches_the_coast():
 	var p := _wadis().plan()
@@ -911,7 +1009,8 @@ func _out_along(d: Vector3, way: Vector3, metres: float, radius: float) -> Vecto
 ## before the hills begin, WorldPlan._flank_sides); and it lies on land
 ## a beach, FOOTHILL_SHORE and a cell from the water, with no plateau, canyon
 ## or kept disc's weight, and a kept disc's radius, blend and FOOTHILL_KEEP.y
-## cells and a half from its place.
+## cells and a half from its place; and it is not a place's mountain's
+## escarpment.
 func _foothill_line(p: WorldPlan, i: int, k: int, way: Vector3) -> bool:
 	var radius := p.shapes.radius_m
 	var edge := CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
@@ -920,6 +1019,13 @@ func _foothill_line(p: WorldPlan, i: int, k: int, way: Vector3) -> bool:
 	var band := WorldTerrain.FOOTHILL_BAND
 	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
 	var from: Vector3 = r.spine[k]
+	# A place's mountain's face toward the place is an escarpment, with no
+	# foothills (smaller WADIS spec §7; test_wadoos_mountain_is_a_groups_first_range_facing_it).
+	if r.has("escarpment_toward"):
+		var toward: Vector3 = r.escarpment_toward
+		var scarp := signf(toward.dot(WorldPlan._flank_normal(r.spine, WorldPlan._nearest_point(r.spine, toward))))
+		if signf(way.dot(WorldPlan._flank_normal(r.spine, k))) == scarp:
+			return false
 	for j in p.shapes.ranges.size():
 		var o: Dictionary = p.shapes.ranges[j]
 		if j == i or o.group != r.group:
@@ -1562,9 +1668,18 @@ func test_nothing_planned_comes_near_wadoo():
 	var p := _wadis().plan()
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
+	# Wadoo's mountain's flank alone comes up to its blend's edge (spec §7), and
+	# its weight, read between the map's corners, leaks in by a cell at most:
+	# on its side of Wadoo, as much as its flank's a cell in from its foot.
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var toward := _foot(g.spine, wadoo) - wadoo
+	var leak: float = 1.5 * CubeSphere.edge_m(_wadis().radius_m, PlanMap.PLAN_DEPTH) / g.half_width
 	for d in _disc_points(wadoo, 2400.0, 1000):
 		p.sample(d, out)
-		assert_eq(out[WorldPlan.S_MOUNTAIN], 0.0)
+		if (d - wadoo).dot(toward) <= 0.0:
+			assert_eq(out[WorldPlan.S_MOUNTAIN], 0.0)
+		else:
+			assert_lte(out[WorldPlan.S_MOUNTAIN], leak)
 		assert_eq(out[WorldPlan.S_PLATEAU], 0.0)
 		assert_true(is_inf(out[WorldPlan.S_CANYON]))   # no canyon reaches it, walls and all
 		assert_gt(out[WorldPlan.S_SHORE], 0.0)
@@ -2301,7 +2416,10 @@ func test_where_canyons_meet_the_ground_is_their_lowest_cut():
 			var h := t.height_at(d)
 			if h > cut.x + JOIN_SLACK:
 				over += 1
-			if cut.y <= 0.0:
+			# Under the water a floor's mouth has run out onto the seabed, which
+			# lies lower: since Wadoo's mountain moved WADIS's canyons (2026-12-03)
+			# a branch joins its parent at the parent's mouth.
+			if cut.y <= 0.0 and h >= p.sea_level:
 				floors += 1
 				if absf(h - cut.x) > JOIN_SLACK:
 					off_floor += 1

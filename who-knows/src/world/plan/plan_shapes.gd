@@ -29,7 +29,9 @@ var seas: Array[Dictionary] = []
 ## ranges it stands in, side by side (WorldPlan._group_sizes), numbered from 0;
 ## "beside": int, the index of the range of its group it was drawn beside, -1
 ## for a group's first; "passes": PackedInt32Array, in order, the spine points
-## where its passes' lows stand}.
+## where its passes' lows stand; and on a place's mountain alone
+## (WorldPlan.mountain_range), "escarpment_toward": Vector3, the place's unit
+## direction, on whose side its flank has no foothills}.
 var ranges: Array[Dictionary] = []
 ## Each plateau region, one connected body of cells: {"cells":
 ## PackedInt32Array, "top": float, metres above radius its top stands at}.

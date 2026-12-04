@@ -926,8 +926,12 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 ## its edge the ground stands under the wall's rise, so the point is the
 ## ground's). Re-pinned 2026-12-03 for the valleys' floors drawn to their
 ## width: the five stand as they were, and the sixth is gone again (its canyon
-## point no longer one of _dry_floors').
-const PINNED_HEIGHTS := [-20.746, 32.588, -20.746, 32.587, 92.526, 145.859, 92.526, 146.085, 51.528, 104.862]
+## point no longer one of _dry_floors'). Re-pinned 2026-12-03 for Wadoo's
+## mountain (smaller WADIS spec §7), which moved the canyons: of WADIS's six dry
+## floor points (canyons 1 and 4) one is a pick, canyon 1's point 6, its floor
+## at its plan floor (86.023) and 40 m past its edge the ground's, under the
+## wall's rise (139.356).
+const PINNED_HEIGHTS := [86.023, 139.138]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].
