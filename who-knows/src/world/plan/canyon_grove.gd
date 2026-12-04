@@ -148,7 +148,7 @@ static func _cluster(plan: WorldPlan, terrain: WorldTerrain, rng: RandomNumberGe
 			var offset_m := frame * Vector3(east, 0.0, -north)
 			var angle := offset_m.length() / radius
 			var d := (at * cos(angle) + offset_m.normalized() * sin(angle)).normalized()
-			var parts := plan.shapes.canyon_parts_at(d, PlanShapes.cell_index(plan.map.cell_of(d)))
+			var parts := plan.shapes.canyon_parts_at(d, plan.map.cell_of_number(d))
 			if parts.x == INF or parts.x > parts.y - GROVE_WALL or not _dry(plan, parts.z):
 				continue
 			if terrain != null and parts.z < plan.sea_level + GROVE_LOOK and not _stands(terrain, d):

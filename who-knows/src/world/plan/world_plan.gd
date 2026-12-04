@@ -2024,7 +2024,7 @@ func _lay_ranges(recipe: WorldRecipe, dirs: PackedVector3Array, canon: PackedInt
 		var todo := PackedInt32Array()
 		var hint := PackedVector3Array()
 		for s in spine.size():
-			var c := PlanShapes.cell_index(map.cell_of(spine[s]))
+			var c := map.cell_of_number(spine[s])
 			if seen[c] != r:
 				seen[c] = r
 				todo.append(c)

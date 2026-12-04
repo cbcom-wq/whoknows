@@ -260,6 +260,23 @@ func cell_number(dir: Vector3) -> int:
 func cell_of(dir: Vector3) -> Vector4i:
 	return CubeSphere.key_for(dir, PLAN_DEPTH)
 
+## How far inside its cell's edges, in cells, a direction lies for cell_number's
+## closed form to give cell_of's cell for certain: the two place a direction
+## within 1e-5 of a cell of each other (8.3e-6 at worst over 400,000 directions,
+## 2026-12-03), so this is a hundred times that.
+const CELL_CLEAR := 1e-3
+
+## The number of the cell `dir` falls in, cell_of's to the bit (as
+## PlanShapes.cell_index numbers it), at about cell_number's cost: its closed form
+## where `dir` lies CELL_CLEAR or more inside its cell's edges, else cell_of's
+## own. For what must stay as cell_of left it and is asked often (CanyonGrove's
+## palms).
+func cell_of_number(dir: Vector3) -> int:
+	var at := _locate(dir)
+	if at.y >= CELL_CLEAR and at.y <= 1.0 - CELL_CLEAR and at.z >= CELL_CLEAR and at.z <= 1.0 - CELL_CLEAR:
+		return _number(int(at.x))
+	return PlanShapes.cell_index(cell_of(dir))
+
 ## The four cells that share an edge with `cell`, across a face's edge too.
 func neighbours(cell: Vector4i) -> Array[Vector4i]:
 	var out: Array[Vector4i] = []

@@ -435,6 +435,13 @@ var _legacy_half := 0.0
 ## This terrain's own fields for the plan's samples (WorldPlan.S_SIZE long): one
 ## per terrain, so one per thread, and none made per height.
 var _fields := PackedFloat64Array()
+## The last canyon_parts_at this terrain asked (_canyon_parts): its direction,
+## cell and answer, one per terrain as _fields is. A ground read at full detail
+## on a canyon's floor asks it twice for the same point, for the ground and then
+## for the height under it.
+var _parts_dir := Vector3.ZERO
+var _parts_cell := -1
+var _parts := Vector4(INF, 0.0, 0.0, 0.0)
 ## A planned desert's: by cell, the kinds of shape listed near it
 ## (PlanShapes.kinds); and the noises of its detail close up, its own: the
 ## plains' roll, the mountains' ridged peaks, the terraces' wander and the sea
@@ -847,7 +854,7 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 		# A kept disc's own over the inner half of its blend, as its heights
 		# are mostly its own there.
 		if plan != null and _kept(d) <= 0.5:
-			return _planned_ground(d, _fields, quad_m, drawn)
+			return _planned_ground(d, quad_m, drawn)
 		return _desert_ground(d, quad_m)
 	var n := _pattern.get_noise_3dv(d * PATTERN_SCALE)
 	match archetype:
@@ -1103,10 +1110,12 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 ## what a noise lookup does. On a coarse chunk (`q`, its quads' metres) each at
 ## the detail a quad can show: the peaks' finer octaves left out, and the dunes,
 ## the terraces, a cliff's face, a spur, a butte and a canyon's walls averaged
-## over SHAPE_QUADS quads (the detail by level note, above).
-func _planned_height(d: Vector3, q := 0.0) -> float:
+## over SHAPE_QUADS quads (the detail by level note, above). With `sampled`
+## (0 or more) _fields already hold `d`'s sample, as this takes it, and `d` falls
+## in cell number `sampled` (_planned_ground's): it is not sampled again.
+func _planned_height(d: Vector3, q := 0.0, sampled := -1) -> float:
 	var f := _fields
-	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
+	var cell := sampled if sampled >= 0 else _map.sample(d, f, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
 	var ground := f[WorldPlan.S_BASE]
 	var shore := f[WorldPlan.S_SHORE]
 	if shore > 0.0:
@@ -1181,12 +1190,21 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 		ground = _butte(d, cell, f[WorldPlan.S_BASE], ground, q)
 	if near & _CANYON_NEAR == 0:
 		return ground
-	var c := plan.shapes.canyon_parts_at(d, cell)
+	var c := _canyon_parts(d, cell)
 	if c.x == INF:
 		return ground
 	if q > 0.0:
 		return minf(ground, c.z + _wall_mean(c.x - c.y, SHAPE_QUADS * q))
 	return minf(ground, c.z + PlanShapes.wall_rise(c.x - c.y))
+
+## plan.shapes.canyon_parts_at(d, cell), asked again only for a point or cell
+## other than the last's: it is pure, so the same to the bit.
+func _canyon_parts(d: Vector3, cell: int) -> Vector4:
+	if d != _parts_dir or cell != _parts_cell:
+		_parts = plan.shapes.canyon_parts_at(d, cell)
+		_parts_dir = d
+		_parts_cell = cell
+	return _parts
 
 ## A planned desert's `ground` at the unit direction `d` in cell number `cell`,
 ## a butte's cell, whose base is `base`, with the butte there if one reaches
@@ -1565,20 +1583,22 @@ func _plan_dunes(f: PackedFloat64Array) -> float:
 ## radius if given) at its detail (_planned_height's), and leaving out bands
 ## narrower than BAND_QUADS quads: a canyon's walls all rock, a cliff's face, a
 ## terrace's riser and a butte's face to the ground round them, the lee faces'
-## dust to the sand.
-func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN) -> StringName:
-	var cell := _map.sample(d, out, WorldPlan.LAND_FIELDS)
+## dust to the sand. Its fields are sampled into _fields, as _planned_height's
+## are, so the heights it asks for read them there (its `sampled`).
+func _planned_ground(d: Vector3, q := 0.0, drawn := NAN) -> StringName:
+	var out := _fields
+	var cell := _map.sample(d, out, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
 	# The ground's height (_planned_height), once it has been worked out.
 	var height := NAN if q <= 0.0 else drawn
 	if _near_kinds[cell] & _CANYON_NEAR != 0:
-		var c := plan.shapes.canyon_parts_at(d, cell)
+		var c := _canyon_parts(d, cell)
 		if c.x < INF:
 			var past := c.x - c.y
 			if past <= 0.0:
 				# The floor, or by a mouth the beach where it lies lower.
 				var floor_h := c.z
 				if floor_h - sea_level <= DAMP_LOOK:
-					floor_h = _planned_height(d) if is_nan(height) else height
+					floor_h = _planned_height(d, 0.0, cell) if is_nan(height) else height
 				if _damp(floor_h):
 					return &"damp"
 				# Green, but for a strip of sand at the walls' foot (left out
@@ -1589,14 +1609,14 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
 			if q > 0.0:
-				if _planned_height(d, q) == c.z + _wall_mean(past, SHAPE_QUADS * q):
+				if _planned_height(d, q, cell) == c.z + _wall_mean(past, SHAPE_QUADS * q):
 					if _WALL_RUN * minf(_WALL_RISER, WorldPlan.CANYON_WALL_LEDGE) < BAND_QUADS * q:
 						return &"rock"
 					var at := past / _WALL_RUN
 					return &"rock" if at - floorf(at) < _WALL_RISER else &"ground_high"
 			else:
 				var cut := c.z + PlanShapes.wall_rise(past)
-				height = _planned_height(d)
+				height = _planned_height(d, 0.0, cell)
 				if height == cut:
 					var step := past / (WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN)
 					return &"rock" if step - floorf(step) < 1.0 - WorldPlan.CANYON_WALL_LEDGE else &"ground_high"
@@ -1615,7 +1635,7 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 					if shore >= line - CLIFF_RUN and (q <= 0.0 or CLIFF_RUN >= BAND_QUADS * q):
 						return &"rock"
 					if is_nan(height):
-						height = _planned_height(d, q)
+						height = _planned_height(d, q, cell)
 					return &"damp" if _damp(height) else &"ground_low"
 		if not under and plateau >= WorldPlan.PLATEAU_FROM:
 			return _terrace_ground(d, plateau, q)
@@ -1623,7 +1643,7 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 			return &"rock"
 	if sea_level > -INF and absf(out[WorldPlan.S_BASE] - sea_level) <= DAMP_LOOK:
 		if is_nan(height):
-			height = _planned_height(d, q)
+			height = _planned_height(d, q, cell)
 		if _damp(height):
 			return &"damp"
 	var stand := _plan_dunes(out)

@@ -130,6 +130,15 @@ var _spur_reach := PackedFloat64Array()
 var _spur_height := PackedFloat64Array()
 var _spur_over := PackedFloat64Array()
 var _spur_first := PackedInt32Array()
+## By canyon path segment, what canyon_parts_at passes over a segment by:
+## canyon i's segment s is entry _canyon_seg_from[i] + s, its middle (its ends'
+## sum, normalised) _canyon_seg_mid and the cosine _canyon_seg_cos of the most
+## a point its walls reach can stand off that middle (_pack_canyons), so a point
+## whose dot with the middle is under it is out of the segment's reach and the
+## segment is passed over with one dot, as asking it would have passed it over.
+var _canyon_seg_from := PackedInt32Array()
+var _canyon_seg_mid := PackedVector3Array()
+var _canyon_seg_cos := PackedFloat64Array()
 
 ## The number of the cell `key` (a node at PLAN_DEPTH).
 static func cell_index(key: Vector4i) -> int:
@@ -235,6 +244,39 @@ func pack_near() -> void:
 		_butte_corners.append_array(b.outline)
 	_butte_from[n] = _butte_corners.size()
 	_pack_spurs()
+	_pack_canyons()
+
+## The radians a canyon segment's reach (_pack_canyons) is widened by, far over
+## the rounding of a 32-bit dot product or angle, so no point the segment's walls
+## reach is ever passed over.
+const CANYON_PRUNE := 1e-3
+
+## Works out each canyon path segment's middle and reach for canyon_parts_at:
+## a point of its chord stands within half the segment's angle of its middle,
+## and its walls reach no farther from that point than the more of its ends'
+## half-widths plus WorldPlan.CANYON_WALL_RUN times the more of their rims
+## (the lerps canyon_parts_at reaches by are never over their ends' more), so
+## no point farther off the middle than the sum, CANYON_PRUNE more, is reached.
+func _pack_canyons() -> void:
+	var n := canyons.size()
+	_canyon_seg_from.resize(n + 1)
+	_canyon_seg_mid.clear()
+	_canyon_seg_cos.clear()
+	var run := WorldPlan.CANYON_WALL_RUN
+	for i in n:
+		_canyon_seg_from[i] = _canyon_seg_mid.size()
+		var c: Dictionary = canyons[i]
+		var path: PackedVector3Array = c.path
+		var half: PackedFloat32Array = c.half_floor
+		var rim: PackedFloat32Array = c.rim
+		for s in path.size() - 1:
+			var a := path[s]
+			var b := path[s + 1]
+			var reach := maxf(half[s], half[s + 1]) + maxf(rim[s], rim[s + 1]) * run
+			var angle := 0.5 * a.angle_to(b) + reach / radius_m + CANYON_PRUNE
+			_canyon_seg_mid.append((a + b).normalized())
+			_canyon_seg_cos.append(cos(minf(angle, PI)))
+	_canyon_seg_from[n] = _canyon_seg_mid.size()
 
 ## Copies the spurs' values spur_m and spur_rise read into their typed arrays.
 func _pack_spurs() -> void:
@@ -453,7 +495,8 @@ func canyon_at(d: Vector3, cell: int) -> Vector3:
 ## in parts: Vector4(metres from its centreline, its floor's half-width there,
 ## its floor's height, its rim over the floor), or Vector4(INF, 0, 0, 0) where
 ## no canyon's walls reach. What a height close up cuts by (WorldTerrain): the
-## metres past the floor's edge are x - y. From any thread; allocates nothing.
+## metres past the floor's edge are x - y. From any thread once pack_near has run;
+## allocates nothing.
 func canyon_parts_at(d: Vector3, cell: int) -> Vector4:
 	var out := Vector4(INF, 0.0, 0.0, 0.0)
 	var lowest := INF
@@ -461,6 +504,15 @@ func canyon_parts_at(d: Vector3, cell: int) -> Vector4:
 	for e in range(_near_from[cell], _near_from[cell + 1]):
 		var i := _near[e] - CANYON * SHAPES
 		if i < 0 or i >= SHAPES:
+			continue
+		# Only segments whose walls may reach `d` are asked (_pack_canyons);
+		# where none may, the canyon is passed over before its record is read.
+		var seg := _canyon_seg_from[i]
+		var first := _near_first[e]
+		var last := _near_last[e]
+		while first <= last and d.dot(_canyon_seg_mid[seg + first]) < _canyon_seg_cos[seg + first]:
+			first += 1
+		if first > last:
 			continue
 		var c: Dictionary = canyons[i]
 		var path: PackedVector3Array = c.path
@@ -473,7 +525,9 @@ func canyon_parts_at(d: Vector3, cell: int) -> Vector4:
 		var at := -1
 		var at_t := 0.0
 		var metres := 0.0
-		for s in range(_near_first[e], _near_last[e] + 1):
+		for s in range(first, last + 1):
+			if d.dot(_canyon_seg_mid[seg + s]) < _canyon_seg_cos[seg + s]:
+				continue
 			var a := path[s]
 			var ab := path[s + 1] - a
 			var t := clampf((d - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
