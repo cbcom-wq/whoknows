@@ -355,7 +355,8 @@ func test_every_range_but_wadoos_mountain_keeps_off_its_disc():
 
 ## Wadoo's mountain (smaller WADIS spec §7, `pins.mountain`): the first range of
 ## a group, 4-5 km in half-width, its flank's foot the pin's 2,400 m from Wadoo's
-## middle (600 m either way keeps the rule), so its nearest spine stands 6-8 km
+## middle (2.0-3.0 km keeps the rule, spec §7: never in the 2 km disc; held
+## to it 2026-12-04, from 1.8 km), so its nearest spine stands 6-8 km
 ## off, nearer than any other range's; it faces Wadoo with an escarpment, no
 ## foothill band on that side.
 func test_wadoos_mountain_is_a_groups_first_range_facing_it():
@@ -374,7 +375,7 @@ func test_wadoos_mountain_is_a_groups_first_range_facing_it():
 	gut.p("Wadoo's mountain: range %d, nearest spine %.0f m, half-width %.0f m, foot %.0f m" % [
 		p.mountain_range, spine_m, g.half_width, spine_m - g.half_width])
 	assert_between(spine_m, 6000.0, 8000.0, "the nearest spine")
-	assert_between(spine_m - g.half_width, 1800.0, 3000.0, "its flank's foot")
+	assert_between(spine_m - g.half_width, 2000.0, 3000.0, "its flank's foot")
 	for i in p.shapes.ranges.size():
 		if i != p.mountain_range:
 			assert_gt(_nearest_on(p.shapes.ranges[i].spine, wadoo).x * radius, spine_m, "range %d is farther" % i)

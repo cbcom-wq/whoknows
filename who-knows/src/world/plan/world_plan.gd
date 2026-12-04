@@ -203,14 +203,15 @@ const PASS_APART := 6000.0
 ## first: those whose opposite way has the most dune ground from the foot out to
 ## MOUNTAIN_VIEW metres (read every MOUNTAIN_VIEW_STEP), so the town looks out
 ## over open dunes the other way. In place of the kept disc's clearance, its
-## flank's foot keeps within MOUNTAIN_FOOT_SLACK of `foot` (_range_miss). Its
+## flank's foot keeps MOUNTAIN_FOOT_SLACK.x nearer or .y farther than `foot`
+## (_range_miss; spec §7: from 2.4 km, 2.0-3.0 km, never in the 2 km disc). Its
 ## crest stands at its middle, the spine's point nearest the place, where the
 ## summits' noise leans to its top over MOUNTAIN_CREST_REACH metres either way
 ## (_spine_heights), so its summit faces the town; no pass dips within
 ## MOUNTAIN_PASS_CLEAR of it (_pass_room). On the place's side its flank has no
 ## foothills: an escarpment (_lay_ranges).
 const MOUNTAIN_HALF_WIDTH := Vector2(4000.0, 4500.0)
-const MOUNTAIN_FOOT_SLACK := 600.0
+const MOUNTAIN_FOOT_SLACK := Vector2(400.0, 600.0)
 const MOUNTAIN_BEARINGS := 72
 const MOUNTAIN_VIEW := 10000.0
 const MOUNTAIN_VIEW_STEP := 250.0
@@ -1669,8 +1670,8 @@ static func _clearance(keep: Dictionary, half_width: float, edge: float) -> floa
 ## ranges already drawn; with a `pin`, within its reach of its place; with
 ## `coast` over 0, an end within `coast` metres of the shore. With a
 ## `mountain` pin (_mountain_pin; the range is its place's mountain), that
-## place's kept disc is not kept clear of: there its flank's foot stands within
-## MOUNTAIN_FOOT_SLACK of the pin's `foot` instead. Once the miss so far reaches
+## place's kept disc is not kept clear of: there its flank's foot stands no more
+## than MOUNTAIN_FOOT_SLACK.x nearer or .y farther than the pin's `foot` instead. Once the miss so far reaches
 ## `cap` it is given back as it stands, no less than `cap` and no more than the
 ## whole: a caller looking for a miss under its best so far learns all it needs
 ## (each rule's miss is at least 0, so the sum only grows), at a fraction of
@@ -1688,7 +1689,8 @@ func _range_miss(recipe: WorldRecipe, spine: PackedVector3Array, size: Vector2, 
 	for keep: Dictionary in recipe.keeps:
 		var spine_m := _spine_angle(spine, keep.dir) * radius
 		if mountain and keep.place == mountain.place:
-			miss += maxf(0.0, absf(spine_m - size.y - mountain.foot) - MOUNTAIN_FOOT_SLACK)
+			var off: float = spine_m - size.y - mountain.foot
+			miss += maxf(0.0, maxf(-off - MOUNTAIN_FOOT_SLACK.x, off - MOUNTAIN_FOOT_SLACK.y))
 		else:
 			miss += maxf(0.0, _clearance(keep, size.y, edge) - spine_m)
 	var mid := spine[spine.size() / 2]

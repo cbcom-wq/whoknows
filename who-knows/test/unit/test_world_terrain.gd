@@ -930,8 +930,12 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 ## mountain (smaller WADIS spec §7), which moved the canyons: of WADIS's six dry
 ## floor points (canyons 1 and 4) one is a pick, canyon 1's point 6, its floor
 ## at its plan floor (86.023) and 40 m past its edge the ground's, under the
-## wall's rise (139.356).
-const PINNED_HEIGHTS := [86.023, 139.138]
+## wall's rise (139.356). Re-pinned 2026-12-04 on six picks again, spread over
+## every third point of the green floors (_green_floors, the sea + 1 m floors
+## too) of canyons 0 to 3: each floor at its plan floor (-39.0, green), each
+## point 40 m past its edge its cut (floor plus wall_rise, rock) or the land
+## under that (-3.484, 11.219), or past canyon 2's short walls the land (-33.982).
+const PINNED_HEIGHTS := [-39.0, 14.259, -39.0, -3.484, -39.0, 14.874, -39.0, -4.727, -39.0, -33.982, -39.0, 11.219]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].
@@ -1047,10 +1051,29 @@ func test_the_walls_keep_their_colours():
 	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"))
 	assert_false(kinds.has(WorldTerrain.CANYON_GREEN), "no green on the walls")
 
+## Each path point of WADIS's canyons whose floor is wide and green (over the
+## sea's damp band, DAMP_BAND.y, by 0.3 m more): [canyon, point, the point's
+## direction]. A floor 1 m over the sea, as a canyon that heads on low ground
+## has its whole length, is one.
+func _green_floors(t: WorldTerrain) -> Array:
+	var out := []
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in range(3, path.size() - 2, 3):
+			if float(c.half_floor[i]) > WorldTerrain.CANYON_FLOOR_SAND * 3.0 					and float(c.floor[i]) - t.plan.sea_level > WorldTerrain.DAMP_BAND.y + 0.3:
+				out.append([n, i, path[i]])
+	return out
+
 func test_heights_are_unchanged():
 	var t := _wadis()
 	var got := []
-	for f: Array in _dry_floors(t).filter(func(f): return f[1] % 3 == 0).slice(0, 6):
+	var floors := _green_floors(t)
+	var picks := []
+	for k in mini(6, floors.size()):
+		picks.append(floors[k * floors.size() / mini(6, floors.size())])
+	gut.p("PICKS %s" % [picks.map(func(f): return [f[0], f[1]])])
+	for f: Array in picks:
 		got.append(snappedf(t.height_at(f[2]), 0.001))
 		got.append(snappedf(t.height_at(_across(t, f[0], f[1], float(t.plan.shapes.canyons[f[0]].half_floor[f[1]]) + 40.0)), 0.001))
 	gut.p("PIN %s" % [got])

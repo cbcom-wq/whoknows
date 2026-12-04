@@ -85,8 +85,15 @@ func test_the_hud_marks_the_beacon_from_far_off() -> void:
 	var m: Dictionary = marker.marks[0]
 	assert_eq(m["kind"], PlaceContacts.KIND)
 	assert_eq(m["mode"], VelocityMarker.Mode.ON_FRAME, "ahead, on screen")
+	# Straight through, the chord from 2 km up to the beacon 40 km round the
+	# curve: 37.9 km on the 27.5 km WADIS (re-pinned 2026-12-04 from 39-42 km,
+	# which the 55 km world's chord gave).
+	var a := _planet.radius + 2000.0
+	var b := beacon.point.minus(_planet.point).length()
+	var chord := sqrt(a * a + b * b - 2.0 * a * b * cos(40000.0 / _planet.radius)) / 1000.0
 	var km := universe.to_engine(beacon.point).length() / 1000.0
-	assert_between(km, 39.0, 42.0, "about 40 km off")
+	assert_almost_eq(km, chord, 0.05, "the chord to the beacon 40 km round the curve")
+	assert_between(km, 37.0, 39.0, "about 38 km off on the 27.5 km WADIS")
 	assert_eq(m["text"], "OASIS %d KM" % roundi(km))
 
 func test_no_beacon_without_one() -> void:
