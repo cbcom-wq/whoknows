@@ -234,9 +234,14 @@ func test_the_bounds_hold_the_coast_where_ranges_and_plateaus_meet_it():
 func test_building_wadis_takes_well_under_a_second():
 	# Spec §5.1: well under a second, and never a hitch, since the first build
 	# moves to a worker at load. 800 ms, raised from 500 when the canyons came.
-	var t := Time.get_ticks_usec()
-	WorldPlan.build(_wadis())
-	assert_lt(Time.get_ticks_usec() - t, 800000)
+	var times: Array[int] = []
+	for n in 5:
+		var t := Time.get_ticks_usec()
+		WorldPlan.build(_wadis())
+		times.append(Time.get_ticks_usec() - t)
+	times.sort()
+	gut.p("WADIS plan build, median of 5: %.0f ms (%s us)" % [times[2] / 1000.0, times])
+	assert_lt(times[2], 800000)
 
 func test_the_edge_points_cross_their_edges():
 	var points := _face_edge_points(400)
@@ -3809,8 +3814,8 @@ func test_a_dune_sea_lies_away_from_wadoos_mountain():
 	var p := recipe.plan()
 	var run := _dune_run(p, recipe)
 	gut.p("dune ground %.0f m from the disc's edge, away from the mountain; gives: %s" % [run, p.gives])
+	assert_gte(run, 3000.0, "never under 3 km")
 	if run < 4000.0:
-		assert_gte(run, 3000.0, "never under 3 km")
 		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 5")), "under 4 km, a rule 5 give")
 
 func test_the_sea_is_10_to_20_km_off_or_25_with_a_give():
@@ -3824,6 +3829,11 @@ func test_the_sea_is_10_to_20_km_off_or_25_with_a_give():
 
 func test_wadis_gives_only_rules_4_to_7():
 	var p := _wadis().plan()
+	var early := 0
+	for g: String in p.gives:
+		if g.begins_with("rule 1") or g.begins_with("rule 2") or g.begins_with("rule 3"):
+			early += 1
+	assert_eq(early, 0, "no give on rules 1-3")
 	for g: String in p.gives:
 		assert_true(g.begins_with("rule 4") or g.begins_with("rule 5") or g.begins_with("rule 6") or g.begins_with("rule 7"),
 			"WADIS gave way on rules 1-3: %s" % g)

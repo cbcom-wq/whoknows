@@ -1441,7 +1441,13 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 		var alongs: Array[PackedFloat64Array] = []
 		for m in members.size():
 			var r := members[m]
-			if best.misses[m] > 0.0:
+			if best.misses[m] > 0.0 and m == 0 and (facing or (to_coast and (pin or mountain))):
+				# Rule 2 (the mountain's foot) or rule 7 (a range runs to the coast) gives way.
+				if facing:
+					gives.append("rule 2: Wadoo's mountain's foot misses its rules by %.0f m" % best.misses[m])
+				else:
+					gives.append("rule 7: no range runs to the coast within its rules, the nearest misses by %.0f m" % best.misses[m])
+			elif best.misses[m] > 0.0:
 				push_error("WorldPlan: no spine for range %d of %s keeps off the sea, its kept discs and the other ranges%s%s%s; kept the nearest miss" % [
 					start + m + 1, recipe.name, " and meets its range pin" if aimed and m == 0 else "",
 					" and stands its mountain pin's foot off" if facing and m == 0 else "",
@@ -1460,6 +1466,7 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 			if facing and m == 0:
 				r["escarpment_toward"] = mountain.dir
 				mountain_range = shapes.ranges.size()
+				_dune_sea(mountain, r.spine, radius)
 			shapes.ranges.append(r)
 	# Each valley's floor, by the later of its two ranges.
 	var vrng := WorldSeed.rng(recipe.seed, &"plan_valleys")
