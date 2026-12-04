@@ -194,3 +194,30 @@ func test_wild_pools_are_shaped_whatever_the_draw():
 	gut.p("the roundest of 200 wild pools: x%.2f" % worst)
 	assert_gte(worst, 1.25, "none of them near round")
 	assert_almost_eq(WildOasis.WATER_LEVEL, -0.12, 1e-9, "the water stands near the shore")
+
+## The near oasis (smaller WADIS spec §8, `pins.oasis`): a wild oasis's middle
+## within 5,000 m of Wadoo, outside its kept disc and off its mountain's flank;
+## else within 8,000 m, with a give (rule 4) recorded.
+func test_a_wild_oasis_stands_near_wadoo_or_the_give_is_recorded():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	var near := INF
+	var near_at := Vector3.ZERO
+	for o: Dictionary in p.wild:
+		var place: PlaceDesign = o.place
+		var m := wadoo.angle_to(place.dir()) * recipe.radius_m
+		if m < near:
+			near = m
+			near_at = place.dir()
+	gut.p("nearest wild oasis %.0f m from Wadoo; gives: %s" % [near, p.gives])
+	assert_lte(near, 8000.0, "a wild oasis within 8 km of Wadoo")
+	if near > 5000.0:
+		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 4")), "past 5 km, a rule 4 give")
+	assert_gt(near, 2400.0, "outside the kept disc and its blend")
+	var f := PackedFloat64Array()
+	f.resize(WorldPlan.S_SIZE)
+	p.sample(near_at, f)
+	assert_eq(f[WorldPlan.S_MOUNTAIN], 0.0, "not on the mountain")
+	assert_eq(f[WorldPlan.S_LIFT], 0.0, "not lifted by a range")
+	assert_eq(f[WorldPlan.S_FOOTHILL], 0.0, "not on the foothills")

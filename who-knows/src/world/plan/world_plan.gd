@@ -564,8 +564,21 @@ const SHORE_MAX := 32
 ## the floor's pull to its mean stay out of the water), each through
 ## WildOasis.make, numbered in that order.
 const WILD_DRY := 5.0
+## The give-way order's limits (smaller WADIS spec §7, §8), metres. Rule 4: the
+## near oasis within OASIS_NEAR of the pinned place, or the best within
+## OASIS_NEAR_GIVE. Rule 5: dune sea DUNE_SEA deep away from the mountain, or
+## DUNE_SEA_GIVE. Rule 6: the shore SHORE_GIVE_MAX off at most.
+const OASIS_NEAR := 5000.0
+const OASIS_NEAR_GIVE := 8000.0
+const DUNE_SEA := 4000.0
+const DUNE_SEA_GIVE := 3000.0
+const SHORE_GIVE_MAX := 25000.0
 
 var dials: PlanDials
+## One line per rule near a pinned place that gave way (smaller WADIS spec §7's
+## give-way order), "rule N: what, and by how much"; empty where every rule held.
+## Written while the plan is built, only read after.
+var gives := PackedStringArray()
 ## Metres above radius of the sea's water: SEA_LEVEL, or -INF with no sea.
 var sea_level := -INF
 var map: PlanMap
@@ -659,18 +672,52 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 ## recipe's stamps, which apply first), so the same on every thread and never
 ## worked out again.
 func _wild_oases(recipe: WorldRecipe, terrain: WorldTerrain) -> void:
+	var near := _near_oasis(recipe, terrain)
 	for site in sites:
 		if wild.size() >= dials.oases:
 			break
-		if site.kind != PlanSite.Kind.OASIS:
+		if site.kind != PlanSite.Kind.OASIS or site == near:
 			continue
-		var o := WildOasis.make(site, recipe.seed, wild.size(), recipe.radius_m)
-		var made: Array[TerrainStamp] = o.stamps
-		if not _dry(terrain, made[0]):
-			continue
-		o["stamps"] = terrain.take_stamps(made)
-		stamps.append_array(o.stamps)
-		wild.append(o)
+		_make_wild(site, recipe, terrain)
+
+## The first wild oasis (rule 4; `pins.oasis`): of the oasis sites within the
+## pin's reach, off the mountain's flank and dry (WILD_DRY), the best within
+## `within` metres of the place, else within OASIS_NEAR_GIVE with a give. It is
+## made as wild oasis 0. Gives its site, or null (no pin, or none fits, with a
+## give recorded).
+func _near_oasis(recipe: WorldRecipe, terrain: WorldTerrain) -> PlanSite:
+	var pin := oasis_pin(recipe)
+	if pin.is_empty():
+		return null
+	for reach: float in [pin.within, OASIS_NEAR_GIVE]:
+		for site in sites:
+			if site.kind != PlanSite.Kind.OASIS:
+				continue
+			var m: float = site.dir.angle_to(pin.dir) * recipe.radius_m
+			if m > reach or not off_flank(site.dir) or not _make_wild(site, recipe, terrain):
+				continue
+			if m > pin.within:
+				gives.append("rule 4: the near oasis stands %.0f m from %s, %.0f m past its %.0f m" % [
+					m, pin.place, m - pin.within, pin.within])
+			return site
+	gives.append("rule 4: no oasis site within %.0f m of %s" % [OASIS_NEAR_GIVE, pin.place])
+	return null
+
+## Makes `site`'s wild oasis, numbered by those made, if its floor is dry.
+## Gives whether it did.
+func _make_wild(site: PlanSite, recipe: WorldRecipe, terrain: WorldTerrain) -> bool:
+	var o := WildOasis.make(site, recipe.seed, wild.size(), recipe.radius_m)
+	var made: Array[TerrainStamp] = o.stamps
+	if not _dry(terrain, made[0]):
+		return false
+	o["stamps"] = terrain.take_stamps(made)
+	stamps.append_array(o.stamps)
+	wild.append(o)
+	return true
+
+## True if `d` is off a range's flank: no S_MOUNTAIN, S_LIFT or S_FOOTHILL there.
+func off_flank(d: Vector3) -> bool:
+	return map.at(S_MOUNTAIN, d) <= 0.0 and map.at(S_LIFT, d) <= 0.0 and map.at(S_FOOTHILL, d) <= 0.0
 
 ## Whether the ground under `floor_stamp`'s flat part, where its level is
 ## sampled, stands WILD_DRY or more over the sea (always, with no sea).
@@ -896,8 +943,14 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 			if miss == 0.0:
 				break
 		if best_miss > 0.0:
-			push_error("WorldPlan: no centre for sea %d of %s fills its share clear of its kept discs%s; kept the nearest miss" % [
-				s + 1, recipe.name, " and of its sea_shore pin" if pin else ""])
+			var near_m: float = best.get("near", INF)
+			if aimed and best_miss < 1e9 and near_m <= SHORE_GIVE_MAX:
+				# Rule 6 gives way: the shore stands past the pin's reach, within the most.
+				gives.append("rule 6: the sea's shore stands %.0f m from %s, %.0f m past its %.0f m" % [
+					near_m, pin.place, near_m - pin.within.y, pin.within.y])
+			else:
+				push_error("WorldPlan: no centre for sea %d of %s fills its share clear of its kept discs%s; kept the nearest miss" % [
+					s + 1, recipe.name, " and of its sea_shore pin" if pin else ""])
 		if best.is_empty():
 			continue
 		shapes.seas.append(best)
@@ -1694,6 +1747,39 @@ static func _lab_canyon_pin(recipe: WorldRecipe) -> Dictionary:
 		return {}
 	return {"place": place, "dir": recipe.pin_places[place], "within": float(within)}
 
+## The design's pin on the near oasis (smaller WADIS spec §8): {"place", "dir",
+## "within": metres from the place to an oasis's middle, at most}, or {} if it
+## pins none (or names no place on this world).
+static func oasis_pin(recipe: WorldRecipe) -> Dictionary:
+	var pins: Variant = recipe.plan_pins.get("pins", {})
+	var pin: Variant = pins.get("oasis") if pins is Dictionary else null
+	if not pin is Dictionary:
+		return {}
+	var place := StringName(str(pin.get("place", "")))
+	var within: Variant = pin.get("within")
+	if not recipe.pin_places.has(place) or not (within is float or within is int):
+		return {}
+	return {"place": place, "dir": recipe.pin_places[place], "within": float(within)}
+
+## Rule 5 (smaller WADIS spec §7): reads the dune ground from the mountain
+## pin's kept disc's edge out on the way opposite the mountain (whose spine is
+## `spine`), every MOUNTAIN_VIEW_STEP, and records a give if it runs less than
+## DUNE_SEA metres.
+func _dune_sea(pin: Dictionary, spine: PackedVector3Array, radius: float) -> void:
+	var top := spine[spine.size() / 2]
+	var toward: Vector3 = (top - pin.dir * pin.dir.dot(top)).normalized()
+	var m: float = pin.disc
+	while m < pin.disc + DUNE_SEA:
+		var a := m / radius
+		var d: Vector3 = (pin.dir * cos(a) - toward * sin(a)).normalized()
+		if map.at(S_DUNES, d) < DUNES_FROM or nearest_shore_m(d) <= 0.0:
+			break
+		m += MOUNTAIN_VIEW_STEP
+	var run: float = m - pin.disc
+	if run < DUNE_SEA:
+		gives.append("rule 5: dune sea away from the mountain runs %.0f m, %.0f m short of %.0f m" % [
+			run, DUNE_SEA - run, DUNE_SEA])
+
 ## The design's pin on its place's mountain (smaller WADIS spec §7; the
 ## MOUNTAIN_ constants): {"place", "dir", "foot": metres from the place to the
 ## foot of the mountain's flank, "toward": the unit tangent at the place toward
@@ -1715,7 +1801,11 @@ static func _mountain_pin(recipe: WorldRecipe) -> Dictionary:
 	var bearing: Variant = pin.get("toward")
 	if bearing is float or bearing is int:
 		toward = _compass(SystemDesign.frame_at(dir, 0.0), deg_to_rad(float(bearing)))
-	return {"place": place, "dir": dir, "foot": float(foot), "toward": toward}
+	var disc := 0.0
+	for keep: Dictionary in recipe.keeps:
+		if keep.place == place:
+			disc = keep.radius
+	return {"place": place, "dir": dir, "foot": float(foot), "toward": toward, "disc": disc}
 
 ## The unit tangent at a place whose frame (SystemDesign.frame_at, x east and z
 ## south) is `frame`, on the compass bearing `bearing` radians (clockwise from
@@ -2915,6 +3005,7 @@ func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
 	_terrain = WorldTerrain.new(recipe, self)
 	var c := draw.lab_canyon(lab, _terrain)
 	if c.is_empty():
+		gives.append("rule 3: no lab canyon with a head within %.0f m of %s, hidden and walkable" % [lab.within, lab.place])
 		return
 	lab_site = c.site
 	c.erase("site")

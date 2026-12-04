@@ -3782,3 +3782,52 @@ func _horizon_feature(t: WorldTerrain, d: Vector3, altitude: float) -> bool:
 			m += HORIZON_STEP
 	return false
 
+
+
+## The give-way order near Wadoo (smaller WADIS spec §7): WorldPlan.gives holds a
+## line "rule N: ..." for each rule that gave way. Dune sea (rule 5): dune ground
+## from the kept disc's edge out on the way opposite the mountain runs 4,000 m, or
+## 3,000 m with a rule 5 give.
+func _dune_run(p: WorldPlan, recipe: WorldRecipe) -> float:
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	var radius := p.shapes.radius_m
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var top := _foot(g.spine, wadoo)
+	var toward := (top - wadoo * wadoo.dot(top)).normalized()
+	var disc := 2000.0
+	var m := disc
+	while m < 20000.0:
+		var a := m / radius
+		var d := (wadoo * cos(a) - toward * sin(a)).normalized()
+		if p.map.at(WorldPlan.S_DUNES, d) < WorldPlan.DUNES_FROM or p.nearest_shore_m(d) <= 0.0:
+			break
+		m += 50.0
+	return m - disc
+
+func test_a_dune_sea_lies_away_from_wadoos_mountain():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var run := _dune_run(p, recipe)
+	gut.p("dune ground %.0f m from the disc's edge, away from the mountain; gives: %s" % [run, p.gives])
+	if run < 4000.0:
+		assert_gte(run, 3000.0, "never under 3 km")
+		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 5")), "under 4 km, a rule 5 give")
+
+func test_the_sea_is_10_to_20_km_off_or_25_with_a_give():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var shore := p.nearest_shore_m(recipe.pin_places[&"oasis"])
+	gut.p("the sea's nearest shore %.0f m; gives: %s" % [shore, p.gives])
+	assert_lte(shore, 25000.0)
+	if shore < 10000.0 or shore > 20000.0:
+		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 6")), "off 10-20 km, a rule 6 give")
+
+func test_wadis_gives_only_rules_4_to_7():
+	var p := _wadis().plan()
+	for g: String in p.gives:
+		assert_true(g.begins_with("rule 4") or g.begins_with("rule 5") or g.begins_with("rule 6") or g.begins_with("rule 7"),
+			"WADIS gave way on rules 1-3: %s" % g)
+
+func test_a_world_with_no_pins_gives_nothing():
+	var r := _desert_with(func(d: PlanDials): return d.sea > 0.0)
+	assert_eq(r.plan().gives.size(), 0)

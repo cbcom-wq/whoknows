@@ -3,7 +3,7 @@
 	"bodies": {
 		"p3": {
 			"tweak": {"name": "WADIS", "radius": 27500, "archetype": "DUNES", "palette": "desert", "atmosphere": "THICK"},
-			"plan": {"sea": 0.15, "seas": 1, "mountains": 0.35, "ranges": 6, "peak": 3000, "plateaus": 0.10, "canyons": 4, "oases": 10, "buttes": 5.0, "open": 0.40, "keep": [{"place": "oasis", "radius": 2000, "blend": 400}], "pins": {"sea_shore": {"place": "oasis", "within": [10000, 20000]}, "mountain": {"place": "oasis", "foot": 2400, "toward": null}, "lab_canyon": {"place": "oasis", "within": 5000}}},
+			"plan": {"sea": 0.15, "seas": 1, "mountains": 0.35, "ranges": 6, "peak": 3000, "plateaus": 0.10, "canyons": 4, "oases": 10, "buttes": 5.0, "open": 0.40, "keep": [{"place": "oasis", "radius": 2000, "blend": 400}], "pins": {"sea_shore": {"place": "oasis", "within": [10000, 20000]}, "mountain": {"place": "oasis", "foot": 2400, "toward": null}, "lab_canyon": {"place": "oasis", "within": 5000}, "oasis": {"place": "oasis", "within": 5000}}},
 			"places": [
 				{"id": "oasis", "name": "OASIS", "lat": -2.16, "lon": -171.97, "heading": 0, "beacon": true}
 			],

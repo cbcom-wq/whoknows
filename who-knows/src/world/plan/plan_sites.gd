@@ -8,6 +8,11 @@ extends RefCounted
 
 var plan: WorldPlan
 
+## The near oasis's candidate sites (WorldPlan.oasis_pin): at most NEAR_CAP, as far
+## apart as any oasis sites.
+const NEAR_SPACING := WorldPlan.OASIS_SPACING
+const NEAR_CAP := 4
+
 func _init(p_plan: WorldPlan) -> void:
 	plan = p_plan
 
@@ -124,7 +129,19 @@ func list(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedFloat32
 					rank[o] = wide[o]
 					shores.append(_sort_key(rank[o], o))
 	var rng := WorldSeed.rng(recipe.seed, &"plan_sites")
-	for site: PlanSite in _pick(oases, rank, wide, dirs, PlanSite.Kind.OASIS, WorldPlan.OASIS_SPACING, plan.dials.oases + WorldPlan.OASIS_EXTRA, radius):
+	# On a world pinning a near oasis (WorldPlan.oasis_pin), the sites within the
+	# most it gives way to are looked at first, kept off the mountain's flank, so
+	# the plan's first wild oasis has somewhere to stand.
+	var seed_sites: Array[PlanSite] = []
+	var pin := WorldPlan.oasis_pin(recipe)
+	if not pin.is_empty():
+		var near_keys := PackedFloat64Array()
+		for key in oases:
+			if WorldPlan._cell_centre(_cell_of_key(key), dirs).angle_to(pin.dir) * radius <= WorldPlan.OASIS_NEAR_GIVE:
+				near_keys.append(key)
+		seed_sites = _pick(near_keys, rank, wide, dirs, PlanSite.Kind.OASIS, NEAR_SPACING, NEAR_CAP, radius, [], true)
+	for site: PlanSite in _pick(oases, rank, wide, dirs, PlanSite.Kind.OASIS, WorldPlan.OASIS_SPACING,
+			plan.dials.oases + WorldPlan.OASIS_EXTRA, radius, seed_sites):
 		site.heading = rng.randf_range(0.0, 360.0)
 		sites.append(site)
 	for site: PlanSite in _pick(shores, rank, wide, dirs, PlanSite.Kind.SHORE, WorldPlan.SHORE_SPACING, WorldPlan.SHORE_MAX, radius):
@@ -257,11 +274,14 @@ static func _cell_of_key(key: float) -> int:
 ## (_site_at), then the best that does and is clear of it, and so on. Listed
 ## best first by rank, with the exact level in place of the cell-wide `wide`.
 func _pick(keys: PackedFloat64Array, rank: PackedFloat32Array, wide: PackedFloat32Array, dirs: PackedVector3Array,
-		kind: PlanSite.Kind, spacing: float, cap: int, radius: float) -> Array[PlanSite]:
+		kind: PlanSite.Kind, spacing: float, cap: int, radius: float, kept: Array[PlanSite] = [],
+		off_flank := false) -> Array[PlanSite]:
 	keys.sort()
 	# Past this cosine two directions are nearer than `spacing` (a hair more).
 	var near := cos(minf(spacing * 1.001 / radius, PI))
-	var out: Array[PlanSite] = []
+	# `kept` sites already stand, counted and kept clear of; `off_flank` asks the
+	# ground clear of a range's flank too.
+	var out: Array[PlanSite] = kept.duplicate()
 	var fields := PackedFloat64Array()
 	fields.resize(WorldPlan.S_SIZE)
 	for key in keys:
@@ -276,6 +296,8 @@ func _pick(keys: PackedFloat64Array, rank: PackedFloat32Array, wide: PackedFloat
 				break
 		if not clear:
 			continue
+		if off_flank and not _off_flank(mid, radius):
+			continue
 		var level := _site_at(mid, c, kind, radius, fields)
 		if level < 0.0:
 			continue
@@ -288,6 +310,15 @@ func _pick(keys: PackedFloat64Array, rank: PackedFloat32Array, wide: PackedFloat
 		out.append(site)
 	out.sort_custom(func(a: PlanSite, b: PlanSite) -> bool: return a.rank < b.rank)
 	return out
+
+## True if `mid` and the ring of points SITE_RADIUS round it stand off a range's flank.
+func _off_flank(mid: Vector3, radius: float) -> bool:
+	if not plan.off_flank(mid):
+		return false
+	for n in 8:
+		if not plan.off_flank(WorldPlan._toward(mid, WorldPlan.SITE_RADIUS / radius, n * TAU / 8.0)):
+			return false
+	return true
 
 ## The level of a site of `kind` at `mid`, the middle of cell number `c`, or -1
 ## if there can be none there: the ground is not what that kind needs (OASIS:
