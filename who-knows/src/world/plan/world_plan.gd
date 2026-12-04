@@ -48,7 +48,10 @@ const S_KEEP := 10
 ## (WorldTerrain.FOOTHILL_MOST of the nearest spine's, less the flank's own
 ## rise), whose hills WorldTerrain draws under it.
 const S_FOOTHILL := 11
-const S_SIZE := 12
+## The metres the ranges lift the base at a corner (S_BASE holds it already):
+## a flank, or a valley's side past it (_lay_ranges); 0 where none does.
+const S_LIFT := 12
+const S_SIZE := 13
 ## The fields land_in reads are among the first this many, S_BASE to
 ## S_MOUNTAIN, so a sample of only these is enough for it.
 const LAND_FIELDS := S_MOUNTAIN + 1
@@ -149,12 +152,25 @@ const GROUP_WANDER_WAVE := 15000.0
 ## into it has any, as KEEP_CLEAR_CELLS), whole from FOOTHILL_KEEP.y.
 const FOOTHILL_SHORE := 1500.0
 const FOOTHILL_KEEP := Vector2(1.5, 3.5)
-## A valley between two neighbours of a group (§6): where their flanks' feet
-## stand farther apart than its floor, drawn from VALLEY_FLOOR metres, the
-## flanks facing each other reach out to it, each by its share of the gap (its
-## half-width's of the two), their lift from MOUNTAINS_FROM down stretched over
-## the longer run (_lay_ranges); the mountains' land stays where it was.
+## A valley between two neighbours of a group (§6) has a floor drawn from
+## VALLEY_FLOOR metres: the flanks facing each other reach out to it, each by
+## its share of the gap (its half-width's of the two), their lift from
+## MOUNTAINS_FROM down stretched over the longer run (_lay_ranges); or, their
+## feet nearer than the floor, falls short of the half-width by its share, at
+## most VALLEY_SQUEEZE of the half-width. The mountains' land stays where it
+## was.
 const VALLEY_FLOOR := Vector2(700.0, 1000.0)
+## ...and never under VALLEY_FLOOR_CELLS of the map's cells: the base is held
+## at their corners, and a floor narrower is lost between them.
+const VALLEY_FLOOR_CELLS := 1.5
+## A valley's floor is where the ranges lift the ground (S_LIFT) under
+## VALLEY_FLAT metres: a flank facing it reaches on past the floor's drawn
+## edge so that it stands VALLEY_FLAT there (_valley_run), its tail under that
+## lying in the floor; the tail at most VALLEY_TAIL_MOST of its run (a low
+## spine's).
+const VALLEY_FLAT := 10.0
+const VALLEY_TAIL_MOST := 0.5
+const VALLEY_SQUEEZE := 0.25
 ## Points either way of a spine's point its flanks' sides are told by
 ## (_flank_normal).
 const FLANK_SMOOTH := 3
@@ -472,9 +488,6 @@ var keeps_cos := 2.0
 var _cell_mid := PackedVector3Array()
 var _cell_term := PackedFloat64Array()
 var _cell_known := PackedByteArray()
-## By corner (k), 1 where a range lifts the base, its flank or a valley's side
-## (_lay_ranges); empty on a world with none.
-var _lifted := PackedByteArray()
 
 static func build(recipe: WorldRecipe) -> WorldPlan:
 	var p := WorldPlan.new()
@@ -1248,7 +1261,7 @@ func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32
 	var floors := PackedFloat64Array()
 	floors.resize(shapes.ranges.size())
 	for r in floors.size():
-		floors[r] = vrng.randf_range(VALLEY_FLOOR.x, VALLEY_FLOOR.y)
+		floors[r] = maxf(vrng.randf_range(VALLEY_FLOOR.x, VALLEY_FLOOR.y), VALLEY_FLOOR_CELLS * edge)
 	_lay_ranges(recipe, dirs, canon, edge, floors)
 
 ## How many ranges each group holds, by group, of `ranges` (§6): RANGE_GROUPS
@@ -1758,8 +1771,12 @@ func _lay_ranges(recipe: WorldRecipe, dirs: PackedVector3Array, canon: PackedInt
 			outer_r[e] = sides[4 * e + 1]
 			past_l[e] = sides[4 * e + 2]
 			past_r[e] = sides[4 * e + 3]
-			out_l[e] = maxf(band if outer_l[e] > 0.0 else 0.0, past_l[e])
-			out_r[e] = maxf(band if outer_r[e] > 0.0 else 0.0, past_r[e])
+			# Its valleys' sides reach farthest where the spine is lowest
+			# (_valley_reach): the lowest of it and its neighbours, between
+			# which its segments' corners lie.
+			var low := minf(tall[e], minf(tall[maxi(e - 1, 0)], tall[mini(e + 1, spine.size() - 1)]))
+			out_l[e] = maxf(band if outer_l[e] > 0.0 else 0.0, _valley_reach(half, past_l[e], low) if outer_l[e] < 1.0 else 0.0)
+			out_r[e] = maxf(band if outer_r[e] > 0.0 else 0.0, _valley_reach(half, past_r[e], low) if outer_r[e] < 1.0 else 0.0)
 			most = maxf(most, maxf(out_l[e], out_r[e]))
 		var far := (half + most + edge) / radius
 		# By segment: its chord, and the chord's square.
@@ -1943,8 +1960,8 @@ func _lay_ranges(recipe: WorldRecipe, dirs: PackedVector3Array, canon: PackedInt
 						else:
 							past = lerpf(past_l[at_s], past_l[at_s + 1], at_t)
 							outer = lerpf(outer_l[at_s], outer_l[at_s + 1], at_t)
-						if past > 0.0:
-							var run := 1.0 - minf((metres - 0.5 * half) / (0.5 * half + past), 1.0)
+						if outer < 1.0:
+							var run := 1.0 - minf((metres - 0.5 * half) / _valley_run(half, past, height, 1.0 - outer), 1.0)
 							rise = 0.25 * height * run * run
 						if outer > 0.0 and metres < half + band:
 							hill[k] = maxf(hill[k], WorldTerrain.FOOTHILL_MOST * height * outer \
@@ -1984,10 +2001,26 @@ func _lay_ranges(recipe: WorldRecipe, dirs: PackedVector3Array, canon: PackedInt
 	map.set_at(S_MOUNTAIN, touched, weight)
 	map.set_at(S_BASE, raised, lift, true)
 	map.set_at(S_FOOTHILL, hills, hill)
-	# Which corners a range lifts (PlanButtes keeps off them), every copy.
-	_lifted.resize(count)
-	_lifted.fill(0)
-	map.mark_at(raised, _lifted)
+	map.set_at(S_LIFT, raised, lift)
+
+## The run, metres from half its half-width `half` out, over which a flank
+## facing a valley falls from a quarter of its spine's height `height` to
+## nothing as (1 - t)^2, reaching `past` metres past its half-width (short of
+## it if less than 0) to the valley's drawn floor: so long that it stands
+## VALLEY_FLAT over the floor there (1 - t is 2 sqrt(VALLEY_FLAT / height) at
+## its end, at most VALLEY_TAIL_MOST), and the ground the ranges lift under
+## VALLEY_FLAT is the drawn floor whatever the spine's height; the tail
+## eased in by the flank's `inner` share (1 facing a valley), so it meets its
+## plain profile where it stops facing one. Pure.
+static func _valley_run(half: float, past: float, height: float, inner: float) -> float:
+	var tail := minf(2.0 * sqrt(VALLEY_FLAT / maxf(height, VALLEY_FLAT)), VALLEY_TAIL_MOST) * inner
+	return (0.5 * half + past) / (1.0 - tail)
+
+## How far past its half-width `half` a flank facing a valley lifts the
+## ground at all, `past` metres to the drawn floor, on a spine of `height`
+## (its lowest). Pure.
+static func _valley_reach(half: float, past: float, height: float) -> float:
+	return maxf(_valley_run(half, past, height, 1.0) - 0.5 * half, 0.0)
 
 ## The unit normal to `spine` at its point k that tells its flanks apart (§6):
 ## square to its heading over FLANK_SMOOTH points either way, so a kink or a
@@ -2002,14 +2035,17 @@ static func _flank_normal(spine: PackedVector3Array, k: int) -> Vector3:
 ## on the side its normal (_flank_normal) points away from that is outer, and
 ## the share on the side it points to; then on each side in
 ## that order, the metres its lift reaches past its half-width toward a valley's
-## floor. A flank is inner (no foothills) where a neighbour of its group (one
+## floor (less than 0 where it ends short of it, the floor nearer). A flank is
+## inner (no foothills) where a neighbour of its group (one
 ## drawn beside it, or it beside) lies across from the point: the neighbour's
 ## nearest point is not one of its ends, or the point lies past that end by
 ## less than FOOTHILL_BAND.y (a valley's mouth, open before the hills begin),
 ## easing out over the neighbour's half-width more. There the flank
 ## reaches out by its share (its half-width's of the two) of how far the
 ## neighbours' feet stand apart past the valley's floor (`floors`, by the
-## later of the two), as much as it lies across.
+## later of the two), as much as it lies across; or, the feet nearer than the
+## floor, falls short by its share of that, at most VALLEY_SQUEEZE of its
+## half-width. Of two neighbours on one side, the nearer draws its valley.
 func _flank_sides(floors: PackedFloat64Array) -> Array[PackedFloat32Array]:
 	var radius := shapes.radius_m
 	var out: Array[PackedFloat32Array] = []
@@ -2025,6 +2061,11 @@ func _flank_sides(floors: PackedFloat64Array) -> Array[PackedFloat32Array]:
 			sides[4 * s + 1] = 1.0
 			sides[4 * s + 2] = 0.0
 			sides[4 * s + 3] = 0.0
+		# By point and side, the nearest neighbour across so far (radians):
+		# it alone draws that side's valley.
+		var nearest := PackedFloat64Array()
+		nearest.resize(2 * n)
+		nearest.fill(INF)
 		for o in shapes.ranges.size():
 			var h: Dictionary = shapes.ranges[o]
 			if o == r or h.group != g.group or (h.beside != r and g.beside != o):
@@ -2035,29 +2076,39 @@ func _flank_sides(floors: PackedFloat64Array) -> Array[PackedFloat32Array]:
 			var last := other.size() - 2
 			var before := -_heading_at(other, 0)
 			var after := _heading_at(other, other.size() - 1)
-			# The nearest segment, walked to from the last point's.
-			var at := 0
-			var best := INF
-			for s in last + 1:
-				var a := _segment_angle(other, s, spine[0])
-				if a < best:
-					best = a
-					at = s
+			# By segment, half its angle: none of it is nearer a point than
+			# the nearer of its ends less that.
+			var halves := PackedFloat64Array()
+			halves.resize(last + 1)
+			for e in last + 1:
+				halves[e] = 0.5 * other[e].angle_to(other[e + 1])
+			var ends := PackedFloat64Array()
+			ends.resize(other.size())
 			for s in n:
 				var p := spine[s]
-				best = _segment_angle(other, at, p)
-				while at > 0:
-					var a := _segment_angle(other, at - 1, p)
-					if a >= best:
-						break
-					best = a
-					at -= 1
-				while at < last:
-					var a := _segment_angle(other, at + 1, p)
-					if a >= best:
-						break
-					best = a
-					at += 1
+				# The nearest segment, of all of them (a walk from the last
+				# point's stops in a wiggle of the other's spine, far from
+				# it): from those by the nearest point, the rest tried only
+				# where they could be nearer.
+				var near_end := 0
+				for e in other.size():
+					ends[e] = p.angle_to(other[e])
+					if ends[e] < ends[near_end]:
+						near_end = e
+				var at := maxi(near_end - 1, 0)
+				var best := _segment_angle(other, at, p)
+				if near_end > 0 and near_end <= last:
+					var a := _segment_angle(other, near_end, p)
+					if a < best:
+						best = a
+						at = near_end
+				for e in last + 1:
+					if minf(ends[e], ends[e + 1]) - halves[e] >= best:
+						continue
+					var a := _segment_angle(other, e, p)
+					if a < best:
+						best = a
+						at = e
 				var a0 := other[at]
 				var ab := other[at + 1] - a0
 				var t := clampf((p - a0).dot(ab) / ab.length_squared(), 0.0, 1.0)
@@ -2072,9 +2123,11 @@ func _flank_sides(floors: PackedFloat64Array) -> Array[PackedFloat32Array]:
 					continue
 				var side := 1 if (q - p).dot(_flank_normal(spine, s)) > 0.0 else 0
 				sides[4 * s + side] = minf(sides[4 * s + side], 1.0 - across)
+				if best >= nearest[2 * s + side]:
+					continue
+				nearest[2 * s + side] = best
 				var gap := best * radius - half - other_half - floor_m
-				if gap > 0.0:
-					sides[4 * s + 2 + side] = maxf(sides[4 * s + 2 + side], across * gap * half / (half + other_half))
+				sides[4 * s + 2 + side] = maxf(across * gap * half / (half + other_half), -VALLEY_SQUEEZE * half)
 		out.append(sides)
 	return out
 

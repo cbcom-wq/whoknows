@@ -156,7 +156,7 @@ func _fits(b: Dictionary, recipe: WorldRecipe, dirs: PackedVector3Array, cv: Arr
 
 ## True if a butte may reach into cell `c`: no canyon is listed near it, and at
 ## each of its corners (by `cv`, the map's corner values) there is no range's or
-## plateau's weight, no range lifts the base (a valley's side, WorldPlan._lifted),
+## plateau's weight, no range lifts the base (a valley's side, S_LIFT),
 ## no foothills stand and the water is BUTTE_SHORE metres or more away. So its
 ## ground is open, dunes or plains past any beach, with nothing on it but a
 ## butte. Worked out once a cell.
@@ -166,12 +166,12 @@ func _open_cell(c: int, cv: Array[PackedFloat32Array]) -> bool:
 		var plateau := cv[WorldPlan.S_PLATEAU]
 		var shore := cv[WorldPlan.S_SHORE]
 		var hills := cv[WorldPlan.S_FOOTHILL]
-		var lifted := plan._lifted
+		var lifted := cv[WorldPlan.S_LIFT]
 		var k := WorldPlan._first_corner(c)
 		var up := PlanMap.SIDE
 		var open := _canyon_near[c] == 0
 		for corner in [k, k + 1, k + up, k + up + 1]:
 			open = open and mountain[corner] == 0.0 and plateau[corner] == 0.0 and shore[corner] >= WorldPlan.BUTTE_SHORE \
-				and hills[corner] == 0.0 and (lifted.is_empty() or lifted[corner] == 0)
+				and hills[corner] == 0.0 and lifted[corner] == 0.0
 		_open[c] = 1 if open else 2
 	return _open[c] == 1

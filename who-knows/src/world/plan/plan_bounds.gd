@@ -11,13 +11,13 @@ var plan: WorldPlan
 func _init(p_plan: WorldPlan) -> void:
 	plan = p_plan
 
-## The map's base, shore, dunes, mountain, plateau and foothill fields by corner
-## (by k), indexed by field; the others are empty.
+## The map's base, shore, dunes, mountain, plateau, foothill and lift fields by
+## corner (by k), indexed by field; the others are empty.
 static func corner_values(map: PlanMap) -> Array[PackedFloat32Array]:
 	var out: Array[PackedFloat32Array] = []
 	out.resize(WorldPlan.S_SIZE)
 	for field in [WorldPlan.S_BASE, WorldPlan.S_SHORE, WorldPlan.S_DUNES, WorldPlan.S_MOUNTAIN, WorldPlan.S_PLATEAU,
-			WorldPlan.S_FOOTHILL]:
+			WorldPlan.S_FOOTHILL, WorldPlan.S_LIFT]:
 		out[field] = map.values_of(field)
 	return out
 

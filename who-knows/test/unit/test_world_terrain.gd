@@ -924,8 +924,10 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 ## third time that day for the foothills and valleys: the five stand as they
 ## were, and a sixth pick has come (its floor as low as the first's; 40 m past
 ## its edge the ground stands under the wall's rise, so the point is the
-## ground's).
-const PINNED_HEIGHTS := [-20.746, 32.588, -20.746, 32.587, 92.526, 145.859, 92.526, 146.085, 51.528, 104.862, -20.746, 31.279]
+## ground's). Re-pinned 2026-12-03 for the valleys' floors drawn to their
+## width: the five stand as they were, and the sixth is gone again (its canyon
+## point no longer one of _dry_floors').
+const PINNED_HEIGHTS := [-20.746, 32.588, -20.746, 32.587, 92.526, 145.859, 92.526, 146.085, 51.528, 104.862]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].

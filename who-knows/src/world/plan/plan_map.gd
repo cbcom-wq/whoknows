@@ -107,17 +107,6 @@ func set_at(field: int, which: PackedInt32Array, values: PackedFloat32Array, add
 		else:
 			_values[at] = value
 
-## Marks 1 in `out` (a byte by k) each corner k of `which` and every copy of it.
-func mark_at(which: PackedInt32Array, out: PackedByteArray) -> void:
-	for k in which:
-		var i := k % SIDE
-		var j := (k / SIDE) % SIDE
-		if i == 0 or j == 0 or i == CELLS or j == CELLS:
-			for c: int in _copies[k]:
-				out[c] = 1
-		else:
-			out[k] = 1
-
 ## Sets `field` at every corner from `values` (by k), as set_corner would one
 ## corner at a time in k's order: a corner on a face's edge takes, at every
 ## copy, the value of its last copy's k. In one go, for a field worked out at
