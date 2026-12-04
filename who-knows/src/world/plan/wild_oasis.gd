@@ -83,6 +83,12 @@ const RUIN_FROM := Vector2(0.8, 1.6)
 const RUIN_RUBBLE := Vector2i(1, 3)
 const RUIN_SPREAD := Vector2(3.0, 7.0)
 const RUIN_BRICKS := Vector2i(14, 36)
+## The most metres anything of a wild oasis reaches from its middle: its floor's
+## blend at the widest draw. Its palms keep to the green, and its ruins stand
+## well inside the floor (RUIN_FROM of the green, then a few legs). What keeps
+## clear of a wild oasis, or of which one keeps clear (the lab's site,
+## PlanSites.clear_of_lab), keeps this far from its middle.
+const REACH := GREEN_RADIUS.y + FLOOR_PAST.y + FLOOR_EDGE
 
 ## The oasis numbered `k` of the world seeded `world_seed`, on `site`, on a world
 ## `world_radius` metres round: {"place": its PlaceDesign, "stamps": its

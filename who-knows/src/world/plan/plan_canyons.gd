@@ -148,14 +148,18 @@ func branch(mains: int) -> Dictionary:
 
 ## The lab's canyon for `pin` (WorldPlan._lab_canyon_pin; the LAB_ constants,
 ## smaller WADIS spec §7): a canyon record as canyon() makes, its mouth &"basin",
-## with "lab" true, cut into the flank of the pin's place's mountain
-## (plan.mountain_range); {} with an error where there is no mountain or no
-## head. From each of _lab_heads' heads in turn, highest first, its candidates
-## (_lab_candidates) that look to miss none of its rules are drawn whole
-## (_lab_shape), lowest walls first, at most WorldPlan.LAB_TRIES a head: the
-## first that misses none once drawn is taken. Else the nearest miss, drawn or
-## not, with an error. Draws nothing from rng.
-func lab_canyon(pin: Dictionary) -> Dictionary:
+## with "lab" true and "site" its lab site (a PlanSite of kind LAB, or null),
+## cut into the flank of the pin's place's mountain (plan.mountain_range); {}
+## with an error where there is no mountain or no head. `terrain` is the plan's
+## as it stands, the canyons before this one cut in. From each of _lab_heads'
+## heads in turn, highest first, its candidates (_lab_candidates) that look to
+## miss none of its rules are drawn whole (_lab_shape), lowest walls first, at
+## most WorldPlan.LAB_TRIES a head: the first that misses none once drawn, and
+## is hidden from the place's pad and a walk from its kept disc (_lab_reach),
+## is taken. Else the nearest miss, drawn or not, with an error: the lab's
+## canyon gives way to the kept disc and the mountain (spec §7's order), and
+## says so. Draws nothing from rng.
+func lab_canyon(pin: Dictionary, terrain: WorldTerrain) -> Dictionary:
 	if plan.mountain_range < 0:
 		push_error("WorldPlan: %s pins a lab canyon by a place with no mountain" % recipe.name)
 		return {}
@@ -163,9 +167,11 @@ func lab_canyon(pin: Dictionary) -> Dictionary:
 	if heads.is_empty():
 		push_error("WorldPlan: no head for the lab canyon of %s on its mountain's flank" % recipe.name)
 		return {}
+	var eye := _lab_eye(pin)
 	var best := {}
 	var best_miss := INF
 	var nearest: Array = []
+	var hidden_walk := false
 	for head in heads:
 		var ranked := _lab_candidates(head, pin.dir)
 		if nearest.is_empty() or ranked[0][0].x < nearest[0].x:
@@ -176,18 +182,123 @@ func lab_canyon(pin: Dictionary) -> Dictionary:
 			var shape := _lab_shape(r[1])
 			var missed: float = r[2] + miss(shape) + shape.get("unsettled", 0) * WorldPlan.LAB_STEP
 			if missed == 0.0:
-				shape["lab"] = true
-				return shape
-			if missed < best_miss:
+				var site := _lab_reach(shape, terrain, pin, eye)
+				if site != null:
+					shape.erase("unsettled")
+					shape["lab"] = true
+					shape["site"] = site
+					return shape
+				hidden_walk = true
+			elif missed < best_miss:
 				best = shape
 				best_miss = missed
 	if best.is_empty() or nearest[0].x < best_miss:
 		best = _lab_shape(nearest[1])
 		best_miss = nearest[2] + miss(best) + best.get("unsettled", 0) * WorldPlan.LAB_STEP
-	push_error("WorldPlan: no lab canyon of %s keeps its rules (its walls clear of the kept discs and the other canyons, on land, its mouth at the mountain's foot, its rim settled); kept the nearest miss, by %.0f m" % [
-		recipe.name, best_miss])
+	if hidden_walk:
+		push_error("WorldPlan: no lab canyon of %s that keeps its rules is hidden from its pad and a walk from its kept disc; kept the nearest miss, by %.0f m" % [
+			recipe.name, best_miss])
+	else:
+		push_error("WorldPlan: no lab canyon of %s keeps its rules (its walls clear of the kept discs and the other canyons, on land, its mouth at the mountain's foot, its rim settled); kept the nearest miss, by %.0f m" % [
+			recipe.name, best_miss])
 	best["lab"] = true
+	best["site"] = PlanSites.lab_site_of(best, _cut_ground(best, terrain), radius)
 	return best
+
+## The lab site of canyon `c` (PlanSites.lab_site_of), if its first
+## WorldPlan.LAB_HIDDEN metres are hidden from `eye` and a walk reaches the site
+## from the pin's kept disc; else null. Over `terrain` with `c` cut in
+## (_cut_ground). Hidden: no point of its centreline every LAB_HIDDEN_STEP
+## metres, LAB_SEEN_AT over the floor, is seen from LAB_EYE over `eye`, each
+## found hidden by a point of the ground (PlanReach.blocker) standing
+## LAB_HIDE_SPARE over the line of sight, every LAB_SIGHT_STRIDE'th point of it
+## read (what the plan puts down after the search, its buttes and oases, may
+## change the ground a little; a point that may be seen is taken as seen). A
+## walk: PlanReach.route from the kept disc's edge on the bearing to the site's
+## open floor (_lab_start) to that floor's middle, stepping from at most
+## LAB_WALK_CELLS cells.
+func _lab_reach(c: Dictionary, terrain: WorldTerrain, pin: Dictionary, eye: Vector3) -> PlanSite:
+	var height := _cut_ground(c, terrain)
+	var path: PackedVector3Array = c.path
+	var hint := -1.0
+	for k in roundi(WorldPlan.LAB_HIDDEN / WorldPlan.LAB_HIDDEN_STEP) + 1:
+		var at := path_at(path, k * WorldPlan.LAB_HIDDEN_STEP, radius)
+		hint = PlanReach.blocker(height, radius, eye, WorldPlan.LAB_EYE, at, WorldPlan.LAB_SEEN_AT,
+			WorldPlan.LAB_SIGHT_STRIDE, WorldPlan.LAB_HIDE_SPARE, hint)
+		if hint < 0.0:
+			return null
+	var site := PlanSites.lab_site_of(c, height, radius)
+	if site == null:
+		return null
+	var route := PlanReach.route(height, radius, _lab_start(pin, site.sky_centre), site.sky_centre,
+		PlanReach.WALK_GRID, PlanReach.WALK_STEEPEST, PlanReach.WALK_STRETCH, WorldPlan.LAB_WALK_CELLS)
+	return site if not route.is_empty() else null
+
+## The ground of `terrain` with canyon `c` cut in (cut_at), as a function of a
+## unit direction: `c` is not yet in the plan's shapes, so the terrain has not
+## got it; no canyon of the plan's reaches it (its cells are its own).
+func _cut_ground(c: Dictionary, terrain: WorldTerrain) -> Callable:
+	var path: PackedVector3Array = c.path
+	var half: PackedFloat32Array = c.half_floor
+	var rim: PackedFloat32Array = c.rim
+	# A cap holding every point its walls reach: past it, the terrain's own.
+	var middle := Vector3.ZERO
+	for d in path:
+		middle += d
+	middle = middle.normalized()
+	var widest := 0.0
+	for k in path.size():
+		widest = maxf(widest, middle.angle_to(path[k]) + (half[k] + rim[k] * WorldPlan.CANYON_WALL_RUN) / radius)
+	var reach := cos(minf(widest + PlanShapes.CANYON_PRUNE, PI))
+	var r := radius
+	return func(d: Vector3) -> float:
+		var h := terrain.height_at(d)
+		if d.dot(middle) < reach:
+			return h
+		return minf(h, PlanCanyons.cut_at(c, d, r))
+
+## The eye the lab's canyon hides from (the smaller WADIS spec §7): the middle
+## of the pad stamp (ground &"pad") nearest `pin`'s place within its kept disc,
+## or the place itself.
+func _lab_eye(pin: Dictionary) -> Vector3:
+	var place: Vector3 = pin.dir
+	var out := place
+	var near := _lab_keep(place)
+	for s: TerrainStamp in recipe.stamps:
+		var d := s.centre.normalized()
+		if s.ground == &"pad" and d.angle_to(place) * radius < near:
+			near = d.angle_to(place) * radius
+			out = d
+	return out
+
+## Where a walk to the lab sets out for `to` (the smaller WADIS spec §7): the
+## edge of `pin`'s place's kept disc on the bearing from the place to `to`.
+func _lab_start(pin: Dictionary, to: Vector3) -> Vector3:
+	var place: Vector3 = pin.dir
+	var a := _lab_keep(place) / radius
+	return (place * cos(a) + (to - place * place.dot(to)).normalized() * sin(a)).normalized()
+
+## The radius of the kept disc nearest `place`, metres (0 with none).
+func _lab_keep(place: Vector3) -> float:
+	var out := 0.0
+	var near := INF
+	for keep: Dictionary in recipe.keeps:
+		if place.angle_to(keep.dir) < near:
+			near = place.angle_to(keep.dir)
+			out = keep.radius
+	return out
+
+## The point `metres` along `path` (unit directions, a world of `radius`) from its
+## first point, on the great circle between the two path points either side;
+## its last point past its end.
+static func path_at(path: PackedVector3Array, metres: float, radius: float) -> Vector3:
+	var walked := 0.0
+	for s in path.size() - 1:
+		var length := path[s].angle_to(path[s + 1]) * radius
+		if walked + length >= metres:
+			return path[s].slerp(path[s + 1], (metres - walked) / length if length > 0.0 else 0.0)
+		walked += length
+	return path[path.size() - 1]
 
 ## The lab canyon down `path` (_lab_candidates'), drawn whole (_shape): its
 ## floor CANYON_DEPTH.x under the base, easing to the base over its last
@@ -302,14 +413,50 @@ func _lab_candidates(head: Vector3, place: Vector3) -> Array:
 	out.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
 	return out
 
-## The heads the lab's canyon may set out from, highest first: on the great
-## circle from `pin`'s place toward its mountain's spine, WorldPlan.LAB_HEAD_SPARE
-## short of the pin's `within` from the place, then LAB_HEAD_STEP lower each,
-## WorldPlan.LAB_HEADS of them, short of the spine. Toward the middle of the gap
-## between two neighbouring spurs on the place's side of the spine (by their
-## metres along it) whose middle is nearest the place, so the head is cut into
-## the hollow between them; with fewer than two spurs there, toward the spine's
-## point nearest the place, into the fold below it.
+## The ground canyon `c` (a record as shape_of makes) cuts to at the unit
+## direction `d` on a world of `radius`, metres above the radius: its floor and
+## its stepped walls' rise there (PlanShapes.wall_rise), at the nearest point of
+## its path whose walls reach `d`, as PlanShapes.canyon_parts_at picks it and
+## WorldTerrain cuts by it; INF where its walls do not reach. With no other canyon
+## near, the ground with `c` cut in is the less of the ground without it and this.
+static func cut_at(c: Dictionary, d: Vector3, radius: float) -> float:
+	var path: PackedVector3Array = c.path
+	var half: PackedFloat32Array = c.half_floor
+	var rim: PackedFloat32Array = c.rim
+	var run := WorldPlan.CANYON_WALL_RUN
+	var best := INF
+	var at := -1
+	var at_t := 0.0
+	var metres := 0.0
+	for s in path.size() - 1:
+		var a := path[s]
+		var ab := path[s + 1] - a
+		var t := clampf((d - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var q := a + ab * t
+		var gap := d.distance_squared_to(q)
+		if gap < best:
+			var m := d.angle_to(q) * radius
+			if m <= lerpf(half[s], half[s + 1], t) + lerpf(rim[s], rim[s + 1], t) * run:
+				best = gap
+				at = s
+				at_t = t
+				metres = m
+	if at < 0:
+		return INF
+	var bed: PackedFloat32Array = c.floor
+	return lerpf(bed[at], bed[at + 1], at_t) + PlanShapes.wall_rise(metres - lerpf(half[at], half[at + 1], at_t))
+
+## The heads the lab's canyon may set out from, a gap at a time and highest
+## first in each: on the great circle from `pin`'s place toward its mountain's
+## spine, WorldPlan.LAB_HEAD_SPARE short of the pin's `within` from the place,
+## then LAB_HEAD_STEP lower each, WorldPlan.LAB_HEADS of them, short of the spine.
+## Toward the middle of a gap between two neighbouring spurs on the place's side
+## of the spine (by their metres along it), so the head is cut into the hollow
+## between them: of the WorldPlan.LAB_GAPS gaps whose middles are nearest the
+## place, those beside the nearest first, nearest first, then the nearest (the gap
+## facing the place mostly lies in its sight; one beside it may lie behind a
+## spur). With fewer than two spurs there, toward the spine's point
+## nearest the place, into the fold below it.
 func _lab_heads(pin: Dictionary) -> PackedVector3Array:
 	var place: Vector3 = pin.dir
 	var g: Dictionary = plan.shapes.ranges[plan.mountain_range]
@@ -325,20 +472,27 @@ func _lab_heads(pin: Dictionary) -> PackedVector3Array:
 		if spur.range == plan.mountain_range and spur.side == side:
 			spurs.append(spur.along)
 	spurs.sort()
-	var ab := spine[s + 1] - spine[s]
-	var top := (spine[s] + ab * clampf((place - spine[s]).dot(ab) / ab.length_squared(), 0.0, 1.0)).normalized()
-	var nearest := INF
+	# Each gap's middle as Vector2(radians from the place, the gap): nearest first.
+	var gaps: Array[Vector2] = []
 	for i in spurs.size() - 1:
-		var mid := _spine_at(spine, along, 0.5 * (spurs[i] + spurs[i + 1]))
-		if mid.angle_to(place) < nearest:
-			nearest = mid.angle_to(place)
-			top = mid
-	var way := (top - place * place.dot(top)).normalized()
+		gaps.append(Vector2(_spine_at(spine, along, 0.5 * (spurs[i] + spurs[i + 1])).angle_to(place), i))
+	gaps.sort()
+	gaps = gaps.slice(0, WorldPlan.LAB_GAPS)
+	if gaps.size() > 1:
+		gaps.append(gaps.pop_front())
+	var tops := PackedVector3Array()
+	for gap in gaps:
+		tops.append(_spine_at(spine, along, 0.5 * (spurs[int(gap.y)] + spurs[int(gap.y) + 1])))
+	if tops.is_empty():
+		var ab := spine[s + 1] - spine[s]
+		tops.append((spine[s] + ab * clampf((place - spine[s]).dot(ab) / ab.length_squared(), 0.0, 1.0)).normalized())
 	var out := PackedVector3Array()
-	for h in WorldPlan.LAB_HEADS:
-		var m: float = pin.within - WorldPlan.LAB_HEAD_SPARE - h * WorldPlan.LAB_HEAD_STEP
-		if m > 0.0 and m < top.angle_to(place) * radius:
-			out.append((place * cos(m / radius) + way * sin(m / radius)).normalized())
+	for top in tops:
+		var way := (top - place * place.dot(top)).normalized()
+		for h in WorldPlan.LAB_HEADS:
+			var m: float = pin.within - WorldPlan.LAB_HEAD_SPARE - h * WorldPlan.LAB_HEAD_STEP
+			if m > 0.0 and m < top.angle_to(place) * radius:
+				out.append((place * cos(m / radius) + way * sin(m / radius)).normalized())
 	return out
 
 ## The point `at` metres along `spine` (whose metres along by point are

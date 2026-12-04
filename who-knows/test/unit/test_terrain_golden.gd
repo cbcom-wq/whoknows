@@ -78,6 +78,28 @@ func test_wadoo_keeps_its_ground_to_the_bit():
 		assert_eq(t.height_at(now, 0.0), kept)
 		assert_almost_eq(t.height_at(now), _f(s[3]), WADOO_GOLDEN_MM)
 
+## WADIS as it is, every pin of its design in (its ranges, its mountain, the lab's
+## canyon and site, which the plan builds a terrain mid-way to find): Wadoo's kept
+## ground is still the stored ground, at the same points and to the same
+## WADOO_GOLDEN_MM.
+func test_wadoo_keeps_its_ground_with_the_lab_s_canyon_in():
+	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
+	var p := r.plan()
+	assert_gte(p.mountain_range, 0, "Wadoo's mountain")
+	assert_gte(p.lab_canyon, 0, "the lab's canyon")
+	assert_not_null(p.lab_site, "the lab's site")
+	var t := WorldTerrain.new(r)
+	var wadoo: Vector3 = r.pin_places[&"oasis"]
+	var frame := WorldTerrain.kept_frame(SystemDesign.frame_at(wadoo, 0.0))
+	var samples: Array = _golden().wadoo
+	assert_gt(samples.size(), 0)
+	for s: Array in samples:
+		var m := WorldTerrain.metres_off(Vector3(_f(s[0]), _f(s[1]), _f(s[2])), frame, r.ground_radius_m)
+		var now := WorldTerrain.dir_off(m[0], m[1], frame, r.radius_m)
+		assert_lt(now.angle_to(wadoo) * r.radius_m, 2000.01, "inside the kept disc")
+		assert_almost_eq(t.height_at(now), _f(s[3]), WADOO_GOLDEN_MM)
+		assert_almost_eq(t.height_at(now, 0.0), _f(s[3]), WADOO_GOLDEN_MM)
+
 func test_wadis_is_half_across():
 	var recipe := SystemRecipe.from_seed(1337).body(&"p3").recipe
 	assert_eq(recipe.radius_m, 27500.0)

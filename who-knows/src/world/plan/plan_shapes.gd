@@ -96,7 +96,7 @@ var _near_from := PackedInt32Array()
 var _near := PackedInt32Array()
 var _near_first := PackedInt32Array()
 var _near_last := PackedInt32Array()
-## Entries added while the plan is built, in order, until pack_near.
+## Entries added while the plan is built, in order: what pack_near files.
 var _add_cell := PackedInt32Array()
 var _add_shape := PackedInt32Array()
 var _add_first := PackedInt32Array()
@@ -192,7 +192,9 @@ func mark_near(kind: int, out: PackedByteArray) -> void:
 ## Once every shape is added: files the entries cell by cell, each cell's in the
 ## order they were added, and marks each cell's kinds; and copies the buttes'
 ## values butte_at reads, and the spurs' spur_m and spur_rise read, into their
-## typed arrays.
+## typed arrays. The entries are kept, so it may be run while shapes are still
+## being added (WorldPlan._canyons does, for the lab canyon's search) and again
+## once they all are: each run files every entry added so far.
 func pack_near() -> void:
 	var cells := CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS
 	_near_from.resize(cells + 1)
@@ -217,10 +219,6 @@ func pack_near() -> void:
 		_near[at] = _add_shape[e]
 		_near_first[at] = _add_first[e]
 		_near_last[at] = _add_last[e]
-	_add_cell = PackedInt32Array()
-	_add_shape = PackedInt32Array()
-	_add_first = PackedInt32Array()
-	_add_last = PackedInt32Array()
 	var n := buttes.size()
 	_butte_dir.resize(n)
 	_butte_east.resize(n)

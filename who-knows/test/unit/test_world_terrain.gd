@@ -940,7 +940,11 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 ## moves, to [0, 3], [0, 60], [0, 117], [1, 21], [3, 6] and [3, 63], none on the lab
 ## canyon; each floor at its plan floor (-39.0), 40 m past its edge the land or the
 ## cut. With the lab canyon left out, the old picks give the old pins to the mm.
-const PINNED_HEIGHTS := [-39.0, 14.259, -39.0, 9.363, -39.0, 14.332, -39.0, 14.335, -39.0, 14.334, -39.0, 5.806]
+## Re-pinned 2026-12-04 for the lab's site (Task 10): its canyon moved to the gap
+## beside the one facing Wadoo, hidden from the pad, and has one green floor point,
+## not two (113), so the picks are [0, 3], [0, 57], [0, 114], [1, 18], [3, 3] and
+## [3, 60], none on the lab canyon. The last pins' picks give the last pins to the mm.
+const PINNED_HEIGHTS := [-39.0, 14.259, -39.0, -3.484, -39.0, 14.874, -39.0, -4.727, -39.0, 14.333, -39.0, 14.332]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].

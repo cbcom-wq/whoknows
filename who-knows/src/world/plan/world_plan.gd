@@ -373,8 +373,10 @@ const CANYON_BRANCH_FROM := Vector2(4000.0, 12000.0)
 ## into the mountain's flank on the place's side, in the hollow between two
 ## spurs there (or a fold under the spine), LAB_HEAD_SPARE short of the pin's
 ## `within` from the place, or LAB_HEAD_STEP lower for each of LAB_HEADS - 1
-## more heads. From a head it runs straight, a point every LAB_STEP metres, on
-## one of LAB_BEARINGS bearings evenly within LAB_TURN either way of the way
+## more heads; in each of the LAB_GAPS gaps between spurs nearest the place, the
+## one facing it last (it mostly lies in the place's sight; PlanCanyons._lab_heads).
+## From a head it runs straight, a point every LAB_STEP metres, on one of
+## LAB_BEARINGS bearings evenly within LAB_TURN either way of the way
 ## down to the place, for one of LAB_LENGTHS lengths evenly in LAB_LENGTH: at
 ## least 200 candidates a head. Its floor stands CANYON_DEPTH.x under the base,
 ## held as every canyon's, and falls at most LAB_GRADE a metre from its head
@@ -393,8 +395,9 @@ const CANYON_BRANCH_FROM := Vector2(4000.0, 12000.0)
 ## from the ground LAB_SIDE either side of each point, and one whose ground
 ## rises across at LAB_SETTLE of its walls' rise or more looks unsettled there.
 ## Of a head's candidates that look to miss nothing, the first LAB_TRIES are
-## drawn whole until one misses nothing (PlanCanyons.lab_canyon).
+## drawn whole until one misses nothing and is hidden and a walk (below).
 const LAB_HEAD_SPARE := 600.0
+const LAB_GAPS := 3
 const LAB_HEADS := 4
 const LAB_HEAD_STEP := 400.0
 const LAB_STEP := 200.0
@@ -408,6 +411,41 @@ const LAB_MOUTH := 0.1
 const LAB_SIDE := 500.0
 const LAB_SETTLE := 0.75
 const LAB_TRIES := 8
+## Hidden from the place (smaller WADIS spec §7; PlanCanyons._lab_reach): its
+## floor's centreline every LAB_HIDDEN_STEP metres for its first LAB_HIDDEN, at
+## LAB_SEEN_AT metres over the floor, is out of sight of an eye LAB_EYE over the
+## place's pad, by the ground alone (PlanReach.seen). The search reads every
+## LAB_SIGHT_STRIDE'th point of a line of sight, and needs the ground to stand
+## LAB_HIDE_SPARE over it, so what the plan puts down after (buttes, oases) does
+## not undo it.
+const LAB_HIDDEN := 1000.0
+const LAB_HIDDEN_STEP := 25.0
+const LAB_SEEN_AT := 1.0
+const LAB_EYE := 1.6
+const LAB_SIGHT_STRIDE := 5
+const LAB_HIDE_SPARE := 2.0
+## A walk from the place (PlanReach.walk, its WALK_ numbers): from its kept disc's
+## edge on the bearing to the lab site's open floor, to its middle. The search
+## gives up on one after stepping from LAB_WALK_CELLS cells (WADIS's steps from
+## some 240 for its 1.8 km; one that must find its way round a canyon's walls, a
+## thousand or two), so a candidate with no walk costs the build a bounded time.
+const LAB_WALK_CELLS := 2000
+## The lab's site (PlanSites.lab_site_of, lab_site): a stretch LAB_WALL metres
+## long of the canyon's wall within LAB_HIDDEN of its head, its middle at least
+## LAB_SITE_FROM from the head (off the head's rounded end), looked for every
+## LAB_SITE_STEP, where the wall stands LAB_WALL_HEIGHT or more; beside it,
+## LAB_SKY_GAP in from the wall's foot, open floor LAB_SKY across (the landing
+## well of a 45 x 14 x 10 m ship). Nothing the plan or a place puts down comes
+## within LAB_CLEAR of it (its reach and all), and no canyon grove within
+## LAB_GROVE_CLEAR: its ground stays bare rock and sand.
+const LAB_WALL := 80.0
+const LAB_WALL_HEIGHT := 40.0
+const LAB_SITE_FROM := 100.0
+const LAB_SITE_STEP := 20.0
+const LAB_SKY := 60.0
+const LAB_SKY_GAP := 5.0
+const LAB_CLEAR := 100.0
+const LAB_GROVE_CLEAR := 400.0
 ## A canyon's path is listed near the cells in runs of this many segments
 ## (_list_canyon).
 const LIST_RUN := 8
@@ -540,6 +578,12 @@ var mountain_range := -1
 ## The index in shapes.canyons of the lab's canyon (`pins.lab_canyon`;
 ## PlanCanyons.lab_canyon), -1 on a world with none.
 var lab_canyon := -1
+## The lab's site on it (PlanSite.Kind.LAB; PlanSites.lab_site_of), also listed
+## in `sites`; null on a world with no lab canyon, or none with room for one.
+var lab_site: PlanSite
+## The terrain WorldPlan.build makes over the plan for the lab canyon's search,
+## then its wild oases and groves: held only while the plan is built.
+var _terrain: WorldTerrain
 ## The wild oases, best site first: each WildOasis.make's {"place", "stamps",
 ## "layout"}, its stamps the levelled ones in `stamps`.
 var wild: Array[Dictionary] = []
@@ -583,21 +627,27 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 	p._ranges(recipe, dirs, shore, copies)
 	p._spurs(recipe, dirs, shore)
 	p._plateaus(recipe, dirs, shore, copies)
-	p._canyons(recipe, dirs)
-	# The map is whole from here: its corners' values serve the buttes, the
-	# sites and the bounds.
-	var values := PlanBounds.corner_values(p.map)
-	PlanButtes.new(p).stand(recipe, dirs, values)
-	p.shapes.pack_near()
 	for keep: Dictionary in recipe.keeps:
 		p._keep_dirs.append(keep.dir)
 		p._keep_radius.append(keep.radius)
 		p._keep_blend.append(keep.blend)
 		p._keep_cull.append(cos(minf((keep.radius + keep.blend + KEEP_CULL) / recipe.radius_m, PI)))
 	p._keeps_cap()
+	p._canyons(recipe, dirs)
+	# The map is whole from here: its corners' values serve the buttes, the
+	# sites and the bounds.
+	var values := PlanBounds.corner_values(p.map)
+	PlanButtes.new(p).stand(recipe, dirs, values)
+	p.shapes.pack_near()
 	p.sites = PlanSites.new(p).list(recipe, dirs, values)
 	PlanBounds.new(p).set_bounds(recipe, dirs, values)
-	var terrain := WorldTerrain.new(recipe, p)
+	# The lab canyon's search made the terrain before the buttes and the bounds.
+	var terrain := p._terrain
+	p._terrain = null
+	if terrain == null:
+		terrain = WorldTerrain.new(recipe, p)
+	else:
+		terrain.replan()
 	p._wild_oases(recipe, terrain)
 	for i in p.shapes.canyons.size():
 		p.groves.append_array(CanyonGrove.make(p, i, recipe.seed, terrain))
@@ -2814,7 +2864,9 @@ func _lay_plateaus(canon: PackedInt32Array, full: PackedByteArray) -> void:
 ## (_list_canyon). On a world with a sea, if no canyon's mouth opens on a beach
 ## (_on_beach), the canyon nearest such a shore is routed to it instead; if none
 ## can be, that is an error. Last, on a world whose design pins one, the lab's
-## canyon (lab_canyon). PlanCanyons draws each.
+## canyon (lab_canyon) and its site (lab_site), searched over a terrain of the
+## plan as it stands, the others listed and packed (_terrain, kept for the rest
+## of the build). PlanCanyons draws each.
 func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
 	var lab := _lab_canyon_pin(recipe)
 	if dials.canyons <= 0 and lab.is_empty():
@@ -2852,16 +2904,23 @@ func _canyons(recipe: WorldRecipe, dirs: PackedVector3Array) -> void:
 			else:
 				push_error("WorldPlan: no branch of %s's canyons falls to its parent's floor clear of its kept discs and the other canyons; kept the nearest miss" % recipe.name)
 				draw.take(near)
-	if not lab.is_empty():
-		var c := draw.lab_canyon(lab)
-		if not c.is_empty():
-			draw.take(c)
-			lab_canyon = shapes.canyons.size() - 1
 	var seen := PackedInt32Array()
 	seen.resize(CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
 	seen.fill(-1)
 	for i in shapes.canyons.size():
 		_list_canyon(i, dirs, seen)
+	if lab.is_empty():
+		return
+	shapes.pack_near()
+	_terrain = WorldTerrain.new(recipe, self)
+	var c := draw.lab_canyon(lab, _terrain)
+	if c.is_empty():
+		return
+	lab_site = c.site
+	c.erase("site")
+	draw.take(c)
+	lab_canyon = shapes.canyons.size() - 1
+	_list_canyon(lab_canyon, dirs, seen)
 
 ## True if canyon `c` meets the sea on open ground: no range's flank and no
 ## plateau over the last BEACH_WIDTH of its path.

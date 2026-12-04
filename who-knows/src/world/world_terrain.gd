@@ -482,7 +482,9 @@ var _tower_cell: FastNoiseLite
 var _tower_scale := 0.0
 
 ## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
-## plan it is building, to work its wild oases' levels out over it.
+## plan it is building, to search the lab's canyon over it and work its wild
+## oases' levels out. Made before the plan has its bounds, its range is today's
+## until replan.
 func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	recipe = p_recipe
 	radius = recipe.radius_m
@@ -544,7 +546,8 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 		_foothills = _simplex(&"plan_foothills", FOOTHILL_OCTAVES)
 		_bay_depth = bay_depth(radius)
 		_terrace_rate = TERRACES * (1.0 + 0.5 * TERRACE_WANDER) / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
-		_planned_range()
+		if _map.has_bounds():
+			_planned_range()
 		if ground_radius != radius and not recipe.keeps.is_empty():
 			_ground = WorldTerrain.new(recipe.ground_recipe())
 			for keep: Dictionary in recipe.keeps:
@@ -564,6 +567,15 @@ func _planned_range() -> void:
 		lowest = minf(lowest, b.x)
 		highest = maxf(highest, b.y)
 	relief = 2.0 * maxf(absf(lowest), absf(highest))
+
+## Reads again what this terrain holds of its plan that the plan's build may
+## still change after the terrain is made (WorldPlan.build makes one before its
+## buttes, near lists and bounds are whole): the kinds near each cell and the
+## planned range. Only the build's own terrain, which no other thread holds yet.
+func replan() -> void:
+	_near_kinds = plan.shapes.kinds
+	_parts_cell = -1
+	_planned_range()
 
 ## Takes the recipe's stamps, then its plan's (whose levels the plan worked out
 ## once, so none is sampled for here, on whichever thread this is).

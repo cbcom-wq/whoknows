@@ -330,6 +330,10 @@ func set_bounds(low: PackedFloat32Array, high: PackedFloat32Array) -> void:
 					_high[at] = maxf(maxf(_high[a], _high[a + 1]), maxf(_high[b], _high[b + 1]))
 					at += 1
 
+## True once set_bounds has run.
+func has_bounds() -> bool:
+	return not _low.is_empty()
+
 ## Vector2(least, most) height under the quadtree node `key`: its cell's at
 ## PLAN_DEPTH or deeper, else over all the cells under it. After set_bounds.
 func bounds_of(key: Vector4i) -> Vector2:
