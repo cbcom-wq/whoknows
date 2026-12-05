@@ -109,7 +109,6 @@ static func far_material() -> StandardMaterial3D:
 		_far.roughness = 1.0
 		_far.disable_fog = true
 		_far.emission_enabled = true
-		_far.emission = Color.BLACK
 	return _far
 
 ## Blends every far world toward `colour` (the sky's) by `amount`: the albedo
@@ -117,8 +116,10 @@ static func far_material() -> StandardMaterial3D:
 static func set_far_wash(colour: Color, amount: float) -> void:
 	var m := far_material()
 	var a := clampf(amount, 0.0, 1.0)
-	m.albedo_color = Color(1.0 - a, 1.0 - a, 1.0 - a)
-	m.emission = Color(colour.r * a, colour.g * a, colour.b * a)
+	var grey := m.albedo_color  # a grey: the vertex colours keep 1 - a of their weight
+	grey.v = 1.0 - a
+	m.albedo_color = grey
+	m.emission = colour.darkened(1.0 - a)
 
 static func _star_shades(body: SystemBody) -> FastNoiseLite:
 	var shades := FastNoiseLite.new()
