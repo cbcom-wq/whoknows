@@ -120,7 +120,7 @@ func surface() -> WorldSurface:
 func _look(detail: int, star: bool) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = BodyLook.mesh(body, detail)
-	m.material_override = BodyLook.material(star)
+	m.material_override = BodyLook.material(true) if star else BodyLook.far_material()
 	m.scale = Vector3.ONE * body.radius
 	m.layers = 1
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

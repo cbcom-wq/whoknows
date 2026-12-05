@@ -82,6 +82,35 @@ func test_night_is_dark_and_dusk_is_warm():
 	var noon: Color = AirMood.mood(1.0, 1.0, slate, S).sky_horizon
 	assert_gt(dusk.r / dusk.b, noon.r / noon.b, "dusk's horizon is warmer than noon's")
 
+func test_no_air_no_wash():
+	var m := AirMood.mood(0.0, 1.0, P, S)
+	assert_eq(m[&"far_wash"], 0.0)
+	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
+	var far := BodyLook.far_material()
+	assert_eq(far.albedo_color, Color(1, 1, 1))
+	assert_eq(far.emission, Color(0, 0, 0))
+
+func test_thick_air_washes():
+	var m := AirMood.mood(1.0, 1.0, P, S)
+	assert_almost_eq(m[&"far_wash"], AirMood.FAR_WASH, 1e-6)
+	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
+	var far := BodyLook.far_material()
+	var a := AirMood.FAR_WASH
+	assert_true(far.albedo_color.is_equal_approx(Color(1.0 - a, 1.0 - a, 1.0 - a)))
+	var sky: Color = m[&"fog_colour"]
+	assert_true(far.emission.is_equal_approx(Color(sky.r * a, sky.g * a, sky.b * a)))
+	BodyLook.set_far_wash(Color.BLACK, 0.0)
+
+## The wash takes the mood's `fog_colour`, which goes to NIGHT_SKY by night, so a
+## far world seen through night air is washed toward the dark and never glows grey.
+func test_the_wash_takes_the_night_sky():
+	var day := AirMood.mood(1.0, 1.0, P, S)
+	var night := AirMood.mood(1.0, -0.6, P, S)
+	assert_lt((night[&"fog_colour"] as Color).get_luminance(),
+		(day[&"fog_colour"] as Color).get_luminance() * 0.5,
+		"fog_colour darkens by night, and it is the key the wash takes")
+	assert_almost_eq(night[&"far_wash"], day[&"far_wash"], 1e-6)
+
 func test_every_world_palette_has_two_sky_colours():
 	for p in SpacePalette.WORLDS:
 		assert_true(p.has(&"sky_high") and p.has(&"sky_low"), String(p[&"name"]))

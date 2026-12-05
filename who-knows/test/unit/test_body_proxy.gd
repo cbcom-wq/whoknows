@@ -31,6 +31,21 @@ func _proxy(b: SystemBody) -> BodyProxy:
 static func _angle(centre: Vector3, radius: float, eye: Vector3) -> float:
 	return asin(radius / centre.distance_to(eye))
 
+func _far_of(p: BodyProxy) -> MeshInstance3D:
+	return p.get_node("Far") as MeshInstance3D
+
+func test_a_worlds_far_mesh_is_seen_through_the_haze():
+	var far := _far_of(_proxy(_planet()))
+	var mat := far.material_override as StandardMaterial3D
+	assert_eq(mat, BodyLook.far_material())
+	assert_true(mat.disable_fog)
+	assert_ne(mat, BodyLook.material(false), "the ground's material stays as it was")
+	assert_false(BodyLook.material(false).disable_fog)
+
+func test_the_star_keeps_its_own_look():
+	var far := _far_of(_proxy(_system.star))
+	assert_eq(far.material_override, BodyLook.material(true))
+
 func test_near_it_is_where_it_is_at_full_size():
 	var b := _planet()
 	var focus := b.point.plus(Vector3(0, 0, 10000))

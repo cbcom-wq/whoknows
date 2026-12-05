@@ -21,6 +21,7 @@ const STAR_DETAIL := 3
 const SHADE_SCALE := 2.2
 
 static var _materials := {}
+static var _far: StandardMaterial3D
 
 ## The mesh for `body` at `detail` subdivisions, radius one.
 static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
@@ -97,6 +98,27 @@ static func material(star: bool) -> StandardMaterial3D:
 			m.disable_fog = true
 		_materials[star] = m
 	return _materials[star]
+
+## The material every far world shares, seen through air: its vertex colours,
+## lit by the sun, with the fog off (WADIS's exponential haze would hide a world
+## 125 km off). The air washes it instead, toward the sky by set_far_wash.
+static func far_material() -> StandardMaterial3D:
+	if _far == null:
+		_far = StandardMaterial3D.new()
+		_far.vertex_color_use_as_albedo = true
+		_far.roughness = 1.0
+		_far.disable_fog = true
+		_far.emission_enabled = true
+		_far.emission = Color.BLACK
+	return _far
+
+## Blends every far world toward `colour` (the sky's) by `amount`: the albedo
+## gives way as the emission, `colour` times `amount`, takes its place.
+static func set_far_wash(colour: Color, amount: float) -> void:
+	var m := far_material()
+	var a := clampf(amount, 0.0, 1.0)
+	m.albedo_color = Color(1.0 - a, 1.0 - a, 1.0 - a)
+	m.emission = Color(colour.r * a, colour.g * a, colour.b * a)
 
 static func _star_shades(body: SystemBody) -> FastNoiseLite:
 	var shades := FastNoiseLite.new()

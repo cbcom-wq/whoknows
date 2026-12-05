@@ -41,6 +41,10 @@ const HAZE_FROM := 200.0
 const HAZE_TO := 3000.0
 const HAZE_CLIMB := 3.0
 
+## How far the air washes a far world toward the sky colour at full air
+## (starting value, tuned from renders). By night the colour is the night sky's.
+const FAR_WASH := 0.45
+
 const AMBIENT_IN_AIR := 0.9
 const BLOOM_IN_AIR := 0.02
 const HALO_DEG := 12.0
@@ -162,6 +166,7 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"fog": air > 0.001,
 		&"fog_density": FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude)),
 		&"fog_colour": low,
+		&"far_wash": FAR_WASH * air,
 		&"fog_aerial": FOG_AERIAL * h,
 		&"fog_sun_scatter": SUN_SCATTER * air * day,
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
@@ -220,6 +225,7 @@ static func apply(m: Dictionary, env: Environment, sky: ProceduralSkyMaterial, s
 	env.fog_light_color = m[&"fog_colour"]
 	env.fog_aerial_perspective = m[&"fog_aerial"]
 	env.fog_sun_scatter = m[&"fog_sun_scatter"]
+	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
 	env.ambient_light_color = m[&"ambient_colour"]
 	env.ambient_light_energy = m[&"ambient_energy"]
 	env.glow_bloom = m[&"bloom"]
