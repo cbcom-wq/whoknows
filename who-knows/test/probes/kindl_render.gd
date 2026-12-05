@@ -1,0 +1,321 @@
+extends "res://test/probes/desert_render.gd"
+
+# Kindl, WADIS's snow moon, in WADIS's sky and WADIS in Kindl's (docs/superpowers/
+# specs/2026-11-29-snow-moon-design.md §10; the plan's Task 6, Checkpoint A).
+# Kindl is still the placeholder ROLLING ice look here (Part B gives it its snow
+# land), so these judge the placing, the size, the haze wash and the frame rate.
+# Run WITHOUT --headless, with no other Godot running:
+#
+#   godot --path who-knows --resolution 1280x720 \
+#     --script res://test/probes/kindl_render.gd -- <abs out dir> [wash=<0..1>] [only=<name,name>]
+#
+# `wash=` shows the far world's wash at that amount instead of AirMood.FAR_WASH
+# (set each frame before the render; it changes nothing in the game), to judge a
+# value from renders. `only=` renders just the named views.
+#
+# Each view is a PNG <out>/<name>.png, and the ones marked [fps] are measured
+# seated (at the starter's helm, the nose on the view) over FPS_SECONDS:
+#
+#   pad_day          from Wadoo's pad (the oasis place's pad), eye 1.6 m over the
+#                    ground, the camera on Kindl (the sun 29.5 deg up there)
+#   pad_day_wide     the same, level, a wide look along Kindl's bearing with
+#                    the horizon and the town's ground in it
+#   pad_seated       [fps] seated at the pad, the nose on Kindl
+#   up10km           [fps] seated 10 km over the pad, the nose on Kindl
+#   up10km_wadis     the same camera looking back down at WADIS's ground
+#   well_edge        [fps] seated at the edge of WADIS's well on the way to Kindl,
+#                    the nose on Kindl
+#   well_edge_back   the same camera looking back at WADIS
+#   dusk_*           the dusk spot (kindl_sky.gd `spots`: the sun 0.7 deg up,
+#                    Kindl 31 deg up): at eye height on Kindl (dusk_kindl), wide
+#                    (dusk_wide), and [fps] seated (dusk_seated)
+#   night_*          the night spot (the sun 25 deg down, Kindl 41 deg up): the same
+#   wadis_from_kindl [fps] seated 100 m over Kindl's ground, the nose on WADIS,
+#                    and from the probe camera (wadis_from_kindl_bare)
+
+## The dusk and night spots on WADIS (lat, lon), from
+## `kindl_sky.gd -- spots`.
+const DUSK_SPOT := Vector2(49.0, 161.0)
+const NIGHT_SPOT := Vector2(34.0, 129.0)
+const KINDL_ID := &"p3.m1"
+const PAD_HEIGHT := 3.0
+## The eye-height camera stands this far from the starter, m, so the hull is
+## out of the picture.
+const EYE_OFF := 60.0
+const UP_HEIGHT := 10000.0
+## The wide looks: this many degrees up of the horizon toward Kindl's bearing,
+## and the field of view.
+const WIDE_PITCH := 20.0
+const WIDE_FOV := 80.0
+## Over Kindl: the hull's height over its ground, and how far from the point
+## straight under WADIS the view is taken, deg round Kindl.
+const KINDL_HEIGHT := 100.0
+const KINDL_OFF_DEG := 40.0
+## The well's edge: this far inside it, m.
+const EDGE_INSIDE := 500.0
+
+var _kindl: SystemBody
+var _wadis: SystemBody
+## The wash to show, or -1 for the game's own.
+var _wash := -1.0
+var _only := PackedStringArray()
+var _done_views := PackedStringArray()
+
+func _initialize() -> void:
+	super()
+
+func _run() -> void:
+	await _frames(3)
+	_fleet = _scene.get("fleet")
+	_starter = _scene.get_node("Ship")
+	_director = _scene.get_node("CameraDirector")
+	_avatar = get_first_node_in_group(Avatar.GROUP)
+	_universe = _scene.get_node("Universe")
+	_gravity = _scene.get("world_gravity")
+	_stars = _scene.get("star_system")
+	_scene.set("reload", func() -> void: pass)
+	for a in OS.get_cmdline_user_args().slice(1):
+		if a.begins_with("wash="):
+			_wash = float(a.substr(5))
+		elif a.begins_with("only="):
+			_only = a.substr(5).split(",")
+	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
+	var system: SystemRecipe = _scene.get("system")
+	_kindl = system.body(KINDL_ID)
+	_wadis = system.body(&"p3")
+	if not await _to_the_planet():
+		quit(1)
+		return
+	if _planet.id != _wadis.id:
+		print("kindl   the chosen world is %s, not WADIS" % _planet.id)
+		quit(1)
+		return
+	_terrain = WorldTerrain.new(_planet.recipe)
+	_starter.flight_computer.assist_enabled = true
+	await _sit(_starter)
+	await _hide_the_card()
+	print("kindl   the far wash %s" % ("the game's own, %.2f" % AirMood.FAR_WASH if _wash < 0.0 else "forced to %.2f" % _wash))
+	await _from_wadoo()
+	await _from_up_high()
+	await _from_the_well_edge()
+	await _from_wadis_spot("dusk", DUSK_SPOT)
+	await _from_wadis_spot("night", NIGHT_SPOT)
+	await _from_kindl()
+	_let_go()
+	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
+	for line in _readings:
+		print("        %s" % line)
+	print("kindl   %s" % ("ALL OK" if _fails == 0 else "%d FAILED" % _fails))
+	quit(0 if _fails == 0 else 1)
+
+# --- the views -------------------------------------------------------------------
+
+func _wanted(view: String) -> bool:
+	return _only.is_empty() or _only.has(view)
+
+## Wadoo's pad: at eye height, and seated.
+func _from_wadoo() -> void:
+	var dir := _pad_dir()
+	_planet = _wadis
+	print("pad     the pad %.1f m over the radius; Kindl %.2f deg up, bearing %.1f, %.2f deg across, lit share %.3f" % [
+		_terrain.height_at(dir), _elevation(dir, _kindl_point()), _bearing_to(dir, _kindl_point()), _across_of(dir), _lit(dir)])
+	await _hold_at(dir, PAD_HEIGHT, _toward_kindl(dir))
+	await _seconds(1.0)
+	if _wanted("pad_day"):
+		await _eye_shot("pad_day", dir, 0.0)
+	if _wanted("pad_day_wide"):
+		await _eye_shot("pad_day_wide", dir, WIDE_PITCH, WIDE_FOV)
+	if _wanted("pad_seated"):
+		await _seated_look("pad_seated", _kindl_pos())
+
+## 10 km over the pad.
+func _from_up_high() -> void:
+	var dir := _pad_dir()
+	await _hold_at(dir, UP_HEIGHT, _toward_kindl(dir))
+	await _seconds(1.0)
+	if _wanted("up10km"):
+		await _seated_look("up10km", _kindl_pos())
+	if _wanted("up10km_wadis"):
+		await _look_from_canopy("up10km_wadis", _centre())
+
+## The edge of WADIS's well, on the line to Kindl.
+func _from_the_well_edge() -> void:
+	var dir := _kindl_dir()
+	var height := _wadis.well_radius - _wadis.radius - EDGE_INSIDE
+	await _hold_at(dir, height, _tangents(dir)[0])
+	await _seconds(1.5)
+	print("edge    %.0f m over WADIS's ground, %.0f m inside its well's edge; Kindl %.0f m off" % [
+		_alt(_starter), _wadis.well_radius - (_starter.exterior.global_position - _centre()).length(),
+		(_kindl_pos() - _starter.exterior.global_position).length()])
+	if _wanted("well_edge"):
+		await _seated_look("well_edge", _kindl_pos())
+	if _wanted("well_edge_back"):
+		await _look_from_canopy("well_edge_back", _centre())
+
+## A spot on WADIS at `lat_lon`, at eye height toward Kindl, wide, and seated.
+func _from_wadis_spot(prefix: String, lat_lon: Vector2) -> void:
+	var dir := SystemDesign.dir_of(lat_lon.x, lat_lon.y)
+	print("%s    lat %.0f lon %.0f, ground %.1f m; Kindl %.2f deg up, bearing %.1f, lit share %.3f; sun %.2f deg up" % [
+		prefix, lat_lon.x, lat_lon.y, _terrain.height_at(dir), _elevation(dir, _kindl_point()), _bearing_to(dir, _kindl_point()),
+		_lit(dir), _sun_elevation(dir)])
+	await _hold_at(dir, PAD_HEIGHT, _toward_kindl(dir))
+	await _seconds(1.0)
+	if _wanted(prefix + "_kindl"):
+		await _eye_shot(prefix + "_kindl", dir, 0.0)
+	if _wanted(prefix + "_wide"):
+		await _eye_shot(prefix + "_wide", dir, WIDE_PITCH, WIDE_FOV)
+	if _wanted(prefix + "_seated"):
+		await _seated_look(prefix + "_seated", _kindl_pos())
+
+## 100 m over Kindl, WADIS in its sky.
+func _from_kindl() -> void:
+	if not (_wanted("wadis_from_kindl") or _wanted("wadis_from_kindl_bare")):
+		return
+	if not await _hop_to(_kindl):
+		return
+	_planet = _kindl
+	var terrain := WorldTerrain.new(_kindl.recipe)
+	_terrain = terrain
+	var to_wadis := _wadis.point.minus(_kindl.point).normalized()
+	var to_star := (_scene.get("system") as SystemRecipe).star.point.minus(_kindl.point).normalized()
+	var axis := to_wadis.cross(to_star).normalized()
+	var dir := to_wadis.rotated(axis, deg_to_rad(KINDL_OFF_DEG)).normalized()
+	await _hold_at(dir, KINDL_HEIGHT, _way_to(dir, to_wadis))
+	await _seconds(1.5)
+	var eye := _kindl.point.plus(dir * (_kindl.radius + terrain.height_at(dir) + KINDL_HEIGHT))
+	var to := _wadis.point.minus(eye)
+	print("kindl   %.0f m over Kindl at %.0f deg round from under WADIS: WADIS %.2f deg up, %.2f deg across, lit share %.3f (sun %.2f deg up)" % [
+		_alt(_starter), KINDL_OFF_DEG, SkyGeometry.elevation_deg(dir, to), SkyGeometry.across_deg(eye, _wadis.point, _wadis.radius),
+		SkyGeometry.lit_share(eye, _wadis.point, (_scene.get("system") as SystemRecipe).star.point),
+		SkyGeometry.elevation_deg(dir, (_scene.get("system") as SystemRecipe).star.point.minus(eye))])
+	if _wanted("wadis_from_kindl"):
+		await _seated_look("wadis_from_kindl", _wadis_pos())
+	if _wanted("wadis_from_kindl_bare"):
+		var at := _starter.canopy_camera.global_position
+		await _bare_look("wadis_from_kindl_bare", at, _wadis_pos() - at, _starter.exterior.global_basis.y)
+
+# --- the pieces ------------------------------------------------------------------
+
+## The pad's direction on WADIS: the oasis place's pad.
+func _pad_dir() -> Vector3:
+	for p in (_scene.get("system") as SystemRecipe).places():
+		if p.id == &"oasis" and p.body_id == _wadis.id:
+			var at: Array = p.layout().get("pad", {}).get("at", [0.0, 0.0])
+			return p.local_dir(float(at[0]), float(at[1]), _wadis.radius)
+	return _kindl_dir()
+
+## From WADIS's centre toward Kindl.
+func _kindl_dir() -> Vector3:
+	return _kindl.point.minus(_wadis.point).normalized()
+
+func _kindl_point() -> UniversePoint:
+	return _kindl.point
+
+## Kindl's and WADIS's centres in engine space.
+func _kindl_pos() -> Vector3:
+	return _universe.to_engine(_kindl.point)
+
+func _wadis_pos() -> Vector3:
+	return _universe.to_engine(_wadis.point)
+
+## The way along the ground at `dir` toward Kindl's centre.
+func _toward_kindl(dir: Vector3) -> Vector3:
+	var w := _way_to(dir, _kindl_dir())
+	return w if not w.is_zero_approx() and not is_nan(w.x) else _tangents(dir)[0]
+
+## The point `m` over the ground at `dir` on WADIS, in universe space.
+func _eye_at(dir: Vector3, m: float) -> Vector3:
+	return dir * (_wadis.radius + _terrain.height_at(dir) + m)
+
+## The eye's view of `point` from `dir` at EYE m over the ground.
+func _eye_up(dir: Vector3) -> UniversePoint:
+	return _wadis.point.plus(_eye_at(dir, EYE))
+
+func _elevation(dir: Vector3, point: UniversePoint) -> float:
+	return SkyGeometry.elevation_deg(dir, point.minus(_eye_up(dir)))
+
+func _bearing_to(dir: Vector3, point: UniversePoint) -> float:
+	return SkyGeometry.bearing_deg(dir, point.minus(_eye_up(dir)))
+
+func _across_of(dir: Vector3) -> float:
+	return SkyGeometry.across_deg(_eye_up(dir), _kindl.point, _kindl.radius)
+
+func _lit(dir: Vector3) -> float:
+	return SkyGeometry.lit_share(_eye_up(dir), _kindl.point, (_scene.get("system") as SystemRecipe).star.point)
+
+func _sun_elevation(dir: Vector3) -> float:
+	return SkyGeometry.elevation_deg(dir, (_scene.get("system") as SystemRecipe).star.point.minus(_eye_up(dir)))
+
+## A render from the probe's own camera at EYE m over WADIS's ground at `dir`
+## (a little off the hull), looking at Kindl and `pitch` deg higher than the
+## horizon in its bearing when pitch is not 0: with 0, straight at Kindl's
+## centre. `fov` 0 leaves the camera's own.
+func _eye_shot(view: String, dir: Vector3, pitch: float, fov := 0.0) -> void:
+	var home := dir.normalized()
+	var side_way := _tangents(home)[0] if absf(home.dot(_toward_kindl(home))) > 0.99 else _toward_kindl(home).cross(home).normalized()
+	var up := (home + side_way * (EYE_OFF / _wadis.radius)).normalized()
+	var at := _centre() + up * (_ground_r(up) + EYE)
+	var to := _kindl_pos() - at
+	var look := to
+	if pitch != 0.0:
+		var flat := to - up * to.dot(up)
+		var side := flat.normalized().cross(up).normalized()
+		look = flat.normalized().rotated(side, deg_to_rad(pitch))
+	await _bare_look(view, at, look, up, fov)
+
+## The probe camera at `at` looking along `look`, hull-free, one render.
+func _bare_look(view: String, at: Vector3, look: Vector3, up: Vector3, fov := 0.0) -> void:
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.name = "ProbeCamera"
+		_cam.far = BodyProxy.VIEW_FAR
+		_scene.add_child(_cam)
+		_cam.add_to_group(Universe.EXTERIOR_SPACE)
+	var default_fov := _cam.fov
+	if fov > 0.0:
+		_cam.fov = fov
+	_cam.cull_mask = 1
+	var hud := _scene.get_node("HudRoot")
+	hud.set("visible", false)
+	await _camera_shot(view, Transform3D(Basis.looking_at(look, up), at))
+	hud.set("visible", true)
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	_cam.fov = default_fov
+
+## The canopy's own point of view (the hull turned on `target`, an engine point),
+## with the probe camera at the canopy's place, hull-free: the same view as
+## seated without the cabin's frame.
+func _look_from_canopy(view: String, target: Vector3) -> void:
+	# Off to one side, so the hull is not in the picture.
+	var at := _starter.canopy_camera.global_position + _starter.exterior.global_basis.x * EYE_OFF
+	await _bare_look(view, at, target - at, _starter.exterior.global_basis.y)
+
+## Seated, the hull's nose turned on `target` (an engine point), one render and
+## the frame rate.
+func _seated_look(view: String, target: Vector3) -> void:
+	var hull := _starter.exterior
+	var up := _up(hull.global_position)
+	var to := target - hull.global_position
+	hull.global_transform = Transform3D(Basis.looking_at(to, up), hull.global_position)
+	await _seconds(0.5)
+	await _shot(view)
+	await _reading("seated at the helm, %s" % view)
+
+## One render once the mood has caught up, to <out>/<view>.png; the wash forced
+## each frame if one was asked for.
+func _shot(shot_name: String) -> void:
+	await _seconds(0.3)
+	for i in 5:
+		if _wash >= 0.0:
+			BodyLook.set_far_wash(_env().fog_light_color, _wash)
+		await process_frame
+	var image := root.get_viewport().get_texture().get_image()
+	var file := "%s/%s.png" % [_out, shot_name]
+	image.save_png(file)
+	print("render  %s" % file)
+	var w := _stars.whereabouts
+	var env := _env()
+	print("air     %s: altitude %.0f m, air %.4f, sun_up %.3f, fog %s %s, wash %.2f, tonemap %d, sky top #%s horizon #%s, ambient %.2f" % [
+		shot_name, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off", _sci(env.fog_density),
+		1.0 - BodyLook.far_material().albedo_color.r,
+		env.tonemap_mode, _sky().sky_top_color.to_html(false), _sky().sky_horizon_color.to_html(false), env.ambient_light_energy])
