@@ -42,8 +42,10 @@ const HAZE_TO := 3000.0
 const HAZE_CLIMB := 3.0
 
 ## How far the air washes a far world toward the sky colour at full air
-## (starting value, tuned from renders). By night the colour is the night sky's.
-const FAR_WASH := 0.45
+## (tuned from Task 6's renders of Kindl from Wadoo's pad: 0.45 turned the moon a
+## flat pink; 0.3 keeps its relief and a pale slate cast, 0.65 a glowing disc). By
+## night the colour is the night sky's.
+const FAR_WASH := 0.3
 
 const AMBIENT_IN_AIR := 0.9
 const BLOOM_IN_AIR := 0.02
