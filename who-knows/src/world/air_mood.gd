@@ -54,6 +54,10 @@ const HALO_DEG := 12.0
 ## The sun reddens low in thick air and thins a little in it.
 const SUN_WARMTH := 0.6
 const SUN_IN_AIR := 0.9
+## On snow the sun's colour never whitens past what it is at 30° up (sin 30°):
+## the day stays golden however high it climbs (the snow moon spec). Only its
+## colour is held; the day, the dusk, the sky and the haze follow the true sun.
+const WARM_CAP := 0.5
 
 ## Day comes in over sun_up from DAY_FROM to DAY_TO; dusk is the band round the
 ## horizon, warming the horizon by DUSK_WARMTH.
@@ -129,7 +133,9 @@ func _now() -> Dictionary:
 	var star_index := _system.star.star_palette if _system != null and _system.star != null else 0
 	var star: Dictionary = SpacePalette.STARS[maxi(star_index, 0)]
 	var altitude := _where.altitude()
-	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0)
+	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
+	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
+		WARM_CAP if snow else INF)
 
 ## Whether the mood last applied has air (its haze on).
 func _in_air() -> bool:
@@ -147,9 +153,10 @@ func _turn_sky() -> void:
 
 ## Everything the outside shows for `air` and `sun_up` (spec §6.2), worked out
 ## from the world's `palette` and the `star`'s, `altitude` metres over its
-## surface (the haze thickens with it).
+## surface (the haze thickens with it). The sun's colour warms as if it were no
+## higher than `warm_up` (WARM_CAP on snow; INF, no cap, elsewhere).
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
-		altitude := 0.0) -> Dictionary:
+		altitude := 0.0, warm_up := INF) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
@@ -174,7 +181,7 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
 		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, AMBIENT_IN_AIR, t * day),
 		&"bloom": lerpf(SPACE_BLOOM, BLOOM_IN_AIR, t),
-		&"sun_colour": sun_light.lerp(SpacePalette.SUN_LOW, air * SUN_WARMTH * (1.0 - clampf(sun_up, 0.0, 1.0))),
+		&"sun_colour": sun_light.lerp(SpacePalette.SUN_LOW, air * SUN_WARMTH * (1.0 - clampf(minf(sun_up, warm_up), 0.0, 1.0))),
 		&"sun_energy": float(star[&"energy"]) * lerpf(1.0, SUN_IN_AIR, air),
 	}
 

@@ -17,6 +17,7 @@ const PAINTING_FILES := [
 	"res://src/world/air_mood.gd",
 	"res://src/world/star_halo.gd",
 	"res://src/world/limb_glow.gd",
+	"res://src/world/planet_shine.gd",
 	"res://src/flight/entry_glow.gd",
 	"res://src/ui/computer_overlay.gd",
 	"res://src/habitat/link_panel.gd",

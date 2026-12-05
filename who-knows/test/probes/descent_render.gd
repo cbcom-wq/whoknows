@@ -269,7 +269,7 @@ func _stage1() -> void:
 		_cam.far = BodyProxy.VIEW_FAR
 		_scene.add_child(_cam)
 		_cam.add_to_group(Universe.EXTERIOR_SPACE)
-	_cam.cull_mask = 1
+	_cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
 	await _camera_shot("stage1_star", pose)
 	var fov := _cam.fov
 	_cam.fov = STAR_CLOSE_FOV
@@ -284,7 +284,7 @@ func _stage1() -> void:
 	await _camera_shot("stage1_star_bare", pose)
 	disc.visible = true
 	_cam.fov = fov
-	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	var env := _env()
 	var sun := _scene.get_node("DirectionalLight3D") as DirectionalLight3D
 	var glow := Basis.from_euler(env.sky_rotation) * _sun_dir()

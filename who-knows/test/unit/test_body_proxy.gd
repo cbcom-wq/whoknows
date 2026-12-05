@@ -347,3 +347,45 @@ func test_a_staged_surface_is_dropped_if_the_focus_leaves_before_it_is_in():
 	p.place(_universe, away)
 	assert_null(p.surface())
 	assert_true((p.get_node("Far") as Node3D).visible)
+
+## WADIS-shine lights Kindl's ground and must never light WADIS's own far mesh,
+## so every far mesh and its limb glow sit on FAR_VISUAL_LAYER alone (a light
+## falls on anything sharing any of its bits).
+func test_a_far_mesh_and_its_limb_glow_are_on_the_far_layer_only():
+	var b := _system.body(&"p3")
+	var p := _proxy(b)
+	assert_eq(_far_of(p).layers, BodyProxy.FAR_VISUAL_LAYER)
+	var glows := 0
+	for c in p.get_children():
+		if c is LimbGlow:
+			glows += 1
+			assert_eq((c as LimbGlow).layers, BodyProxy.FAR_VISUAL_LAYER)
+	assert_eq(glows, 1, "WADIS has air, so a limb glow")
+	assert_eq(_far_of(_proxy(_system.star)).layers, BodyProxy.FAR_VISUAL_LAYER, "the star's too")
+
+func test_the_far_layer_is_its_own():
+	for used in [1, InteriorKit.LAYER, ExteriorBuilder.OWN_HULL_LAYER, Avatar.HANDS_LAYER,
+			ExteriorBuilder.SEEN_INSIDE_LAYER]:
+		assert_eq(BodyProxy.FAR_VISUAL_LAYER & used, 0, "not %d" % used)
+	assert_eq(ProjectSettings.get_setting("layer_names/3d_render/layer_6"), "far_bodies")
+
+## Read back from the real scenes: the parser drops .tscn properties silently.
+func test_the_sun_and_every_outside_camera_see_the_far_layer():
+	var flight: Node = load("res://scenes/flight_test.tscn").instantiate()
+	add_child_autofree(flight)
+	var sun: DirectionalLight3D = flight.get_node("DirectionalLight3D")
+	assert_ne(sun.light_cull_mask & BodyProxy.FAR_VISUAL_LAYER, 0, "the far bodies stay sunlit")
+	assert_ne(sun.light_cull_mask & 1, 0)
+	var ship: Node = load("res://scenes/ship.tscn").instantiate()
+	autofree(ship)
+	for path in ["Exterior/ChaseCamera", "Canopy/CanopyCam"]:
+		var cam := ship.get_node(path) as Camera3D
+		assert_ne(cam.cull_mask & BodyProxy.FAR_VISUAL_LAYER, 0, path)
+		assert_ne(cam.cull_mask & 1, 0, path)
+	var site := BaseSite.new()
+	site.id = &"far_layer_base"
+	var base := Base.make(site, 0, NodePath())
+	autofree(base)
+	var bcam := base.get_node("Canopy/CanopyCam") as Camera3D
+	assert_ne(bcam.cull_mask & BodyProxy.FAR_VISUAL_LAYER, 0, "the base's canopy")
+	assert_ne(bcam.cull_mask & 1, 0, "the base's canopy")

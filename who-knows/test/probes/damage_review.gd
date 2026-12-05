@@ -38,7 +38,7 @@ const VIEWS := {
 
 func _hull_shots(tag: String) -> void:
 	var cam := Camera3D.new()
-	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	cam.far = 5000.0
 	_ship.exterior.add_child(cam)
 	var light := DirectionalLight3D.new()

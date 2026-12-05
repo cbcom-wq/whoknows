@@ -29,6 +29,12 @@ const PROXY_AT := 350000.0
 const VIEW_FAR := PROXY_AT + SystemRecipe.STAR_RADIUS.y + 50000.0
 ## Physics layer 4, `terrain` (Planetfall §4.2).
 const LAYER := 8
+## Render layer 6, `far_bodies`: every far mesh and its LimbGlow sit on this bit
+## alone, never with 1 as well, since a light falls on anything sharing any of
+## its bits. The sun's mask has it, so far bodies stay sunlit; PlanetShine's
+## leaves it out, so WADIS-shine lights Kindl's ground and never WADIS itself.
+## Every camera that sees layer 1 sees it too.
+const FAR_VISUAL_LAYER := 32
 ## The far and near looks cross-fade over this, by the built-in visibility
 ## ranges.
 const FADE_MARGIN := 500.0
@@ -142,7 +148,7 @@ func _look(detail: int, star: bool) -> MeshInstance3D:
 	m.mesh = BodyLook.mesh(body, detail)
 	m.material_override = BodyLook.material(true) if star else BodyLook.far_material()
 	m.scale = Vector3.ONE * body.radius
-	m.layers = 1
+	m.layers = FAR_VISUAL_LAYER
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 

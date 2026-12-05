@@ -59,6 +59,8 @@ var system: SystemRecipe
 var star_system: StarSystem
 ## The outside's sky, haze and light by the air (desert-world spec §6.2-§6.3).
 var air_mood: AirMood
+## WADIS-shine on a moon's night side (PlanetShine), beside the sun.
+var planet_shine: PlanetShine
 var wind_sound: WindSound
 ## What pulls where, one for every ship (desert-world spec §5.1); built in _wire_star_system (which _wire_universe calls).
 var world_gravity: WorldGravity
@@ -234,6 +236,7 @@ func _ready() -> void:
 	if _loaded_home != null:
 		board_base(_loaded_home, true)
 	air_mood.snap()
+	planet_shine.tick()
 
 ## The ship library (ship library spec §3.2). A file that would not load is an
 ## error in the output, and left out.
@@ -874,7 +877,10 @@ func _wire_universe(saved: Dictionary) -> void:
 	# Outside, your hands and what they hold are on their own layer, which the
 	# head lamp leaves out (Avatar.HANDS_LAYER): the sun lights it, or they are
 	# black against a sunlit world (final review I1). Set here, not in the .tscn.
-	$DirectionalLight3D.light_cull_mask |= Avatar.HANDS_LAYER
+	# The far bodies sit on their own layer (BodyProxy.FAR_VISUAL_LAYER), which
+	# the sun lights and WADIS-shine leaves out.
+	$DirectionalLight3D.light_cull_mask |= Avatar.HANDS_LAYER | BodyProxy.FAR_VISUAL_LAYER
+	planet_shine.tick()
 	_avatar.mode_changed.connect(
 		func(_mode: Avatar.Mode) -> void:
 			_universe.set_focus(_avatar if _avatar.is_outside() else home.exterior)
@@ -922,6 +928,11 @@ func _wire_air() -> void:
 	add_child(air_mood)
 	air_mood.setup($WorldEnvironment.environment, $DirectionalLight3D, star_system.whereabouts, system,
 		star_system.halo)
+	# A moon's night side lit by its planet, on AirMood's beat; a sibling of
+	# the sun, which never moves (CLAUDE.md, the floating origin).
+	planet_shine = PlanetShine.new()
+	add_child(planet_shine)
+	planet_shine.setup(star_system.whereabouts, system, $DirectionalLight3D)
 	wind_sound = WindSound.new()
 	wind_sound.name = "WindSound"
 	add_child(wind_sound)
@@ -1792,6 +1803,7 @@ func _put_hull(at: UniversePoint, out: Vector3) -> void:
 	star_system.whereabouts.look()
 	_stream.update(0.0, true)
 	air_mood.snap()
+	planet_shine.tick()
 
 func _process(_delta: float) -> void:
 	if not _universe_readout.visible or _universe.focus == null:

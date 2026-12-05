@@ -422,6 +422,13 @@ pieces, all under `src/ship/` unless stated:
   (`Skin/Hull/DressingHull`, `DressingSolid`; `Windows`; `Lens_flood`, `Lens_forward`) so its
   merged meshes keep their names. All on `ExteriorBuilder.OWN_HULL_LAYER` (4), light mask
   `1 | 4`.
+- **Far bodies on their own layer** (2026-12-05, Kindl Task 10): every world's far mesh and
+  `LimbGlow` are on `BodyProxy.FAR_VISUAL_LAYER` (32, render layer 6, "far_bodies") alone, so
+  `PlanetShine` (WADIS-shine on a moon's night side) never lights them. **Every camera that sees
+  layer 1 must see 32 too**, or the planets, moons and star vanish from it: the ship's
+  `ChaseCamera` is mask 37 (`1 | 4 | 32`), `CanopyCam` 33, the base's `CanopyCam`
+  `1 | FAR_VISUAL_LAYER`, every probe camera (`ship_probe.gd` too). The sun's mask gains it in
+  `flight_test.gd`. `test_the_sun_and_every_outside_camera_see_the_far_layer`.
 - **Your own hull through your windows** (2026-11-03): the skin is two kits. `Skin/Hull` is on
   `OWN_HULL_LAYER | ExteriorBuilder.SEEN_INSIDE_LAYER` (16, render layer 5,
   "own_hull_seen_inside"), which `CanopyPortal` always adds to the canopy camera's mask, so every

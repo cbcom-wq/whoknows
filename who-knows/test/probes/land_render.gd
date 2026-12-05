@@ -1120,7 +1120,7 @@ func _butte_approach() -> void:
 		_cam.far = BodyProxy.VIEW_FAR
 		_scene.add_child(_cam)
 		_cam.add_to_group(Universe.EXTERIOR_SPACE)
-	_cam.cull_mask = 1
+	_cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
 	var was := root.get_viewport().get_camera_3d()
 	var flown := [0.0]
 	var pose := func() -> void:
@@ -1172,7 +1172,7 @@ func _butte_approach() -> void:
 	_cam.current = false
 	if was != null:
 		was.current = true
-	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	var secs := (Time.get_ticks_usec() - t0) / 1e6
 	print("butte   %d frames in %.1f s (%.0f fps) at %.1f m/s, %d saved as %s/land_butte_approach_NNN.png" % [
 		frames, secs, frames / secs, speed, shots, _out])

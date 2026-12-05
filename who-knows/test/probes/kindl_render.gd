@@ -274,12 +274,12 @@ func _bare_look(view: String, at: Vector3, look: Vector3, up: Vector3, fov := 0.
 	var default_fov := _cam.fov
 	if fov > 0.0:
 		_cam.fov = fov
-	_cam.cull_mask = 1
+	_cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
 	var hud := _scene.get_node("HudRoot")
 	hud.set("visible", false)
 	await _camera_shot(view, Transform3D(Basis.looking_at(look, up), at))
 	hud.set("visible", true)
-	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	_cam.fov = default_fov
 
 ## The canopy's own point of view (the hull turned on `target`, an engine point),

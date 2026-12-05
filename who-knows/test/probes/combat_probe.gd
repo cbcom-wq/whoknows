@@ -266,7 +266,7 @@ func _turret_shots(warden: Ship) -> void:
 		return
 	turret.set_physics_process(false)
 	var cam := Camera3D.new()
-	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	cam.far = 5000.0
 	cam.fov = 60.0
 	turret.add_child(cam)

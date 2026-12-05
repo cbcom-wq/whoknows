@@ -244,3 +244,35 @@ func test_the_haze_never_jumps():
 		assert_lt(absf(d - last), STEP_PER_10M * last, "no step at %.0f m" % a)
 		last = d
 		a += 10.0
+
+## The snow moon spec: on snow the sun never whitens past its colour at 30° up
+## (AirMood.WARM_CAP), so the day stays golden; the day itself, the dusk and the
+## haze still follow the true height of the sun.
+func test_the_sun_stays_golden_on_snow():
+	var high_capped := AirMood.mood(1.0, 0.98, P, S, 0.0, AirMood.WARM_CAP)
+	var at_cap := AirMood.mood(1.0, 0.5, P, S, 0.0, AirMood.WARM_CAP)
+	assert_true(high_capped.sun_colour.is_equal_approx(at_cap.sun_colour), "golden at 0.98 as at 0.5")
+	var high := AirMood.mood(1.0, 0.98, P, S)
+	assert_false(high.sun_colour.is_equal_approx(at_cap.sun_colour), "elsewhere the high sun whitens")
+	var today: Color = (S[&"light"] as Color).lerp(SpacePalette.SUN_LOW, 1.0 * AirMood.SUN_WARMTH * (1.0 - 0.98))
+	assert_true(high.sun_colour.is_equal_approx(today), "and is today's colour")
+	for key in [&"sky_top", &"sky_horizon", &"ground_bottom", &"fog_colour", &"ambient_colour"]:
+		assert_true((high_capped[key] as Color).is_equal_approx(high[key]), "%s by the true sun" % key)
+	for key in [&"fog_density", &"fog_sun_scatter", &"ambient_energy", &"halo_deg", &"far_wash"]:
+		assert_almost_eq(float(high_capped[key]), float(high[key]), 1e-9, "%s by the true sun" % key)
+	assert_eq(high_capped.fog, high.fog)
+	assert_almost_eq(AirMood.WARM_CAP, sin(deg_to_rad(30.0)), 1e-6)
+
+## A world that is SNOW gets the cap from where you are; any other does not.
+func test_a_snow_world_caps_the_suns_warmth():
+	var m := _mood_at(1.0)
+	var where: Whereabouts = m[3]
+	(where.get(&"body") as SystemBody).recipe.archetype = WorldRecipe.Archetype.SNOW
+	var mood: AirMood = m[0]
+	mood.snap()
+	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], SpacePalette.STARS[maxi(SystemRecipe.from_seed(1).star.star_palette, 0)],
+		0.0, AirMood.WARM_CAP)
+	assert_true((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "capped on snow")
+	(where.get(&"body") as SystemBody).recipe.archetype = WorldRecipe.Archetype.ROLLING
+	mood.snap()
+	assert_false((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "not elsewhere")

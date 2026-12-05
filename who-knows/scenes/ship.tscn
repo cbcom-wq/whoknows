@@ -27,7 +27,7 @@ body_path = NodePath("..")
 [node name="ChaseCamera" type="Camera3D" parent="Exterior"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 26)
 current = false
-cull_mask = 5
+cull_mask = 37
 
 [node name="FlightComputer" type="Node" parent="."]
 script = ExtResource("3_flight_computer")
@@ -46,7 +46,7 @@ render_target_update_mode = 0
 
 [node name="CanopyCam" type="Camera3D" parent="Canopy"]
 current = true
-cull_mask = 1
+cull_mask = 33
 fov = 40.0
 
 [node name="CanopyOverlay" type="Control" parent="Canopy"]

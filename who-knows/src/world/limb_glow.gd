@@ -97,7 +97,7 @@ func setup(body: SystemBody) -> void:
 	# The haze never dims the glow itself.
 	_material.disable_fog = true
 	material_override = _material
-	layers = 1
+	layers = BodyProxy.FAR_VISUAL_LAYER
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visible = false
 

@@ -518,9 +518,9 @@ func _bare_shot(shot_name: String, pose: Transform3D) -> void:
 		_cam.far = BodyProxy.VIEW_FAR
 		_scene.add_child(_cam)
 		_cam.add_to_group(Universe.EXTERIOR_SPACE)
-	_cam.cull_mask = 1
+	_cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
 	await _camera_shot(shot_name, pose)
-	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 
 ## Seated hovering at SEATED_HIGH and SEATED_LOW, pitched down to the horizon,
 ## toward the sun and away; the frame rate seated at each.

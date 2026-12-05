@@ -1,0 +1,115 @@
+extends GutTest
+
+## WADIS-shine: on Kindl's night side the ground is lit by the planet hanging in
+## its sky (docs/superpowers/specs/2026-11-29-snow-moon-design.md, the golden day
+## and WADIS-shine). The spots are worked out here from SkyGeometry's terms, not
+## read from the game: WADIS-night is the point facing WADIS turned 45° away from
+## the sun, dark the point facing away from WADIS, day Kindl's landing.
+
+var _system: SystemRecipe
+var _universe: Universe
+var _focus: Node3D
+var _where: Whereabouts
+var _sun: DirectionalLight3D
+var _shine: PlanetShine
+
+func before_each():
+	_system = SystemRecipe.from_seed(1337)
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	_focus = Node3D.new()
+	add_child_autofree(_focus)
+	_universe.focus = _focus
+	_where = Whereabouts.new()
+	add_child_autofree(_where)
+	_where.setup(_system, _universe)
+	_sun = DirectionalLight3D.new()
+	_sun.light_cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | Avatar.HANDS_LAYER | BodyProxy.FAR_VISUAL_LAYER
+	add_child_autofree(_sun)
+	_shine = PlanetShine.new()
+	add_child_autofree(_shine)
+	_shine.setup(_where, _system, _sun)
+
+func _kindl() -> SystemBody:
+	return _system.body(&"p3.m1")
+
+func _wadis() -> SystemBody:
+	return _system.body(&"p3")
+
+## The focus `over` metres above Kindl's ground in direction `up`.
+func _stand(body: SystemBody, up: Vector3, over: float) -> UniversePoint:
+	var terrain := WorldTerrain.new(body.recipe)
+	var at := body.point.plus(up * (terrain.radius + terrain.height_at(up) + over))
+	_universe.origin = at
+	_focus.global_position = Vector3.ZERO
+	_shine.tick()
+	return at
+
+func _night_dir() -> Vector3:
+	var k := _kindl()
+	var to_wadis := _wadis().point.minus(k.point).normalized()
+	var to_sun := _system.star.point.minus(k.point).normalized()
+	var axis := to_wadis.cross(to_sun).normalized()
+	return to_wadis.rotated(axis, -PI / 4.0)
+
+func _landing_dir() -> Vector3:
+	for p in _system.places():
+		if p.id == &"landing" and p.body_id == &"p3.m1":
+			return p.dir()
+	return Vector3.ZERO
+
+func test_strength_is_zero_with_the_planet_down_in_day_and_at_the_edge_of_reach():
+	assert_eq(PlanetShine.strength(0.5, -5.0, -0.5, 0.2), 0.0, "the planet under the horizon")
+	assert_eq(PlanetShine.strength(0.5, 30.0, 0.5, 0.2), 0.0, "full day")
+	assert_eq(PlanetShine.strength(0.5, 30.0, -0.5, 1.0), 0.0, "at the edge of its reach")
+
+func test_strength_is_full_with_the_planet_up_and_the_sun_down():
+	var sun_down := sin(deg_to_rad(-30.0))
+	assert_almost_eq(PlanetShine.strength(0.4, 30.0, sun_down, 0.2), PlanetShine.SHINE * 0.4, 1e-6)
+
+func test_the_spots_are_what_they_say():
+	var k := _kindl()
+	var eye := _stand(k, _night_dir(), 1.6)
+	var up := _night_dir()
+	assert_gt(SkyGeometry.elevation_deg(up, _wadis().point.minus(eye)), 30.0, "WADIS high at the night spot")
+	assert_lt(SkyGeometry.elevation_deg(up, _system.star.point.minus(eye)), -20.0, "the sun well down")
+	assert_gt(SkyGeometry.lit_share(eye, _wadis().point, _system.star.point), 0.2, "WADIS partly lit")
+
+func test_on_the_night_side_it_shines_from_wadis():
+	var eye := _stand(_kindl(), _night_dir(), 1.6)
+	assert_true(_shine.visible, "lit by WADIS")
+	assert_gt(_shine.light_energy, 0.0)
+	var from_wadis := eye.minus(_wadis().point).normalized()
+	var forward: Vector3 = -_shine.global_basis.z
+	assert_almost_eq(forward.dot(from_wadis), 1.0, 1e-4, "it points from WADIS at you")
+
+func test_it_is_dark_where_wadis_is_down_and_off_by_day():
+	_stand(_kindl(), -_wadis().point.minus(_kindl().point).normalized(), 1.6)
+	assert_false(_shine.visible, "the far side, WADIS under the horizon")
+	assert_ne(_landing_dir(), Vector3.ZERO, "Kindl has its landing")
+	_stand(_kindl(), _landing_dir(), 1.6)
+	assert_false(_shine.visible, "the landing, by day")
+
+func test_on_wadis_itself_it_is_off():
+	var w := _wadis()
+	var at := w.point.plus(_kindl().point.minus(w.point).normalized() * (w.radius + 500.0))
+	_universe.origin = at
+	_focus.global_position = Vector3.ZERO
+	_shine.tick()
+	assert_false(_shine.visible)
+
+func test_it_fades_as_you_climb():
+	_stand(_kindl(), _night_dir(), 1.6)
+	var ground: float = _shine.light_energy
+	_stand(_kindl(), _night_dir(), 30000.0)
+	assert_true(_shine.visible)
+	assert_gt(_shine.light_energy, 0.0, "still lit 30 km up")
+	assert_lt(_shine.light_energy, ground, "but dimmer than on the ground")
+
+func test_it_lights_the_outside_only_and_casts_no_shadow():
+	assert_eq(_shine.light_cull_mask & InteriorKit.LAYER, 0, "never the interior")
+	assert_eq(_shine.light_cull_mask & BodyProxy.FAR_VISUAL_LAYER, 0, "never a far mesh")
+	assert_eq(_shine.light_cull_mask, _sun.light_cull_mask & ~BodyProxy.FAR_VISUAL_LAYER, "the sun's otherwise")
+	assert_false(_shine.shadow_enabled)
+	assert_eq(_shine.sky_mode, DirectionalLight3D.SKY_MODE_LIGHT_ONLY, "no second sun drawn in the sky")
+	assert_true(_shine.is_in_group(Universe.EXTERIOR_SPACE))
