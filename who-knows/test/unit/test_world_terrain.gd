@@ -1187,3 +1187,110 @@ func test_a_coarse_chunk_s_plateau_stays_within_the_bounds():
 					var h := t.height_at(at, TerrainChunkData.quad_m_of(t, depth))
 					worst = maxf(worst, maxf(t.lowest - h, h - t.highest))
 	assert_lte(worst, 1.0, "no coarse ground past the bounds (worst %.1f m past)" % worst)
+
+# Kindl's snow (the snow moon spec §7.1): ranges and valleys round the moon,
+# soft drifts on the low ground, rock only on its steepest faces.
+
+## Kindl's recipe as its design makes it (the Kindl plan, Task 8): SNOW, relief 1000 m.
+func _snow() -> WorldTerrain:
+	var r := SystemRecipe.from_seed(1337).body(&"p3.m1").recipe
+	r.archetype = WorldRecipe.Archetype.SNOW
+	r.relief_m = 1000.0
+	return WorldTerrain.new(r)
+
+## The mean of an 8 x 8 grid of full-detail heights over the `quad` metres square round `d`.
+static func _quad_mean(t: WorldTerrain, d: Vector3, quad: float) -> float:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var sum := 0.0
+	for i in 8:
+		for j in 8:
+			var x := ((i + 0.5) / 8.0 - 0.5) * quad
+			var y := ((j + 0.5) / 8.0 - 0.5) * quad
+			sum += t.height_at((d + (e1 * x + e2 * y) / t.radius).normalized())
+	return sum / 64.0
+
+func test_snow_heights_stay_in_bounds_and_average_cleanly():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var out_of_bounds := 0
+	var errors := PackedFloat64Array()
+	var valley_worst := 0.0
+	var range_worst := 0.0
+	var valleys := 0
+	for i in 200:
+		var d := _dir(rng)
+		var h := t.height_at(d)
+		if h < t.lowest or h > t.highest:
+			out_of_bounds += 1
+		var err := absf(t.height_at(d, 64.0) - _quad_mean(t, d, 64.0))
+		errors.append(err)
+		if t.range_at(d) < 0.1:
+			valleys += 1
+			valley_worst = maxf(valley_worst, err)
+		else:
+			range_worst = maxf(range_worst, err)
+	errors.sort()
+	gut.p("snow, coarse (64 m) against the fine mean: median %.2f m, worst in a valley %.2f m (%d of 200), worst elsewhere %.2f m"
+		% [errors[100], valley_worst, valleys, range_worst])
+	assert_eq(out_of_bounds, 0, "heights outside lowest %.0f to highest %.0f" % [t.lowest, t.highest])
+	assert_gt(valleys, 0, "some samples in a valley")
+	assert_lt(valley_worst, 2.0, "a valley's coarse ground is its fine ground's mean")
+	assert_lt(range_worst, 0.06 * 1000.0, "a range's coarse ground is near its fine ground's mean")
+
+func test_snow_has_ranges_and_valleys():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var heights := PackedFloat64Array()
+	var low := 0
+	var high := 0
+	var talus := 0
+	var talus_off_band := 0
+	for i in 2000:
+		var d := _dir(rng)
+		heights.append(t.height_at(d))
+		var m := t.range_at(d)
+		if m < 0.05:
+			low += 1
+		elif m > 0.6:
+			high += 1
+		if t.in_talus(d):
+			talus += 1
+			if m < 0.05 or m >= 0.3:
+				talus_off_band += 1
+	heights.sort()
+	var rise := heights[heights.size() - 1] - heights[1000]
+	gut.p("snow: %.1f%% valley, %.1f%% range, highest %.0f m over the median %.0f m, %d talus"
+		% [low / 20.0, high / 20.0, rise, heights[1000], talus])
+	assert_gte(low, 400, "at least 20% valleys")
+	assert_gte(high, 300, "at least 15% ranges")
+	assert_between(rise, 600.0, 1000.0, "peaks about 800 m over the valleys")
+	assert_gt(talus, 0, "boulders gather at the ranges' feet")
+	assert_eq(talus_off_band, 0, "and only there")
+
+func test_snow_has_wind_and_rock_only_on_steep_ground():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	var bad_wind := 0
+	var not_rock := 0
+	var rock_at_40 := 0
+	var found := {}
+	for i in 500:
+		var d := _dir(rng)
+		var w := t.wind_at(d)
+		if absf(w.length() - 1.0) > 1e-4 or absf(w.dot(d)) > 1e-4:
+			bad_wind += 1
+		if t.ground_at(d, deg_to_rad(55.0)) != &"rock":
+			not_rock += 1
+		if t.ground_at(d, deg_to_rad(40.0)) == &"rock":
+			rock_at_40 += 1
+		found[t.ground_at(d, 0.0)] = true
+	assert_eq(bad_wind, 0, "the wind is a unit tangent")
+	assert_eq(not_rock, 0, "ground over 50 degrees is rock")
+	assert_eq(rock_at_40, 0, "ground at 40 degrees is never rock on snow")
+	assert_true(found.has(&"dust"), "a drift's lee: %s" % [found.keys()])
+	assert_true(found.has(&"ground_high"), "packed snow on the ranges: %s" % [found.keys()])
+	assert_true(found.has(&"ground_low"), "snow: %s" % [found.keys()])

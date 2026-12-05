@@ -10,7 +10,8 @@ extends RefCounted
 ##
 ## Tweak keys: name, radius (the rolled one is kept as ground_radius_m, which
 ## a kept disc's ground is drawn on), gravity, palette (a palette's name), archetype and
-## atmosphere (enum names). Stamp keys: id, kind (flatten / basin / mesa), lat +
+## atmosphere (enum names), relief (metres, 0 to WorldRecipe.RELIEF_MAX: a SNOW world's
+## peaks over its valleys need more than the roll's share of radius). Stamp keys: id, kind (flatten / basin / mesa), lat +
 ## lon or place + at ([east, north] in that place's frame), radius, edge, level,
 ## raise, keep, floor, depth, height (a mesa's top over its level), ground.
 ## Place keys: id, name, lat, lon, heading, beacon.
@@ -23,7 +24,7 @@ extends RefCounted
 
 const DIR := "res://data/systems"
 
-const TWEAK_KEYS: Array[String] = ["name", "radius", "gravity", "palette", "archetype", "atmosphere"]
+const TWEAK_KEYS: Array[String] = ["name", "radius", "gravity", "palette", "archetype", "atmosphere", "relief"]
 const STAMP_KEYS: Array[String] = ["id", "kind", "lat", "lon", "place", "at", "radius", "edge", "level",
 	"raise", "keep", "floor", "depth", "height", "stretch", "heading", "wobble", "ground"]
 const PLACE_KEYS: Array[String] = ["id", "name", "lat", "lon", "heading", "beacon"]
@@ -130,6 +131,8 @@ func apply_to(recipe: WorldRecipe, body_id: StringName) -> void:
 		recipe.archetype = WorldRecipe.Archetype[str(tweak["archetype"])]
 	if tweak.has("atmosphere") and WorldRecipe.Atmosphere.has(str(tweak["atmosphere"])):
 		recipe.atmosphere = WorldRecipe.Atmosphere[str(tweak["atmosphere"])]
+	if tweak.get("relief") is float or tweak.get("relief") is int:
+		recipe.relief_m = float(tweak["relief"])
 	recipe.stamps.append_array(_stamps(body_id, recipe.radius_m, PackedStringArray()))
 	if recipe.ground_radius_m != recipe.radius_m:
 		recipe.ground_stamps.append_array(_stamps(body_id, recipe.ground_radius_m, PackedStringArray()))
@@ -288,6 +291,10 @@ func _tweak_problems(body_id: StringName, tweak: Dictionary) -> PackedStringArra
 		out.append("%s: unknown archetype %s" % [body_id, tweak["archetype"]])
 	if tweak.has("atmosphere") and not WorldRecipe.Atmosphere.has(str(tweak["atmosphere"])):
 		out.append("%s: unknown atmosphere %s" % [body_id, tweak["atmosphere"]])
+	if tweak.has("relief"):
+		var relief: Variant = tweak["relief"]
+		if not (relief is float or relief is int) or float(relief) < 0.0 or float(relief) > WorldRecipe.RELIEF_MAX:
+			out.append("%s: relief %s is not 0 to %s metres" % [body_id, relief, WorldRecipe.RELIEF_MAX])
 	return out
 
 ## The stamps of a body on a world of `world_radius`, in file order, each

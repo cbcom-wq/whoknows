@@ -23,7 +23,9 @@ extends RefCounted
 ## canyons cut into that; and that old ground only within its kept discs, to
 ## the bit: where a design changed the radius, the ground of the world as the
 ## seed rolled its size, the same metres east and north of the disc's place
-## (ground_dir; the smaller WADIS spec §5, §9).
+## (ground_dir; the smaller WADIS spec §5, §9). A snow world (SNOW, the snow moon
+## spec §7.1) is its own shape too: ranges and valleys, hills, and hummocks and
+## soft drifts on the low ground, rising from its valley floors at the radius.
 
 ## Continents: this many across the unit sphere.
 const CONTINENT_SCALE := 1.4
@@ -139,6 +141,55 @@ const TOWER_FACE_CELLS := 1000.0
 const _CREST := 1.0 - DUNE_LEE
 const _UP := 1.0 / _CREST
 const _DOWN := -1.0 / DUNE_LEE
+
+# Snow (SNOW; the snow moon spec §7.1): mountain ranges gathered by a broad mask,
+# so ranges and valleys alternate round the moon, rising gently out of the
+# valleys and steepening; hills everywhere; hummocks and soft drifts on the low
+# ground only. Its heights run up from about 0, the valley floors at the radius,
+# to its relief (the design's `relief`), not half of it either way. Every value
+# a starting one, from the concepts' peaks about 800 m over the valleys; every
+# noise on a sub-seed of its own, so no other world's ground changes.
+
+## The ranges' mask (range_at): an fBm noise SNOW_RANGE_WAVE metres across, read
+## 0 to 1, rising from SNOW_RANGE_FROM and whole SNOW_RANGE_EDGE over it.
+const SNOW_RANGE_WAVE := 1500.0
+const SNOW_RANGE_OCTAVES := 3
+const SNOW_RANGE_FROM := 0.38
+const SNOW_RANGE_EDGE := 0.3
+## The peaks: a ridged noise SNOW_PEAK_WAVE metres across (its raw output about
+## -0.07 to 0.95, held to 0 to 1), raised to SNOW_PEAK_SHARP over a floor of
+## SNOW_PEAK_FLOOR, standing the relief times the mask squared: so a range rises
+## gently out of its valley and steepens, and its ridges stand narrow.
+const SNOW_PEAK_WAVE := 1700.0
+const SNOW_PEAK_OCTAVES := 5
+const SNOW_PEAK_SHARP := 1.8
+const SNOW_PEAK_FLOOR := 0.15
+## Hills, SNOW_HILL metres either way in swells SNOW_HILL_WAVE across,
+## everywhere; hummocks, SNOW_HUMMOCK either way SNOW_HUMMOCK_WAVE across, on the
+## low ground (out of the ranges' mask).
+const SNOW_HILL := 18.0
+const SNOW_HILL_WAVE := 800.0
+const SNOW_HILL_OCTAVES := 3
+const SNOW_HUMMOCK := 6.0
+const SNOW_HUMMOCK_WAVE := 240.0
+const SNOW_HUMMOCK_OCTAVES := 2
+## Drifts on the low ground: soft rounded swells SNOW_DRIFT_WAVE metres apart,
+## up to SNOW_DRIFT_HEIGHT high, laid across the dunes' wind (_phase), never a
+## crest.
+const SNOW_DRIFT_WAVE := 80.0
+const SNOW_DRIFT_HEIGHT := 6.0
+## On snow only ground steeper than this is rock (ROCK_SLOPE's 35 degrees turned
+## the concepts' mountains brown).
+const SNOW_ROCK_SLOPE := deg_to_rad(50.0)
+## Snow is wind-packed (ground_high) where the ranges' mask is over SNOW_PACKED:
+## their upper flanks and peaks. The builder's, from renders.
+const SNOW_PACKED := 0.6
+## Boulders gather (in_talus) at the ranges' feet: where the mask is SNOW_TALUS.x
+## to SNOW_TALUS.y, on ground under GroundCover.BOULDER_SLOPE.
+const SNOW_TALUS := Vector2(0.05, 0.3)
+## A 2 x 2 Gauss point's offset from a quad's centre, as a share of the quad's
+## edge, each way: 1 / (2 sqrt 3).
+const _GAUSS := 0.5 / sqrt(3.0)
 
 # A planned desert's ground close up (the wadis land spec §6): each kind of
 # land's own detail on the plan's base (WorldPlan.S_BASE), never more than that
@@ -358,12 +409,14 @@ var radius: float
 ## Metres from the ground's lowest to its highest, at most, centred on the
 ## radius: the recipe's relief_m, or on a planned desert the plan's whole range
 ## (_planned_range), which the streaming pads its bounds by on a world with no
-## plan.
+## plan; on a snow world twice the farther of lowest and highest from the
+## radius, since its ground rises from the radius to its relief_m.
 var relief: float
 ## The least and most the ground's height can be, metres above radius: half the
 ## relief under and over it, or on a planned desert its plan's bounds over the
-## whole world, from its seabed to its highest peak. The streaming's horizon
-## reaches by them (WorldSurface.select_for).
+## whole world, from its seabed to its highest peak; on a snow world its hills'
+## and hummocks' depth under the radius, and its relief_m and all its detail over
+## it. The streaming's horizon reaches by them (WorldSurface.select_for).
 var lowest: float
 var highest: float
 ## Metres above radius of a planned desert's sea (its plan's sea_level), and
@@ -480,6 +533,19 @@ var _tower_cell: FastNoiseLite
 ## a whole number of them across the face with the face's edges on cell
 ## edges.
 var _tower_scale := 0.0
+## A snow world's alone: its hills, its ranges' mask, its peaks and its
+## hummocks, each with its fewer-octave copies for a coarse chunk
+## (_first_octaves); and its recipe's relief_m, the ranges' height (`relief` is
+## its whole range, centred on the radius, which the streaming pads by).
+var _snow_hills: FastNoiseLite
+var _snow_ranges: FastNoiseLite
+var _snow_peaks: FastNoiseLite
+var _snow_hummocks: FastNoiseLite
+var _snow_hills_fewer: Array[FastNoiseLite] = []
+var _snow_ranges_fewer: Array[FastNoiseLite] = []
+var _snow_peaks_fewer: Array[FastNoiseLite] = []
+var _snow_hummocks_fewer: Array[FastNoiseLite] = []
+var _snow_relief := 0.0
 
 ## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
 ## plan it is building, to search the lab's canyon over it and work its wild
@@ -523,9 +589,21 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	if archetype == WorldRecipe.Archetype.CRATERED:
 		for i in rng.randi_range(CRATERS.x, CRATERS.y):
 			craters.append([_direction(rng), rng.randf_range(CRATER_SIZE.x, CRATER_SIZE.y)])
-	if archetype == WorldRecipe.Archetype.DUNES:
+	if archetype == WorldRecipe.Archetype.DUNES or archetype == WorldRecipe.Archetype.SNOW:
 		wind_axis = _direction(WorldSeed.rng(recipe.seed, &"wind"))
 		_wind = _simplex(&"wind", 2)
+	if archetype == WorldRecipe.Archetype.SNOW:
+		_snow_hills = _simplex(&"snow_hills", SNOW_HILL_OCTAVES)
+		_snow_ranges = _simplex(&"ranges", SNOW_RANGE_OCTAVES)
+		_snow_peaks = _simplex(&"peaks", SNOW_PEAK_OCTAVES)
+		_snow_peaks.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+		_snow_hummocks = _simplex(&"snow_hummocks", SNOW_HUMMOCK_OCTAVES)
+		# Up from the valley floors at the radius: TREELINE is measured from it.
+		_snow_relief = recipe.relief_m
+		lowest = -(SNOW_HILL + SNOW_HUMMOCK)
+		highest = _snow_relief + SNOW_HILL + SNOW_HUMMOCK + SNOW_DRIFT_HEIGHT
+		relief = 2.0 * maxf(-lowest, highest)
+	if archetype == WorldRecipe.Archetype.DUNES:
 		_swell = _simplex(&"dunes", 1)
 		_tower_gap = _cells(FastNoiseLite.RETURN_DISTANCE)
 		_tower_cell = _cells(FastNoiseLite.RETURN_CELL_VALUE)
@@ -732,6 +810,8 @@ func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 			return lerpf(planned, _kept_height(dir, d, quad_m), w)
 		if _ground != null:
 			return _ground.base_height_at(ground_dir(dir), quad_m)
+	if archetype == WorldRecipe.Archetype.SNOW:
+		return _snow_height(d, quad_m)
 	var continent := _continents.get_noise_3dv(d * CONTINENT_SCALE)
 	if archetype == WorldRecipe.Archetype.DUNES:
 		return _desert_height(d, continent, quad_m)
@@ -768,11 +848,12 @@ func _mesa_continent(d: Vector3, continent: float) -> float:
 		return layer
 	return layer + MESA_HILLS * _hills.get_noise_3dv(d * (radius / HILL_WAVE))
 
-## Which way the wind blows at `dir` on a desert: the unit tangent from a
-## dune's windward side to its lee, the way the dune phase grows (by central
-## differences 1 m apart). Vector3.ZERO on any other world.
+## Which way the wind blows at `dir` on a desert or a snow world: the unit
+## tangent from a dune's (or a drift's) windward side to its lee, the way the
+## dune phase grows (by central differences 1 m apart). Vector3.ZERO on any
+## other world.
 func wind_at(dir: Vector3) -> Vector3:
-	if archetype != WorldRecipe.Archetype.DUNES:
+	if archetype != WorldRecipe.Archetype.DUNES and archetype != WorldRecipe.Archetype.SNOW:
 		return Vector3.ZERO
 	var d := dir.normalized()
 	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
@@ -788,8 +869,13 @@ func wind_at(dir: Vector3) -> Vector3:
 ## tower band below a mesa (which holds the MESA_EDGE the dunes fade over),
 ## off the towers themselves. On a planned desert, the feet of its ranges,
 ## plateaus and buttes (_planned_talus), and today's only within a kept disc (over
-## the inner half of its blend). False on any other world.
+## the inner half of its blend). On a snow world the ranges' feet (SNOW_TALUS)
+## where the ground is under GroundCover.BOULDER_SLOPE. False on any other world.
 func in_talus(dir: Vector3) -> bool:
+	if archetype == WorldRecipe.Archetype.SNOW:
+		var u := dir.normalized()
+		var m := range_at(u)
+		return m >= SNOW_TALUS.x and m < SNOW_TALUS.y and _slope_at(u) < GroundCover.BOULDER_SLOPE
 	if archetype != WorldRecipe.Archetype.DUNES:
 		return false
 	var d := dir.normalized()
@@ -851,6 +937,9 @@ func surface_altitude_of(local: Vector3) -> float:
 ## sand), is `drawn`, the height the chunk draws there, if given (NAN: worked out
 ## at that detail).
 func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> StringName:
+	# Before ROCK_SLOPE: on snow only SNOW_ROCK_SLOPE makes rock.
+	if archetype == WorldRecipe.Archetype.SNOW:
+		return _snow_ground(dir.normalized(), slope, quad_m)
 	if slope > ROCK_SLOPE:
 		return &"rock"
 	var d := dir.normalized()
@@ -904,11 +993,120 @@ func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn 
 	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
 	# planets with a plan ever return it (_planned_ground); others use palette.
 	var base: Color = OasisPalette.GREEN_PATCH.srgb_to_linear() if ground == CANYON_GREEN else palette[ground]
-	if archetype == WorldRecipe.Archetype.DUNES:
+	if archetype == WorldRecipe.Archetype.DUNES or archetype == WorldRecipe.Archetype.SNOW:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
 	var k := clampi(floori(cell * SpacePalette.SHADES.size()), 0, SpacePalette.SHADES.size() - 1)
 	return SpacePalette.shade(base, k)
+
+## The ranges' mask at `dir` on a snow world, at full detail: 0 in a valley, 1
+## in a range (SNOW_RANGE_FROM, SNOW_RANGE_EDGE). 0 on any other world.
+func range_at(dir: Vector3) -> float:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return 0.0
+	var n := _snow_ranges.get_noise_3dv(dir.normalized() * (radius / SNOW_RANGE_WAVE))
+	return smoothstep(SNOW_RANGE_FROM, SNOW_RANGE_FROM + SNOW_RANGE_EDGE, (n + 1.0) * 0.5)
+
+## A snow world's height at the unit direction `d` (the snow moon spec §7.1): its
+## hills; its ranges, the relief times the mask squared times the ridged peaks;
+## and on the low ground (1 - the mask) its hummocks and drifts. On a coarse chunk
+## (`q`, its quads' metres) each noise's finer octaves left out (_octaves_kept),
+## the ranges' mask squared its mean over the quad where a range rises
+## (_snow_rise_mean), and the drifts' cosine its mean over the quad across the
+## waves (times sinc(PI q / SNOW_DRIFT_WAVE)), so they fade out without shimmer.
+func _snow_height(d: Vector3, q := 0.0) -> float:
+	var at_hills := d * (radius / SNOW_HILL_WAVE)
+	var at_ranges := d * (radius / SNOW_RANGE_WAVE)
+	var hills: float
+	var mask: float
+	var keep_ranges := 0
+	if q > 0.0:
+		hills = _first_octaves(_snow_hills, _snow_hills_fewer,
+			_octaves_kept(SNOW_HILL_WAVE, SNOW_HILL_OCTAVES, q, false), at_hills)
+		keep_ranges = _octaves_kept(SNOW_RANGE_WAVE, SNOW_RANGE_OCTAVES, q, false)
+		mask = _first_octaves(_snow_ranges, _snow_ranges_fewer, keep_ranges, at_ranges)
+	else:
+		hills = _snow_hills.get_noise_3dv(at_hills)
+		mask = _snow_ranges.get_noise_3dv(at_ranges)
+	var m := smoothstep(SNOW_RANGE_FROM, SNOW_RANGE_FROM + SNOW_RANGE_EDGE, (mask + 1.0) * 0.5)
+	var h := SNOW_HILL * hills
+	if m > 0.0:
+		var at_peaks := d * (radius / SNOW_PEAK_WAVE)
+		var raw: float
+		if q > 0.0:
+			raw = _first_octaves(_snow_peaks, _snow_peaks_fewer,
+				_octaves_kept(SNOW_PEAK_WAVE, SNOW_PEAK_OCTAVES, q, true), at_peaks)
+		else:
+			raw = _snow_peaks.get_noise_3dv(at_peaks)
+		var ridged := clampf(raw, 0.0, 1.0)
+		var rise := _snow_rise_mean(d, q, keep_ranges) if q > 0.0 and m < 1.0 else m * m
+		h += _snow_relief * rise * (SNOW_PEAK_FLOOR + (1.0 - SNOW_PEAK_FLOOR) * pow(ridged, SNOW_PEAK_SHARP))
+	var low := 1.0 - m
+	if low > 0.0:
+		var at_hummocks := d * (radius / SNOW_HUMMOCK_WAVE)
+		var hummocks: float
+		if q > 0.0:
+			hummocks = _first_octaves(_snow_hummocks, _snow_hummocks_fewer,
+				_octaves_kept(SNOW_HUMMOCK_WAVE, SNOW_HUMMOCK_OCTAVES, q, false), at_hummocks)
+		else:
+			hummocks = _snow_hummocks.get_noise_3dv(at_hummocks)
+		var wave := cos(TAU * _phase(d, d.dot(wind_axis)) * (DUNE_WAVE / SNOW_DRIFT_WAVE))
+		if q > 0.0:
+			var x := PI * q / SNOW_DRIFT_WAVE
+			wave *= sin(x) / x
+		h += low * (SNOW_HUMMOCK * hummocks + SNOW_DRIFT_HEIGHT * 0.5 * (1.0 - wave))
+	return clampf(h, lowest, highest)
+
+## The mean of the ranges' mask squared over a quad `q` metres across round the
+## unit direction `d`, from the mask (its first `keep` octaves) at the quad's
+## 2 x 2 Gauss points, _GAUSS of a quad off its centre each way. At a range's
+## foot the square bends sharply: taken at the quad's centre alone, a valley's
+## coarse ground on Kindl stood up to 9.8 m off its full detail's mean over a
+## 64 m quad (1200 points), and 1.7 m at most this way.
+func _snow_rise_mean(d: Vector3, q: float, keep: int) -> float:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var g := q * _GAUSS / radius
+	var out := 0.0
+	for i in 4:
+		var o := e1 * (g if i & 1 else -g) + e2 * (g if i & 2 else -g)
+		var n := _first_octaves(_snow_ranges, _snow_ranges_fewer, keep, (d + o).normalized() * (radius / SNOW_RANGE_WAVE))
+		var k := smoothstep(SNOW_RANGE_FROM, SNOW_RANGE_FROM + SNOW_RANGE_EDGE, (n + 1.0) * 0.5)
+		out += k * k
+	return out * 0.25
+
+## A snow world's grounds at the unit direction `d`, this steep: rock over
+## SNOW_ROCK_SLOPE alone, then a stamp's own ground, then wind-packed snow
+## (ground_high) high on the ranges (SNOW_PACKED), a drift's lee face (its
+## falling half) dust where the drifts stand at least DUST_STAND of their height,
+## and the rest snow (ground_low). On a coarse chunk (`q`, its quads' metres) no
+## dust where the lee faces are narrower than BAND_QUADS quads.
+func _snow_ground(d: Vector3, slope: float, q := 0.0) -> StringName:
+	if slope > SNOW_ROCK_SLOPE:
+		return &"rock"
+	if not stamps.is_empty():
+		var stamped := _stamp_ground(d)
+		if stamped != &"":
+			return stamped
+	var m := range_at(d)
+	if m > SNOW_PACKED:
+		return &"ground_high"
+	if q > 0.0 and SNOW_DRIFT_WAVE * 0.5 < BAND_QUADS * q:
+		return &"ground_low"
+	if 1.0 - m >= DUST_STAND \
+			and fposmod(_phase(d, d.dot(wind_axis)) * (DUNE_WAVE / SNOW_DRIFT_WAVE), 1.0) > 0.5:
+		return &"dust"
+	return &"ground_low"
+
+## The ground's slope (radians from level) at the unit direction `d`, by
+## differences a metre apart.
+func _slope_at(d: Vector3) -> float:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var h := height_at(d)
+	var gx := height_at(d + e1 / radius) - h
+	var gy := height_at(d + e2 / radius) - h
+	return atan(sqrt(gx * gx + gy * gy))
 
 ## Mesa: flat steps with steep risers.
 func _terrace(h: float) -> float:

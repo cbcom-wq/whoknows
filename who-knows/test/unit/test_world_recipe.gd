@@ -152,6 +152,16 @@ func test_moons_are_never_deserts():
 	for s in range(1, 501):
 		assert_false(WorldRecipe.from_seed(s, WorldRecipe.Kind.MOON).is_desert())
 
+## SNOW is a design's alone (the snow moon spec §7.1): no seed draws it.
+func test_snow_is_never_drawn():
+	assert_eq(WorldRecipe.DRAWN_ARCHETYPES, 4)
+	var drawn := 0
+	for s in 2000:
+		for kind in [WorldRecipe.Kind.PLANET, WorldRecipe.Kind.MOON]:
+			if WorldRecipe.from_seed(s, kind).archetype == WorldRecipe.Archetype.SNOW:
+				drawn += 1
+	assert_eq(drawn, 0, "worlds drawn SNOW")
+
 func test_a_desert_keeps_its_size_relief_gravity_and_air():
 	# Find seeds that are deserts, and compare with the draws they would have had.
 	var found := 0
