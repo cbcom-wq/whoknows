@@ -9,27 +9,35 @@ extends SceneTree
 #
 #   godot --headless --path . --script res://test/probes/kindl_sky.gd -- [place=oasis] [body=p3] [moon=p3.m1] [distance=180000] [search] [elev=50] [offset=180]
 #   godot --headless --path . --script res://test/probes/kindl_sky.gd -- spots [moon_elev=40] [dusk_sun=1] [night_sun=-25]
+#   godot --headless --path . --script res://test/probes/kindl_sky.gd -- landing [sun=30] [sun_tol=2] [wadis=60] [wadis_tol=5]
 #
 # Without `search` it prints the view of `moon` as the design file has it. With `search` it finds the
 # lat/lon of a moon `distance` from `body`'s centre that stands at elevation `elev` and at the sun's
 # bearing plus `offset` degrees, and prints its view. With `spots` it scans `body`'s dry land (a
 # grid 1 deg apart, outside the water) for the spots at eye height where the sun stands nearest
 # `dusk_sun` and `night_sun` degrees up while `moon` stands nearest `moon_elev` up, and prints the
-# view of the best of each (Task 6: kindl_render's dusk and night spots).
+# view of the best of each (Task 6: kindl_render's dusk and night spots). With `landing` it scans
+# Kindl's own surface (a grid 0.25 deg apart, at the ground) for the lat/lon nearest the point facing
+# `body` (the one under its centre) where the sun stands `sun` (+- `sun_tol`) degrees up and `body`'s
+# centre `wadis` (+- `wadis_tol`) up (Task 9: Kindl's landing); kindl_fields.gd `near=lat,lon` then picks
+# the valley site nearest it with those lights.
 
 const SEED := 1337
 const EYE_HEIGHT := 1.6
 
 func _init() -> void:
-	var opts := {"place": "oasis", "body": "p3", "moon": "p3.m1", "distance": "180000", "elev": "50", "offset": "180",
+	var opts := {"sun": "30", "sun_tol": "2", "wadis": "60", "wadis_tol": "5", "place": "oasis", "body": "p3", "moon": "p3.m1", "distance": "180000", "elev": "50", "offset": "180",
 		"moon_elev": "40", "dusk_sun": "1", "night_sun": "-25"}
 	var search := false
 	var spots := false
+	var landing := false
 	for a in OS.get_cmdline_user_args():
 		if a == "search":
 			search = true
 		elif a == "spots":
 			spots = true
+		elif a == "landing":
+			landing = true
 		elif a.contains("="):
 			var kv := a.split("=", true, 1)
 			opts[kv[0]] = kv[1]
@@ -53,6 +61,10 @@ func _init() -> void:
 	var moon := system.body(StringName(opts["moon"]))
 	if spots:
 		_spots(system, planet, terrain, moon, sun, float(opts["moon_elev"]), float(opts["dusk_sun"]), float(opts["night_sun"]))
+		quit()
+		return
+	if landing:
+		_landing(system, planet, moon, sun, opts)
 		quit()
 		return
 	var dist := float(opts["distance"])
@@ -130,3 +142,37 @@ func _spots(system: SystemRecipe, planet: SystemBody, terrain: WorldTerrain, moo
 			k, la, lo, terrain.height_at(d), SkyGeometry.elevation_deg(d, sun.minus(eye)), SkyGeometry.bearing_deg(d, sun.minus(eye)),
 			moon.id, SkyGeometry.elevation_deg(d, to), SkyGeometry.bearing_deg(d, to),
 			SkyGeometry.lit_share(eye, moon.point, sun), SkyGeometry.across_deg(eye, moon.point, moon.radius)])
+
+## The lat/lon on `moon` nearest the point facing `planet` where the sun stands within `sun_tol` of `sun`
+## degrees up and `planet`'s centre within `wadis_tol` of `wadis` up: printed, with its view.
+func _landing(system: SystemRecipe, planet: SystemBody, moon: SystemBody, sun: UniversePoint, opts: Dictionary) -> void:
+	var terrain := WorldTerrain.new(moon.recipe)
+	var facing := planet.point.minus(moon.point).normalized()
+	var want_sun := float(opts["sun"])
+	var want_wadis := float(opts["wadis"])
+	var best := INF
+	var at := Vector2.ZERO
+	var la := -89.0
+	while la <= 89.0:
+		var lo := -180.0
+		while lo < 180.0:
+			var d := SystemDesign.dir_of(la, lo)
+			var eye := moon.point.plus(d * (moon.radius + EYE_HEIGHT))
+			var sun_el := SkyGeometry.elevation_deg(d, sun.minus(eye))
+			var wadis_el := SkyGeometry.elevation_deg(d, planet.point.minus(eye))
+			if absf(sun_el - want_sun) <= float(opts["sun_tol"]) and absf(wadis_el - want_wadis) <= float(opts["wadis_tol"]):
+				var c := d.angle_to(facing)
+				if c < best:
+					best = c
+					at = Vector2(la, lo)
+			lo += 0.25
+		la += 0.25
+	print("point facing %s: lat %.2f lon %.2f" % [planet.id, rad_to_deg(asin(facing.y)), rad_to_deg(atan2(-facing.z, facing.x))])
+	if best == INF:
+		print("no point has those lights")
+		return
+	var d := SystemDesign.dir_of(at.x, at.y)
+	var eye := moon.point.plus(d * (moon.radius + terrain.height_at(d) + EYE_HEIGHT))
+	print("nearest with the lights: lat %.2f lon %.2f, %.0f m from the facing point; sun %.2f up, %s %.2f up" % [
+		at.x, at.y, best * moon.radius, SkyGeometry.elevation_deg(d, sun.minus(eye)), planet.id,
+		SkyGeometry.elevation_deg(d, planet.point.minus(eye))])
