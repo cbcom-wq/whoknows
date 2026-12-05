@@ -1924,6 +1924,25 @@ func test_the_kept_disc_eases_out_without_a_step():
 				assert_lte(absf(w - last), 1.5 / 400.0 * 1.005)
 			last = w
 
+## keep_weight answers 1 by the dot alone KEEP_INSIDE inside the radius (Task
+## 14, for speed): across that cut, centimetre by centimetre, it is still 1 at
+## every point the 64-bit great-circle metres put within the radius.
+func test_the_keep_weight_s_inside_cut_answers_as_the_metres_do():
+	var p := _wadis().plan()
+	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
+	var radius := _wadis().radius_m
+	var k := wadoo.normalized()
+	for bearing in 12:
+		for c in range(199700, 200050, 7):
+			var d := _at(wadoo, c / 100.0, deg_to_rad(bearing * 30.0 + 5.0), radius)
+			var cx := d.y * k.z - d.z * k.y
+			var cy := d.z * k.x - d.x * k.z
+			var cz := d.x * k.y - d.y * k.x
+			var dot := d.x * k.x + d.y * k.y + d.z * k.z
+			var metres := atan2(sqrt(cx * cx + cy * cy + cz * cz), dot) * radius
+			if metres <= 2000.0:
+				assert_eq(p.keep_weight(d), 1.0, "%.2f m off" % metres)
+
 func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
 	var t := WorldTerrain.new(_wadis())
 	var hs := _heights(t, 20000)

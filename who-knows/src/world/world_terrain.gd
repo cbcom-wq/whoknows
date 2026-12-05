@@ -1496,7 +1496,10 @@ func _kept_height(dir: Vector3, d: Vector3, q: float) -> float:
 ## The direction on the world as the seed rolled its size (ground_radius) the same
 ## metres east and north of the nearest kept disc's place as `dir` (of any length)
 ## is on this one: where a kept disc reads its ground (`_ground`). `dir` itself
-## where the radius is the rolled one, or the world keeps nothing.
+## where the radius is the rolled one, or the world keeps nothing. metres_off
+## and then dir_off, written out (the same arithmetic, to the bit): every height
+## in a kept disc reads it, and the two calls and the array between them cost a
+## third of such a read (Task 14).
 func ground_dir(dir: Vector3) -> Vector3:
 	if _ground == null:
 		return dir
@@ -1508,8 +1511,23 @@ func ground_dir(dir: Vector3) -> Vector3:
 			best = dot
 			k = n
 	var f := _keep_frames[k]
-	var m := metres_off(dir, f, radius)
-	return dir_off(m[0], m[1], f, ground_radius)
+	var up := dir.x * f[0] + dir.y * f[1] + dir.z * f[2]
+	var east := dir.x * f[3] + dir.y * f[4] + dir.z * f[5]
+	var north := dir.x * f[6] + dir.y * f[7] + dir.z * f[8]
+	var across := sqrt(east * east + north * north)
+	if across == 0.0:
+		return Vector3(f[0], f[1], f[2])
+	var metres := atan2(across, up) * radius
+	east = metres * east / across
+	north = metres * north / across
+	metres = sqrt(east * east + north * north)
+	if metres == 0.0:
+		return Vector3(f[0], f[1], f[2])
+	var c := cos(metres / ground_radius)
+	var s := sin(metres / ground_radius) / metres
+	return Vector3(f[0] * c + (f[3] * east + f[6] * north) * s,
+		f[1] * c + (f[4] * east + f[7] * north) * s,
+		f[2] * c + (f[5] * east + f[8] * north) * s)
 
 ## A kept disc's frame, from its place's (SystemDesign.frame_at, heading 0): its
 ## up, east and north, each made exactly square to the others in 64-bit floats, nine

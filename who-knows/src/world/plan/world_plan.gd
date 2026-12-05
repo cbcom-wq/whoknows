@@ -513,6 +513,12 @@ const BUTTE_TRIES := 40
 ## great-circle distance never leaves a hair of weight. A point more than
 ## KEEP_CULL metres past a blend's end is passed over by its dot alone.
 const KEEP_SNAP := 0.001
+## A point by its dot alone at least KEEP_INSIDE metres inside a disc's radius
+## (in the cosine of that angle) has weight 1: past every rounding of the dot or
+## of the unit direction's length by far, so the same weight as the great
+## circle's metres give, with no arc tangent (Task 14: every height in a kept
+## disc asks it).
+const KEEP_INSIDE := 1.0
 const KEEP_CULL := 10.0
 const KEPT_LOW := -60.0
 const KEPT_HIGH := 300.0
@@ -613,6 +619,8 @@ var _keep_dirs := PackedVector3Array()
 var _keep_radius := PackedFloat64Array()
 var _keep_blend := PackedFloat64Array()
 var _keep_cull := PackedFloat64Array()
+## By keep, the cosine of the angle KEEP_INSIDE metres inside its radius.
+var _keep_inside := PackedFloat64Array()
 ## One cap holding every kept disc, blend and KEEP_CULL and all: its centre and
 ## the cosine of its angular radius. Past it keep_weight is 0, so a caller asking
 ## per height may pass over by one dot. With no keeps, it holds nothing.
@@ -651,6 +659,7 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 		p._keep_radius.append(keep.radius)
 		p._keep_blend.append(keep.blend)
 		p._keep_cull.append(cos(minf((keep.radius + keep.blend + KEEP_CULL) / recipe.radius_m, PI)))
+		p._keep_inside.append(cos(maxf(keep.radius - KEEP_INSIDE, 0.0) / recipe.radius_m))
 	p._keeps_cap()
 	p._canyons(recipe, dirs)
 	# The map is whole from here: its corners' values serve the buttes, the
@@ -761,6 +770,8 @@ func keep_weight(d: Vector3) -> float:
 		var dot := d.x * k.x + d.y * k.y + d.z * k.z
 		if dot < _keep_cull[n]:
 			continue
+		if dot >= _keep_inside[n]:
+			return 1.0
 		var cx := d.y * k.z - d.z * k.y
 		var cy := d.z * k.x - d.x * k.z
 		var cz := d.x * k.y - d.y * k.x
