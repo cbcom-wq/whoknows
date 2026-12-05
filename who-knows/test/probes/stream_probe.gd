@@ -58,7 +58,7 @@ extends "res://test/probes/desert_render.gd"
 # other Godot running:
 #
 #   godot --path who-knows --resolution 1280x720 \
-#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|all> [assist_off] [hug]
+#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|wadoo|valley|all> [assist_off] [hug]
 #
 # `all` flies every route, assist on then off; a route alone flies the assist
 # on unless `assist_off` follows it. `hug` flies FLY_OVER over the surface (the ground, or the water over a sea) right
@@ -82,22 +82,38 @@ const ROUTE_STEP := 20.0
 const ROUTE_WINDOW := 3
 ## The window flown: ROUTE_WINDOW, or 0 with `hug`.
 var _window := ROUTE_WINDOW
-## Every route's length along its great circle, m, on both trees.
+## A straight route's length along its great circle, m.
 const ROUTE_M := 6000.0
 const WADIS_ID := &"p3"
 const SETTLE_S := 1.0
-## Fixed great circles on WADIS, [start lat, lon, end lat, lon] in degrees.
-## Chosen from the world plan (Task 12) by a scratch script: dunes and sea whole
-## stretches of that land with 400 / 600 m to spare either side, the canyon the
-## straightest one that stays in a canyon, the range across the middle of the
-## first range's spine, the coast along the shore of the best of the plan's
-## shore sites (it follows it for under half of the way: the shore bends).
+const PROGRESS_S := 30.0
+## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
+## waypoints: the great circle from the first toward the second, ROUTE_M long.
+## More: along each leg's great circle in turn, waypoint to waypoint. Chosen
+## from the 27.5 km WADIS's plan (the smaller WADIS, Task 14) by a scratch
+## script: dunes and sea whole stretches of that land with 400 / 600 m to spare
+## either side; the canyon 6 km of a canyon's own path (its points 0 to 20, the
+## stretch whose walls stand tallest); the range across the middle of the first
+## range's spine (Wadoo's mountain), 3 km either side; the coast from the best of
+## the plan's shore sites along its shore (square to the way it faces); wadoo from
+## Wadoo's pool toward that range's middle, over the kept disc, its blend and the
+## mountain; and the valley 6 km along the midline of the valley between ranges 1
+## and 0 (group 0's first valley, its floor under VALLEY_FLAT of lift) to range
+## 1's pass 22 (lined up with range 0's 23 across the valley), then over that pass
+## and 1.5 km on. The routes before the smaller WADIS (on its 55 km plan) no
+## longer lie on their land; they are in git history (035a43c).
 const ROUTES := {
-	"dunes": [-60.000, -153.000, -55.289, -145.174],
-	"canyon": [-65.950, -70.462, -71.342, -63.604],
-	"range": [-7.750, 177.185, -10.560, 171.446],
-	"coast": [-53.092, -166.237, -47.619, -171.213],
-	"sea": [-60.000, -180.000, -53.705, -180.000],
+	"dunes": [2.331, 100.804, 12.641, 93.664],
+	"canyon": [15.676, -31.543, 15.052, -31.528, 14.428, -31.523, 13.805, -31.497, 13.183, -31.444, 12.559, -31.419,
+		11.935, -31.444, 11.311, -31.455, 10.688, -31.401, 10.067, -31.286, 9.445, -31.177, 8.822, -31.129, 8.198,
+		-31.123, 7.574, -31.100, 6.951, -31.032, 6.328, -30.938, 5.704, -30.863, 5.080, -30.850, 4.456, -30.910,
+		3.831, -31.039, 3.206, -31.201],
+	"range": [1.560, -165.539, 7.752, -154.637],
+	"coast": [-86.770, 11.299, -80.219, -124.695],
+	"sea": [-37.086, 124.609, -48.441, 131.776],
+	"wadoo": [-2.160, -171.970, 4.677, -160.112],
+	"valley": [32.077, -166.185, 30.420, -164.647, 28.758, -163.142, 27.074, -161.693, 25.358, -160.315, 23.608,
+		-159.012, 21.829, -157.775, 27.908, -147.716, 29.505, -144.653],
 }
 
 func _initialize() -> void:
@@ -194,19 +210,38 @@ func _pipelines_text(c: PackedInt64Array) -> String:
 func _dir(lat: float, lon: float) -> Vector3:
 	return SystemDesign.dir_of(lat, lon)
 
-## The directions of `name`'s route, ROUTE_STEP m apart along its great circle
-## (the same length on every tree: ROUTE_M from the start toward the end).
+## The directions of `name`'s route, about ROUTE_STEP m apart: a straight one's
+## along its great circle, ROUTE_M from the start toward the end; a longer one's
+## along each leg in turn, each leg cut into whole steps of at most ROUTE_STEP.
 func _route(route_name: String) -> PackedVector3Array:
 	var r: Array = ROUTES[route_name]
 	var a := _dir(r[0], r[1])
 	var b := _dir(r[2], r[3])
-	var angle := ROUTE_M / _planet.radius
 	var out := PackedVector3Array()
-	var n := int(ROUTE_M / ROUTE_STEP)
-	var axis := a.cross(b).normalized()
-	for i in n + 1:
-		out.append(a.rotated(axis, angle * i / n))
+	if r.size() == 4:
+		var angle := ROUTE_M / _planet.radius
+		var n := int(ROUTE_M / ROUTE_STEP)
+		var axis := a.cross(b).normalized()
+		for i in n + 1:
+			out.append(a.rotated(axis, angle * i / n))
+		return out
+	out.append(a)
+	for w in range(2, r.size(), 2):
+		var from := out[out.size() - 1]
+		var to := _dir(r[w], r[w + 1])
+		var angle := from.angle_to(to)
+		var n := maxi(ceili(angle * _planet.radius / ROUTE_STEP), 1)
+		var axis := from.cross(to).normalized()
+		for i in range(1, n + 1):
+			out.append(from.rotated(axis, angle * i / n))
 	return out
+
+## A route's length along its directions, m.
+func _route_m(dirs: PackedVector3Array) -> float:
+	var m := 0.0
+	for i in dirs.size() - 1:
+		m += dirs[i].angle_to(dirs[i + 1]) * _planet.radius
+	return m
 
 ## One route flown (see _pass) and its lines printed; true if it meets the pass
 ## line. The sampling costs main-thread time inside every frame, and that is
@@ -234,7 +269,7 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		label, r.fps_min, r.fps_mean, r.share, r.lag_longest, r.pops, r.speed_mean, r.tick_mean, r.tick_p95, r.hitch,
 		r.probe_ms])
 	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the surface under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
-		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
+		label, r.length, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
 	print("worst   %-10s %.1f ms, %.1f s in; pipelines compiled in it %s, over the pass %s" % [
 		label, r.hitch, r.hitch_at, _pipelines_text(r.hitch_compiled), _pipelines_text(r.compiled)])
 	print("gpu     %-10s %.2f ms a frame over the pass; in the worst second %.2f ms and %.0f primitives a frame" % [
@@ -254,7 +289,13 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var dirs := _route(route_name)
 	var n := dirs.size()
-	var total := ROUTE_M
+	# Metres along the route to each of its directions: a straight route's
+	# ROUTE_STEP apart, as it was cut.
+	var along := PackedFloat64Array([0.0])
+	for i in range(1, n):
+		along.append(i * ROUTE_STEP if ROUTES[route_name].size() == 4 \
+			else along[i - 1] + dirs[i - 1].angle_to(dirs[i]) * _planet.radius)
+	var total := along[n - 1]
 	var ground := PackedFloat32Array()
 	for q in dirs:
 		# The surface: over the sea the water, which a hull cannot go under
@@ -279,7 +320,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		Input.action_press(&"move_forward")
 		Input.action_press(&"boost")
 	# State the tick's callback keeps.
-	var st := {"s": 0.0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
+	var st := {"s": 0.0, "i": 0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
 		"over_min": INF, "over_sum": 0.0, "kept": 0, "r": 0.0, "shifts": _universe.shifts, "shifts_all": 0,
 		"err_all": 0.0, "err_shift": 0.0}
 	var fly := func() -> void:
@@ -312,9 +353,11 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		if float(st.s) >= total:
 			st.done = true
 			return
-		var f := float(st.s) / ROUTE_STEP
-		var i := mini(int(f), n - 2)
-		var t := clampf(f - i, 0.0, 1.0)
+		var i: int = st.i
+		while i < n - 2 and along[i + 1] <= float(st.s):
+			i += 1
+		st.i = i
+		var t := clampf((float(st.s) - along[i]) / (along[i + 1] - along[i]), 0.0, 1.0)
 		var dir := dirs[i].slerp(dirs[i + 1], t)
 		var nose := _way_to(dir, dirs[mini(i + 2, n - 1)])
 		var h := lerpf(height[i], height[i + 1], t) + FLY_OVER
@@ -373,11 +416,18 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var gpu_sum := 0.0
 	var worst_gpu := 0.0
 	var worst_prims := 0.0
+	# A line every PROGRESS_S of the flight, so a watchdog reading the log sees
+	# a long route is alive.
+	var progress_at := stamp
 	while not st.done:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		var ms := (now - stamp) / 1000.0
 		stamp = now
+		if now - progress_at >= PROGRESS_S * 1000000:
+			progress_at = now
+			print("flying  %-10s %.0f of %.0f m%s" % [route_name + ("_off" if assist_off else ""), float(st.s), total,
+				"" if sample else " (sampling off)"])
 		var compiled := _pipelines()
 		if times.is_empty():
 			# Frame 0 is left out of everything below.
@@ -473,7 +523,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		"gpu_mean": gpu_sum / maxf(times.size() - 1, 1.0), "worst_gpu": worst_gpu, "worst_prims": worst_prims,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
 		"speed_mean": float(st.vsum) / maxf(float(st.ticks), 1.0), "tick_mean": tick_mean, "tick_p95": tick_p95,
-		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames,
+		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames, "length": total,
 		"over_min": float(st.over_min), "over_mean": float(st.over_sum) / maxf(float(st.ticks), 1.0),
 		"shifts": st.shifts_all, "err_all": st.err_all, "err_shift": st.err_shift,
 		"kept": st.kept, "ticks": st.ticks}
