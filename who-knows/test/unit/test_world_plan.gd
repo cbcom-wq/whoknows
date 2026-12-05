@@ -243,6 +243,31 @@ func test_building_wadis_takes_well_under_a_second():
 	gut.p("WADIS plan build, median of 5: %.0f ms (%s us)" % [times[2] / 1000.0, times])
 	assert_lt(times[2], 800000)
 
+## The map's shared tables (Task 14, for the build's speed): every cell's middle
+## and area are _cell_centre's and _cell_area's to the bit, every map reads the
+## same corners, and an edge corner's copies share its direction.
+func test_the_map_s_cell_tables_are_the_cell_helpers_to_the_bit():
+	var map := PlanMap.new(1)
+	var dirs := map.corner_dirs()
+	var centres := map.cell_centres()
+	var areas := map.cell_areas()
+	assert_eq(centres.size(), CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
+	assert_eq(areas.size(), centres.size())
+	var off := 0
+	for c in centres.size():
+		if centres[c] != WorldPlan._cell_centre(c, dirs) or areas[c] != WorldPlan._cell_area(c, dirs):
+			off += 1
+	assert_eq(off, 0, "cells whose middle or area is not the helpers'")
+	assert_eq(PlanMap.new(3).corner_dirs(), dirs, "a second map's corners")
+	var copies := map.corner_copies()
+	var split := 0
+	for k: int in copies:
+		for c: int in copies[k]:
+			if dirs[c] != dirs[k]:
+				split += 1
+	assert_gt(copies.size(), 0)
+	assert_eq(split, 0, "edge corners whose copies point apart")
+
 func test_the_edge_points_cross_their_edges():
 	var points := _face_edge_points(400)
 	assert_gte(points.size(), 400)
