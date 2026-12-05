@@ -19,6 +19,8 @@ extends "res://test/probes/desert_render.gd"
 #          route's ground is streamed in as it is flown
 #   back   from where the starter is (over Kindl; alone, from Kindl's equator at
 #          100 m, where the lap ends) to 50 m over WADIS
+#   routes 5 km flown low (100 m over the highest ground within 3 steps) at the limit: along
+#          a valley and over a range from the landing, and along a valley on WADIS's night side
 #   all    under, lap, back, then pad
 #
 # Each leg prints, in order:
@@ -196,7 +198,7 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[0] if not args.is_empty() else "all"
-	if not which in ["under", "pad", "lap", "back", "all"]:
+	if not which in ["under", "pad", "lap", "back", "all", "routes"]:
 		print("kindl   no leg called %s: under, pad, lap, back or all" % which)
 		quit(1)
 		return
@@ -238,6 +240,11 @@ func _run() -> void:
 			await _hold_at(at, LAP_HEIGHT, _tangents(at)[0])
 			await _seconds(SETTLE_S)
 			await _trip("back", _wadis)
+		"routes":
+			await _hop_to(_kindl)
+			await _route("valley", -16.027, -50.638, false)
+			await _route("range", -16.027, -50.638, true)
+			await _route("night", 46.438, -2.970, false)
 		"all":
 			await _under()
 			await _lap()
@@ -447,7 +454,7 @@ func _well_id() -> StringName:
 
 ## Kindl's equator at LAP_HEIGHT over the ground, the hull carried round it at
 ## the assist's limit where it is (as stream_probe carries a route).
-func _lap() -> void:
+func _lap(label := "lap", route := PackedVector3Array()) -> void:
 	_planet = _kindl
 	var proxy := _stars.proxy(_kindl.id)
 	_surface = proxy.surface() if proxy != null else null
@@ -457,8 +464,13 @@ func _lap() -> void:
 	var circumference := TAU * _kindl.radius
 	var n := ceili(circumference / LAP_STEP)
 	var dirs := PackedVector3Array()
-	for i in n + 1:
-		dirs.append(SystemDesign.dir_of(0.0, 360.0 * i / n))
+	if route.is_empty():
+		for i in n + 1:
+			dirs.append(SystemDesign.dir_of(0.0, 360.0 * i / n))
+	else:
+		dirs = route
+		n = dirs.size() - 1
+		circumference = float(n) * LAP_STEP
 	var ground := PackedFloat32Array()
 	for q in dirs:
 		ground.append(_terrain.surface_at(q))
@@ -550,7 +562,7 @@ func _lap() -> void:
 		clock.added.clear()
 		if now - progress >= PROGRESS_S * 1000000:
 			progress = now
-			print("flying  lap: %.0f of %.0f m, %.1f m/s, %.0f fps worst second so far" % [float(st.s), total, float(st.v), m.fps_min])
+			print("flying  %s: %.0f of %.0f m, %.1f m/s, %.0f fps worst second so far" % [label, float(st.s), total, float(st.v), m.fps_min])
 	physics_frame.disconnect(fly)
 	clock.queue_free()
 	hull.linear_velocity = Vector3.ZERO
@@ -558,17 +570,58 @@ func _lap() -> void:
 	var sim := float(st.ticks) / float(Engine.physics_ticks_per_second)
 	var wall := (Time.get_ticks_usec() - t_start) / 1e6
 	var fps_min: float = m.fps_min if m.fps_min != INF else 0.0
-	print("lap     sim %.1f s (%.2f min) wall %.1f s: %.0f m at %.1f m/s mean, %.0f m over the surface under the keel at the least (mean %.0f); fps_min %.1f (second begun %.1f s in), worst frame %.1f ms at %.1f s" % [
-		sim, sim / 60.0, wall, total, float(st.vsum) / maxf(float(st.ticks), 1.0), float(st.over_min),
+	print("%s sim %.1f s (%.2f min) wall %.1f s: %.0f m at %.1f m/s mean, %.0f m over the surface under the keel at the least (mean %.0f); fps_min %.1f (second begun %.1f s in), worst frame %.1f ms at %.1f s" % [
+		label.rpad(7), sim, sim / 60.0, wall, total, float(st.vsum) / maxf(float(st.ticks), 1.0), float(st.over_min),
 		float(st.over_sum) / maxf(float(st.ticks), 1.0), fps_min, m.fps_min_at, worst_ms, worst_at])
 	for h in hitches:
-		print("hitch   lap %s" % h)
-	var passed := sim >= LAP_PASS.x and sim <= LAP_PASS.y and fps_min >= FPS_FLOOR
-	print("verdict lap %s (lap %.0f s of %.0f-%.0f, fps_min %.0f of %.0f)" % [
-		"PASS" if passed else "fails", sim, LAP_PASS.x, LAP_PASS.y, fps_min, FPS_FLOOR])
-	_worst_summary.append("lap: sim %.0f s, wall %.0f s, fps_min %.0f, worst frame %.1f ms at %.1f s" % [sim, wall, fps_min, worst_ms, worst_at])
+		print("hitch   %s %s" % [label, h])
+	var passed := (route.is_empty() and sim >= LAP_PASS.x and sim <= LAP_PASS.y or not route.is_empty()) and fps_min >= FPS_FLOOR
+	print("verdict %s %s (%.0f s of %.0f-%.0f, fps_min %.0f of %.0f)" % [
+		label, "PASS" if passed else "fails", sim, LAP_PASS.x, LAP_PASS.y, fps_min, FPS_FLOOR])
+	_worst_summary.append("%s: sim %.0f s, wall %.0f s, fps_min %.0f, worst frame %.1f ms at %.1f s" % [label, sim, wall, fps_min, worst_ms, worst_at])
 	if not passed:
 		_fails_here += 1
+
+## The routes flown low at the limit (Checkpoint B): from `lat`, `lon` on Kindl, the
+## bearing (of 36) whose first ROUTE_M metres hold the lowest ground (a valley) or the
+## highest (a range), flown as the lap is.
+const ROUTE_M := 5000.0
+func _route(label: String, lat: float, lon: float, highest: bool) -> void:
+	_planet = _kindl
+	_terrain = WorldTerrain.new(_kindl.recipe)
+	var start := SystemDesign.dir_of(lat, lon)
+	var t1 := _tangents(start)[0]
+	var t2 := start.cross(t1)
+	var best := 0.0
+	var best_score := -INF
+	for b in 36:
+		var ang := deg_to_rad(b * 10.0)
+		var heading := t1 * cos(ang) + t2 * sin(ang)
+		var top := -INF
+		var sum := 0.0
+		for i in 101:
+			var a := ROUTE_M * float(i) / 100.0 / _kindl.radius
+			var h := _terrain.surface_at((start * cos(a) + heading * sin(a)).normalized())
+			top = maxf(top, h)
+			sum += h
+		var score := top if highest else -top
+		if score > best_score:
+			best_score = score
+			best = ang
+	var heading := t1 * cos(best) + t2 * sin(best)
+	var dirs := PackedVector3Array()
+	var n := ceili(ROUTE_M / LAP_STEP)
+	for i in n + 1:
+		var a := LAP_STEP * float(i) / _kindl.radius
+		dirs.append((start * cos(a) + heading * sin(a)).normalized())
+	var lo := INF
+	var hi := -INF
+	for q in dirs:
+		var h := _terrain.surface_at(q)
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	print("route   %s from lat %.3f lon %.3f, bearing %.0f deg, %.0f m: ground %.0f to %.0f m over the radius" % [label, lat, lon, rad_to_deg(best), ROUTE_M, lo, hi])
+	await _lap(label, dirs)
 
 # --- the readings ----------------------------------------------------------------
 

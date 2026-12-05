@@ -64,6 +64,8 @@ var _kindl: SystemBody
 var _wadis: SystemBody
 ## The wash to show, or -1 for the game's own.
 var _wash := -1.0
+## A relief to render Kindl's ranges at in place of its design's, m, or -1.
+var _relief := -1.0
 var _only := PackedStringArray()
 var _done_views := PackedStringArray()
 
@@ -83,12 +85,17 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args().slice(1):
 		if a.begins_with("wash="):
 			_wash = float(a.substr(5))
+		elif a.begins_with("relief="):
+			_relief = float(a.substr(7))
 		elif a.begins_with("only="):
 			_only = a.substr(5).split(",")
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
 	var system: SystemRecipe = _scene.get("system")
 	_kindl = system.body(KINDL_ID)
 	_wadis = system.body(&"p3")
+	if _relief >= 0.0:
+		print("kindl   Kindl's relief %.0f m forced to %.0f m (this run only)" % [_kindl.recipe.relief_m, _relief])
+		_kindl.recipe.relief_m = _relief
 	if not await _to_the_planet():
 		quit(1)
 		return
@@ -108,6 +115,9 @@ func _run() -> void:
 	await _from_wadis_spot("night", NIGHT_SPOT)
 	await _from_kindl()
 	await _from_kindl_landing()
+	await _from_kindl_orbit()
+	await _from_kindl_land()
+	await _from_kindl_sites()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -248,6 +258,246 @@ func _from_kindl_landing() -> void:
 	if _wanted("kindl_landing_seated"):
 		await _hold_at(dir, 0.0, way)
 		await _seated_look("kindl_landing_seated", _starter.exterior.global_position + way * 1000.0)
+
+## Checkpoint B's views of Kindl: the whole moon from orbit, the land by height, and eye height on
+## each kind of ground and in each light. Directions are unit vectors from Kindl's centre.
+const SITES := {
+	"afternoon": Vector2(-16.027, -50.638),
+	"high_day": Vector2(29.178, -80.625),
+	"dusk": Vector2(53.836, -18.0),
+	"wadis_night": Vector2(46.438, -2.970),
+	"dark": Vector2(52.192, 66.667),
+}
+
+func _to_kindl_world() -> bool:
+	if _planet != null and _planet.id == _kindl.id and _surface != null:
+		return true
+	if not await _hop_to(_kindl):
+		return false
+	_planet = _kindl
+	_terrain = WorldTerrain.new(_kindl.recipe)
+	return true
+
+func _to_star() -> Vector3:
+	return (_scene.get("system") as SystemRecipe).star.point.minus(_kindl.point).normalized()
+
+func _to_wadis() -> Vector3:
+	return _wadis.point.minus(_kindl.point).normalized()
+
+func _place_dir(id: StringName) -> Vector3:
+	for p in (_scene.get("system") as SystemRecipe).places():
+		if p.id == id and p.body_id == _kindl.id:
+			return p.local_dir(0.0, 0.0, _kindl.radius)
+	return Vector3.ZERO
+
+## The elevation, deg, of the direction `to` over the ground at `dir`.
+func _elev(dir: Vector3, to: Vector3) -> float:
+	return rad_to_deg(asin(clampf(dir.dot(to), -1.0, 1.0)))
+
+## The way along the ground at `dir` toward the unit vector `to`; any tangent if it is straight over.
+func _flat_to(dir: Vector3, to: Vector3) -> Vector3:
+	var w := to - dir * to.dot(dir)
+	return w.normalized() if w.length() > 0.001 else _tangents(dir)[0]
+
+func _from_kindl_orbit() -> void:
+	var views := ["orbit_both", "orbit_day", "orbit_night", "orbit_seated"]
+	if not views.any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _to_kindl_world():
+		return
+	var star := _to_star()
+	var wadis := _to_wadis()
+	var across := star.cross(wadis).normalized()
+	var height := _kindl.radius * 1.4
+	var spots := {
+		"orbit_both": across,
+		"orbit_day": (star * 0.8 + across * 0.6).normalized(),
+		"orbit_night": (-star * 0.6 + wadis * 0.5 + across * 0.6).normalized(),
+	}
+	for view: String in spots:
+		if not _wanted(view):
+			continue
+		var dir: Vector3 = spots[view]
+		await _hold_at(dir, height, _flat_to(dir, star))
+		await _seconds(1.0)
+		var at := _starter.exterior.global_position + _starter.exterior.global_basis.x * 40.0
+		print("orbit   %s: %.0f m over the ground, the sun %.1f deg from straight up, WADIS %.1f" % [
+			view, height, rad_to_deg(dir.angle_to(star)), rad_to_deg(dir.angle_to(wadis))])
+		await _bare_look(view, at, _centre() - at, _flat_to(dir, star), 60.0)
+		if view == "orbit_both" and _wanted("orbit_seated"):
+			await _seated_look("orbit_seated", _centre())
+
+## The land seen from the air and low on the ground: 2 km and 300 m over the landing's valley,
+## 300 m along a range, then drifts, a mountain face, the lake, and a wind pole at eye height.
+func _from_kindl_land() -> void:
+	var views := ["landing_2km", "valley_300m", "range_300m", "drifts_eye", "drifts_low", "mountain_face", "lake_eye", "lake_seated",
+		"wind_pole_high", "wind_pole_eye"]
+	if not views.any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _to_kindl_world():
+		return
+	var land := _place_dir(&"landing")
+	var star := _to_star()
+	var way := _flat_to(land, star)
+	var side := way.cross(land).normalized()
+	# 2 km over the landing, looking down the valley at the sun's side.
+	if _wanted("landing_2km"):
+		await _aerial("landing_2km", land, 2000.0, way, -22.0)
+	# 300 m over the valley: toward the walls, across the way.
+	if _wanted("valley_300m"):
+		await _aerial("valley_300m", land, 300.0, side, -6.0)
+	# 300 m along a range: from the foot of the highest wall near the landing, looking along it.
+	if _wanted("range_300m"):
+		var wall := _wall_bearing(land, 2500.0)
+		var near := _step(land, wall, 600.0)
+		var along := _flat_to(near, wall.cross(near).normalized())
+		await _aerial("range_300m", near, 300.0, along, -6.0)
+	# Drifts: low ground 600 m from the landing, looking down the wind (across the swells), at eye height
+	# and at 25 cm over (a grazing look on the crests).
+	if _wanted("drifts_eye") or _wanted("drifts_low"):
+		var low := _lowest_ground(land, 700.0)
+		var gradient := _flat_to(low, _terrain.wind_axis)
+		print("drifts  at %.0f m from the landing, ground %.1f m, range %.2f; looking along the wind's gradient" % [
+			low.angle_to(land) * _kindl.radius, _terrain.height_at(low), _terrain.range_at(low)])
+		if _wanted("drifts_eye"):
+			await _eye_view("drifts_eye", low, gradient, -4.0, 80.0)
+		if _wanted("drifts_low"):
+			await _eye_view("drifts_low", low, gradient, 2.0, 80.0, 0.4)
+	if _wanted("mountain_face"):
+		var wall := _wall_bearing(land, 2500.0)
+		var foot := _foot_of(land, wall)
+		var toward := _flat_to(foot, _bearing_dir(foot, land, wall))
+		print("face    foot at %.0f m from the landing, ground %.0f m; face %.0f m over it" % [
+			foot.angle_to(land) * _kindl.radius, _terrain.height_at(foot), _terrain.height_at(_step(foot, wall, 400.0)) - _terrain.height_at(foot)])
+		await _eye_view("mountain_face", foot, toward, 22.0, 80.0)
+	if _wanted("lake_eye") or _wanted("lake_seated"):
+		var lake := _place_dir(&"lake")
+		if _wanted("lake_eye"):
+			await _eye_view("lake_eye", lake, _flat_to(lake, star), 4.0, 80.0)
+		if _wanted("lake_seated"):
+			await _hold_at(lake, 0.0, _flat_to(lake, star))
+			await _seconds(1.0)
+			await _seated_look("lake_seated", _starter.exterior.global_position + _flat_to(lake, star) * 1000.0)
+	# A wind pole: the swells' crests are level lines of d . wind_axis, so near the axis they close into rings.
+	if _wanted("wind_pole_high") or _wanted("wind_pole_eye"):
+		var pole := _terrain.wind_axis.normalized()
+		if _terrain.range_at(pole) > 0.2 and _terrain.range_at(-pole) < _terrain.range_at(pole):
+			pole = -pole
+		print("pole    wind axis end at %.0f m from the landing, ground %.1f m, range %.2f; sun %.1f deg up, WADIS %.1f" % [
+			pole.angle_to(land) * _kindl.radius, _terrain.height_at(pole), _terrain.range_at(pole), _elev(pole, star), _elev(pole, _to_wadis())])
+		if _wanted("wind_pole_high"):
+			await _aerial("wind_pole_high", pole, 400.0, _tangents(pole)[0], -45.0)
+		if _wanted("wind_pole_eye"):
+			await _eye_view("wind_pole_eye", pole, _tangents(pole)[0], 0.0, 80.0)
+
+## Eye height on a valley site in each light (kindl_fields.gd's sites): looking toward the sun (or WADIS
+## when the sun is down), and toward the highest wall within 600 m; the frame rate seated there.
+func _from_kindl_sites() -> void:
+	var any := false
+	for light: String in SITES:
+		for suffix in ["_eye", "_wall", "_seated"]:
+			any = any or _wanted("valley_" + light + suffix)
+	if not any:
+		return
+	if not await _to_kindl_world():
+		return
+	var star := _to_star()
+	var wadis := _to_wadis()
+	for light: String in SITES:
+		var lat_lon: Vector2 = SITES[light]
+		var dir := SystemDesign.dir_of(lat_lon.x, lat_lon.y)
+		var sun_up := _elev(dir, star)
+		var wadis_up := _elev(dir, wadis)
+		var toward := star if sun_up > -5.0 else wadis
+		var up := sun_up if sun_up > -5.0 else wadis_up
+		print("site    %s lat %.3f lon %.3f: ground %.1f m, sun %.1f deg up, WADIS %.1f deg up; looking toward %s" % [
+			light, lat_lon.x, lat_lon.y, _terrain.height_at(dir), sun_up, wadis_up, "the sun" if toward == star else "WADIS"])
+		if _wanted("valley_%s_eye" % light):
+			await _eye_view("valley_%s_eye" % light, dir, _flat_to(dir, toward), clampf(up * 0.6, -3.0, 35.0), 80.0)
+		if _wanted("valley_%s_wall" % light):
+			var wall := _wall_bearing(dir, 600.0)
+			await _eye_view("valley_%s_wall" % light, dir, wall, 10.0, 80.0)
+		if _wanted("valley_%s_seated" % light):
+			var way := _flat_to(dir, toward)
+			await _hold_at(dir, 0.0, way)
+			await _seconds(1.0)
+			await _seated_look("valley_%s_seated" % light, _starter.exterior.global_position + way * 1000.0)
+
+## The point `m` metres along the ground from `dir` toward the tangent vector `way`.
+func _step(dir: Vector3, way: Vector3, m: float) -> Vector3:
+	var a := m / _kindl.radius
+	return (dir * cos(a) + way.normalized() * sin(a)).normalized()
+
+## The tangent bearing at `dir` along which the ground rises highest within `reach` m.
+func _wall_bearing(dir: Vector3, reach: float) -> Vector3:
+	var t1 := _tangents(dir)[0]
+	var t2 := dir.cross(t1)
+	var best := t1
+	var best_h := -INF
+	for b in 36:
+		var ang := deg_to_rad(b * 10.0)
+		var w := t1 * cos(ang) + t2 * sin(ang)
+		for i in range(1, 41):
+			var h := _terrain.surface_at(_step(dir, w, reach * float(i) / 40.0))
+			if h > best_h:
+				best_h = h
+				best = w
+	return best
+
+## A spot, within `reach` m of `dir`, where the ground is lowest and not in a range.
+func _lowest_ground(dir: Vector3, reach: float) -> Vector3:
+	var t1 := _tangents(dir)[0]
+	var t2 := dir.cross(t1)
+	var best := dir
+	var best_score := INF
+	for b in 12:
+		var ang := deg_to_rad(b * 30.0)
+		var w := t1 * cos(ang) + t2 * sin(ang)
+		for i in range(4, 15):
+			var p := _step(dir, w, reach * float(i) / 14.0)
+			var score := _terrain.range_at(p) * 100.0 + _terrain.height_at(p) * 0.1
+			if score < best_score:
+				best_score = score
+				best = p
+	return best
+
+## The point along `wall` from `dir` where the ground has first risen 60 m over where it started, less 150 m.
+func _foot_of(dir: Vector3, wall: Vector3) -> Vector3:
+	var h0 := _terrain.height_at(dir)
+	for i in range(1, 200):
+		var m := float(i) * 10.0
+		if _terrain.height_at(_step(dir, wall, m)) > h0 + 60.0:
+			return _step(dir, wall, maxf(m - 150.0, 0.0))
+	return dir
+
+## The tangent at `foot` that points the way `wall` runs from `from`.
+func _bearing_dir(foot: Vector3, from: Vector3, wall: Vector3) -> Vector3:
+	var far := _step(from, wall, 2500.0)
+	return far
+
+## The hull held `height` m over `dir`, nosed along `forward`, and a probe camera from beside it
+## looking along `forward`, `pitch` deg up.
+func _aerial(view: String, dir: Vector3, height: float, forward: Vector3, pitch: float) -> void:
+	await _hold_at(dir, height, forward)
+	await _seconds(1.0)
+	var hull := _starter.exterior
+	var at := hull.global_position + hull.global_basis.x * 40.0
+	var fwd := _flat_to(dir, forward)
+	var look := fwd.rotated(fwd.cross(dir).normalized(), deg_to_rad(pitch))
+	print("aerial  %s: %.0f m over the ground at %.1f m over the radius" % [view, height, _terrain.height_at(dir)])
+	await _bare_look(view, at, look, dir, 80.0)
+	await _seated_look(view + "_seated", hull.global_position + fwd * 1000.0)
+
+## At `over` m (EYE if 0) over the ground 25 m beside `dir`, looking along the tangent `forward`, `pitch` deg up.
+func _eye_view(view: String, dir: Vector3, forward: Vector3, pitch: float, fov: float, over := 0.0) -> void:
+	var fwd := _flat_to(dir, forward)
+	await _hold_at(dir, 3.0, fwd)
+	await _seconds(1.0)
+	var side := fwd.cross(dir).normalized()
+	var spot := (dir + side * (EYE_OFF / _kindl.radius)).normalized()
+	var at := _centre() + spot * (_ground_r(spot) + (over if over > 0.0 else EYE))
+	var look := fwd.rotated(fwd.cross(spot).normalized(), deg_to_rad(pitch))
+	await _bare_look(view, at, look, spot, fov)
 
 ## The mean luminance of a saved render, to compare either side of the switch.
 func _print_mean(view: String) -> void:
