@@ -16,6 +16,15 @@ looks tested they liked *full* best, and chose *middle* for the frame rate ("I d
 happy with middle if that is the performance balance"). Changed: §3, §7.5, new §7.6, §10, §11,
 §12, §14 (calls 18–21).
 
+**Re-checked 2026-12-05 after the smaller WADIS** (merged to main 7db0fa0: radius 27.5 km, was
+54.6). WADIS's well (109.2 km from its centre), warp limit, neighbourhood, debris disc and both
+moons are unchanged, so §5's pin and §9's gap stand. What moved: the well's top is 81.7 km over
+the ground (§2 says 54.6), so the climb out takes longer; from Wadoo Kindl is about 158 km off and
+**about 5° across** (§3, §5 say 6°); from Kindl WADIS fills **about 18° of the sky** (§5 says 37°)
+and WADIS-shine starts weaker for its smaller disc (`SHINE` is tuned at Checkpoint B). The lit
+shares and the lights' layout on Kindl do not depend on WADIS's size. Shown to the owner at
+Checkpoint A with the pin (§14 call 12).
+
 ## 1. Why
 
 The owner wants to try **a more compact game**: "things are smaller and closer and you can fly
