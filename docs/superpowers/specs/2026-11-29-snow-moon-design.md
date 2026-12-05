@@ -307,9 +307,9 @@ rose about 0.00072 per metre at its median):
   the mask rises from 0.03 to 0.2, so a stream starts at the foot of a range) and only where a
   gate noise (3.5 km) lets them, so some valleys have one and some do not. *Starting:* about
   **14 m** wide with banks about 25 m, the water 3 m under the valley floors' datum (the radius);
-  within about 250 m of a stream the rolling floor flattens into a flood plain. The water is a
-  ground of its own, `water`: flat, opaque and still, drawn as the sea is (§7.2). You walk on it
-  (§3).
+  within about 250 m of a stream the rolling floor flattens into a flood plain. Streams are
+  **frozen** (the owner, 2026-12-05: easier, and fits the theme): their channel is flat `ice`,
+  opaque and still, drawn as the sea is (§7.2). You walk on it (§3).
 - **Lakes strung on streams:** where a lake noise (1.4 km) is high, a stream widens into a lake up
   to about 350 m across, at the stream's level, frozen (`ice`).
 - **Lakes of their own:** *starting* 14, picked by seed on valley floors, 140 to 400 m across and
@@ -332,7 +332,7 @@ rose about 0.00072 per metre at its median):
   (`quad_m`), as the dunes' and stairs' do, so coarse chunks and the easing shader draw it without
   shimmer or pops (wadis land spec §8.2, §8.6). A stream's carve averages away on coarse chunks,
   but its colour must still read as an unbroken line from 2 km up and from orbit (the concept
-  widens the `water` colour with the quad), without shimmer as chunks change level.
+  widens the stream's colour with the quad), without shimmer as chunks change level.
 - **Hand-placed features, from stamps** (`TerrainStamp`, the existing FLATTEN, BASIN and MESA in
   `kesdra.json`): the flat landing ground in a valley in the afternoon light (§6a), beside a stream
   or lake, with a forested slope rising close by. The seeded lakes and volcanoes are the
@@ -354,9 +354,8 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
 - `basalt`: the volcanoes' dark slopes, darker and cooler than `rock`.
 - `forest`: a dark green-grey, the colour a forest's ground takes from far off, where single trees
   are no longer drawn (§7.3).
-- `ice`: the frozen lakes, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
+- `ice`: the frozen lakes and streams, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
   specular).
-- `water`: the streams' open water, a deep glacial teal, darker than `ice`, drawn the same way.
 - `sky_low` / `sky_high`: a pale warm horizon over a soft steel-blue top. *Builder's from renders.*
 - `boulder`, `grass` (ice shards' tint), `streak` (blowing snow), `flake` (falling snow).
 
@@ -622,8 +621,8 @@ Added 2026-12-05 at Checkpoint B, with the second concept:
 
 22. Peaks about 600 m on broad, winding ranges, with rolling valley floors (the owner's words and
     picks; §7.1).
-23. Streams are open water and lakes are frozen, as in the concept; the owner may freeze the
-    streams too (one colour).
+23. Streams are frozen like the lakes (the owner's pick, 2026-12-05, over the concept's open
+    water).
 24. The lakes (about 14 by seed, plus those strung on streams) and the two volcanoes are the
     terrain's own, picked by seed, not stamps; only the landing is stamped.
 25. Streams and lakes are flat ground you walk on, no water surface of their own (§3).
