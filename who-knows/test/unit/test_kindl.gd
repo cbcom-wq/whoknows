@@ -98,3 +98,85 @@ func test_the_snow_palette_has_its_keys_and_is_held_under_white():
 		assert_true(p.has(key), str(key))
 	var c: Color = p[&"ground_low"]
 	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)
+
+func _kindl_place(s: SystemRecipe, id: StringName) -> PlaceDesign:
+	for p in s.places():
+		if p.id == id and p.body_id == &"p3.m1":
+			return p
+	return null
+
+func test_kindl_landing_has_the_afternoon_sun_and_wadis_high():
+	var s := SystemRecipe.from_seed(1337)
+	var landing := _kindl_place(s, &"landing")
+	assert_not_null(landing)
+	if landing == null:
+		return
+	assert_eq(landing.name, "KINDL LANDING")
+	assert_true(landing.beacon)
+	var kindl := s.body(&"p3.m1")
+	var terrain := WorldTerrain.new(kindl.recipe)
+	var up := landing.dir()
+	var eye := kindl.point.plus(up * (terrain.radius + terrain.height_at(up) + 1.6))
+	var sun := SkyGeometry.elevation_deg(up, s.body(&"star").point.minus(eye))
+	var wadis := SkyGeometry.elevation_deg(up, s.body(&"p3").point.minus(eye))
+	assert_between(sun, 27.0, 33.0, "sun %.2f" % sun)
+	assert_between(wadis, 55.0, 65.0, "WADIS %.2f" % wadis)
+
+func test_kindl_landing_lies_in_a_valley():
+	var s := SystemRecipe.from_seed(1337)
+	var landing := _kindl_place(s, &"landing")
+	assert_not_null(landing)
+	if landing == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var floor_h := terrain.height_at(landing.dir())
+	var highest := 0.0
+	for r in [100.0, 200.0, 300.0, 400.0, 500.0, 600.0]:
+		for a in 24:
+			var ang := TAU * float(a) / 24.0
+			highest = maxf(highest, terrain.height_at(landing.local_dir(cos(ang) * r, sin(ang) * r, terrain.radius)) - floor_h)
+	assert_gte(highest, 150.0, "ground within 600 m rises %.0f m" % highest)
+
+func test_kindl_landing_and_lake_stand_on_stamps_and_the_design_is_sound():
+	var design := SystemDesign.for_seed(1337)
+	assert_true(design.problems(SystemRecipe.from_seed(1337)).is_empty(), str(design.problems(SystemRecipe.from_seed(1337))))
+	var s := SystemRecipe.from_seed(1337)
+	var landing := _kindl_place(s, &"landing")
+	var lake := _kindl_place(s, &"lake")
+	assert_not_null(landing)
+	assert_not_null(lake)
+	if landing == null or lake == null:
+		return
+	var metres := landing.dir().angle_to(lake.dir()) * 7000.0
+	assert_lt(metres, 1500.0, "the lake is %.0f m from the landing" % metres)
+
+func test_kindl_lake_floor_is_ice():
+	var s := SystemRecipe.from_seed(1337)
+	var lake := _kindl_place(s, &"lake")
+	assert_not_null(lake)
+	if lake == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	assert_eq(terrain.ground_at(lake.dir(), 0.0), &"ice")
+	assert_eq(terrain.ground_at(lake.local_dir(100.0, 0.0, terrain.radius), 0.0), &"ice")
+	assert_ne(terrain.ground_at(lake.local_dir(400.0, 0.0, terrain.radius), 0.0), &"ice")
+
+func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
+	var s := SystemRecipe.from_seed(1337)
+	var landing := _kindl_place(s, &"landing")
+	assert_not_null(landing)
+	if landing == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var floor_h := terrain.height_at(landing.dir())
+	var rise := 0.0
+	for r in [100.0, 200.0, 300.0]:
+		for a in 24:
+			var ang := TAU * float(a) / 24.0
+			var d := landing.local_dir(cos(ang) * r, sin(ang) * r, terrain.radius)
+			var h := terrain.height_at(d)
+			var gx := terrain.height_at(landing.local_dir(cos(ang) * r + 5.0, sin(ang) * r, terrain.radius)) - h
+			var gy := terrain.height_at(landing.local_dir(cos(ang) * r, sin(ang) * r + 5.0, terrain.radius)) - h
+			if h < 340.0 and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
+				rise = maxf(rise, h - floor_h)
+	assert_gte(rise, 40.0, "forest-able ground rises %.0f m within 300 m" % rise)
