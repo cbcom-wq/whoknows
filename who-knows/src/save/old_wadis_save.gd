@@ -31,17 +31,21 @@ static func restart(data: Dictionary) -> Dictionary:
 	if seed_value == null:
 		return data
 	var system := SystemRecipe.from_seed(int(seed_value))
+	if system.design == null:
+		return data
 	var place: PlaceDesign = null
 	for b in system.bodies:
-		if system.design == null:
-			break
 		for p in system.design.places_on(b.id):
 			if p.id == WadooSource.PLACE:
 				place = p
 	var body := system.body(place.body_id) if place != null else null
 	if body == null or body.recipe == null:
 		return data
-	var reach := body.recipe.radius_m + body.recipe.air_top()
+	# Everything within the air of the old WADIS (ground_radius_m, the rolled
+	# radius, which air_top() is sized by) or of the new, smaller one: a ship
+	# landed on the old surface stands farther from the centre than the new
+	# radius reaches.
+	var reach := maxf(body.recipe.radius_m, body.recipe.ground_radius_m) + body.recipe.air_top()
 	var aboard := String(data.get("aboard", Fleet.STARTER))
 	var in_air := func(part: Dictionary) -> bool:
 		return SaveCodec.to_upoint(part.get("hull", {}).get("at")).minus(body.point).length() <= reach

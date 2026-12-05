@@ -214,3 +214,35 @@ func test_a_version_5_save_is_untouched():
 	_wadis()
 	var old := _save(5, [_part("Ship", _near_wadoo(20000.0), true)])
 	assert_eq(SaveGame.migrate(old), old)
+
+## A point `above` m over the centre of WADIS, along Wadoo's direction.
+func _over_centre(above: float) -> UniversePoint:
+	return _body.point.plus(_place.dir() * above)
+
+## The old WADIS was about twice as wide: a ship landed on its surface stands
+## ground_radius_m from the centre, far past the new 27.5 km radius.
+func test_a_ship_landed_on_the_old_larger_surface_is_found_and_moved():
+	_wadis()
+	gut.p("radius_m %.1f, ground_radius_m %.1f, air_top %.1f" % [_body.recipe.radius_m,
+		_body.recipe.ground_radius_m, _body.recipe.air_top()])
+	assert_eq(_body.recipe.radius_m, 27500.0)
+	assert_gt(_body.recipe.ground_radius_m, 40000.0, "the old radius, a good deal larger")
+	var old_surface := _over_centre(_body.recipe.ground_radius_m + 300.0)
+	var now := SaveGame.migrate(_save(4, [_part("Ship", old_surface, true)]))
+	assert_almost_eq(_hull_at(now["ships"][0]).minus(_pad_point()).length(), Ship.stance_depth_of(_grid), 0.5,
+		"on the pad")
+
+## And one parked in the old air, just under where it ended; one just past it stays.
+func test_a_ship_in_the_old_air_is_found_and_one_past_it_is_not():
+	_wadis()
+	var top := _body.recipe.ground_radius_m + _body.recipe.air_top()
+	var inside := SaveGame.migrate(_save(4, [_part("Ship", _over_centre(top - 100.0))]))
+	assert_true(bool(inside["ships"][0]["hull"]["landed"]), "moved to the pad")
+	var past := _save(4, [_part("Ship", _over_centre(top + 100.0))])
+	assert_eq(SaveGame.migrate(past), past)
+
+func test_a_home_in_a_base_is_left_as_it_is():
+	_wadis()
+	var old := _save(4, [_part("Ship", _near_wadoo(20000.0), true)])
+	old["home"] = {"base": "Base1"}
+	assert_eq(SaveGame.migrate(old)["home"], {"base": "Base1"}, "a base's name, no place to move")
