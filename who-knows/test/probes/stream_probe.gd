@@ -104,6 +104,14 @@ const PROGRESS_S := 30.0
 ## under the floor spent its time on). The physics monitor reads more than a
 ## frame whatever the rate: read the GPU's and process's, not it.
 const SLOWEST := 3
+## A frame at least this long (ms) gets a `hitch` line saying what changed over
+## it (Task 14 fix round 1): the main thread's process and physics times and the
+## renderer's CPU and GPU times the engine measured for it, the placing ticks run
+## in it, and how many chunks, solids, cover blocks, nodes, origin shifts,
+## pipelines and bytes of buffer and texture memory came or went.
+const HITCH_NOTE := 100.0
+## A `hitch` line names each gap of its frame at least this long (ms).
+const GAP_NOTE := 5.0
 ## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
 ## waypoints: the great circle from the first toward the second, ROUTE_M long.
 ## More: along each leg's great circle in turn, waypoint to waypoint. Chosen
@@ -215,6 +223,92 @@ func _measured_viewports() -> Array[RID]:
 		RenderingServer.viewport_set_measure_render_time(rid, true)
 	return out
 
+## Stamps the end of each frame's process and physics process (it runs last
+## in both), so a `hitch` line can say where its frame's time went: in a
+## physics tick's scripts, in the physics server's step after them, in the
+## frame's process, or in drawing it (Task 14 fix round 1).
+class _Clock extends Node:
+	## [what, usec] since the last frame began, in order: "tick" (a physics
+	## tick's first callback), "physics done" (its last), "process done".
+	var stamps: Array = []
+	## The roots of the subtrees added to the tree since the last frame: root
+	## -> the nodes in it; and when each root came, as a stamp "added <root>".
+	var added := {}
+	func _ready() -> void:
+		get_tree().node_added.connect(_on_added)
+	func _on_added(n: Node) -> void:
+		var p := n.get_parent()
+		while p != null:
+			if added.has(p):
+				added[p] += 1
+				return
+			p = p.get_parent()
+		added[n] = 1
+		stamps.append(["added %s" % _named(n), Time.get_ticks_usec()])
+	static func _named(n: Node) -> String:
+		var path := str(n.get_path())
+		var script: Script = n.get_script()
+		return "%s (%s)" % [path.substr(maxi(path.length() - 70, 0)),
+			script.resource_path.get_file() if script != null else n.get_class()]
+	func _enter_tree() -> void:
+		process_priority = 1 << 30
+		process_physics_priority = 1 << 30
+	func _process(_delta: float) -> void:
+		stamps.append(["process done", Time.get_ticks_usec()])
+	func _physics_process(_delta: float) -> void:
+		stamps.append(["physics done", Time.get_ticks_usec()])
+
+## Where a frame from `from` to `to` (usec) went, by `clock`'s stamps: each gap
+## of GAP_NOTE ms or more and what it ran up to; then the GAP_NOTE gaps' sum
+## and the rest; and the biggest subtrees `added` that frame (root -> nodes).
+static func _gaps(stamps: Array, from: int, to: int, added := {}) -> String:
+	var out := PackedStringArray()
+	var last := from
+	var small := 0.0
+	stamps = stamps + [["the next frame", to]]
+	for s: Array in stamps:
+		var gap := (int(s[1]) - last) / 1000.0
+		last = int(s[1])
+		if gap >= GAP_NOTE:
+			out.append("%.1f to %s" % [gap, s[0]])
+		else:
+			small += gap
+	out.append("%.1f in gaps under %.0f ms" % [small, GAP_NOTE])
+	var roots: Array = added.keys()
+	roots.sort_custom(func(a: Variant, b: Variant) -> bool: return int(added[a]) > int(added[b]))
+	var subtrees := PackedStringArray()
+	for n: Variant in roots.slice(0, 6):
+		subtrees.append("%s %d" % [_Clock._named(n as Node) if is_instance_valid(n) else "(freed since)", added[n]])
+	if roots.size() > 6:
+		subtrees.append("and %d more" % (roots.size() - 6))
+	return ", ".join(out) + ("; added (nodes): " + ", ".join(subtrees) if not subtrees.is_empty() else "")
+
+## The counters a `hitch` line compares, now.
+func _snapshot() -> Dictionary:
+	return {"chunks": _surface.chunk_count(), "terrains": _surface.terrains_made, "solids": _surface._solid.size(),
+		"solids_made": _surface._solids_made, "gate": _surface.gate_builds, "floor": _surface.floor_fired,
+		"jobs": _surface.jobs_in_flight(), "blocks": _surface.cover.block_count(),
+		"cover_jobs": _surface.cover.jobs_in_flight(), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "shifts": _universe.shifts,
+		"buffer_mb": Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0,
+		"texture_mb": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+		"pipelines": _pipelines()}
+
+## What changed from snapshot `a` to `b`, the counters that moved only.
+func _changed(a: Dictionary, b: Dictionary) -> String:
+	var out := PackedStringArray()
+	for k: String in a:
+		if k == "pipelines":
+			var c := _minus(b[k], a[k])
+			if c != PackedInt64Array([0, 0, 0, 0, 0]):
+				out.append("pipelines %s" % _pipelines_text(c))
+		elif k.ends_with("_mb"):
+			if absf(float(b[k]) - float(a[k])) >= 0.05:
+				out.append("%s %+.1f" % [k, float(b[k]) - float(a[k])])
+		elif b[k] != a[k]:
+			out.append("%s %+d" % [k, int(b[k]) - int(a[k])])
+	return ", ".join(out) if not out.is_empty() else "no counter moved"
+
 func _minus(a: PackedInt64Array, b: PackedInt64Array) -> PackedInt64Array:
 	var out := PackedInt64Array()
 	for i in a.size():
@@ -281,6 +375,8 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		r.worst_gpu = q.worst_gpu
 		r.worst_prims = q.worst_prims
 		r.slowest = q.slowest
+		r.hitches = q.hitches
+		r.struck = q.struck
 		note = " (fps and hitch from a second pass with the sampling off)"
 	var label := route_name + ("_off" if assist_off else "")
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
@@ -299,6 +395,10 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		slow.append("%.1f s in %.1f fps (gpu %.2f, process %.2f, physics %.2f ms a frame; placing %.0f ms; %.0f draws and %.0f objects a frame)" % [
 			x[1], x[0], x[2], x[3], x[4], x[5], x[6], x[7]])
 	print("slowest %-10s %s" % [label, "; ".join(slow)])
+	for h: String in r.hitches:
+		print("hitch   %-10s %s" % [label, h])
+	for h: String in r.struck:
+		print("struck  %-10s %s" % [label, h])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
 		and r.fps_min >= FPS_FLOOR and r.fps_mean >= FPS_FLOOR
 	print("verdict %-10s %s (lag %.2f%% of at most %.0f%%, longest %.2f s of %.1f, pops %d of 0, fps_min %.0f of %.0f)" % [
@@ -344,6 +444,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		Input.action_press(&"boost")
 	# State the tick's callback keeps.
 	var st := {"s": 0.0, "i": 0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
+		"second_place": 0.0, "tick_place": 0.0, "t_start": 0,
 		"over_min": INF, "over_sum": 0.0, "kept": 0, "r": 0.0, "shifts": _universe.shifts, "shifts_all": 0,
 		"err_all": 0.0, "err_shift": 0.0}
 	var fly := func() -> void:
@@ -397,14 +498,28 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		st.over_min = minf(float(st.over_min), over)
 		st.over_sum = float(st.over_sum) + over
 	var timed := PackedFloat64Array()
+	var clock := _Clock.new()
+	get_root().add_child(clock)
+	# What the hull hits on the way, each a `struck` line: a route is meant to
+	# be flown clear of everything, and a crash rebuilds the ship (Task 14 fix
+	# round 1: range_off's 340 ms frame).
+	var struck := PackedStringArray()
+	var on_struck := func(body: Node) -> void:
+		var over := ((body as Node3D).global_position - _centre()).length() - _planet.radius if body is Node3D else NAN
+		struck.append("%s (%s, %.0f m over the radius) %.1f s in, %.0f m along, the keel %.1f m over the ground, at %.1f m/s" % [
+			str(body.get_path()).substr(maxi(str(body.get_path()).length() - 60, 0)), body.get_class(), over,
+			(Time.get_ticks_usec() - int(st.t_start)) / 1e6, float(st.s), _alt(_starter), hull.linear_velocity.length()])
+	hull.body_entered.connect(on_struck)
 	var place := func() -> void:
 		if st.done:
 			return
 		var t0 := Time.get_ticks_usec()
+		clock.stamps.append(["tick", t0])
 		_stars.place_all()
 		var tick_ms := (Time.get_ticks_usec() - t0) / 1000.0
 		timed.append(tick_ms)
 		st.second_place = float(st.second_place) + tick_ms
+		st.tick_place = float(st.tick_place) + tick_ms
 	_stars.set_physics_process(false)
 	physics_frame.connect(fly)
 	physics_frame.connect(place)
@@ -450,6 +565,10 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var second_objects := 0.0
 	st.second_place = 0.0
 	var seconds: Array = []
+	# Frames of HITCH_NOTE or more: their `hitch` lines' text.
+	var hitches := PackedStringArray()
+	var snap := _snapshot()
+	st.tick_place = 0.0
 	# A line every PROGRESS_S of the flight, so a watchdog reading the log sees
 	# a long route is alive.
 	var progress_at := stamp
@@ -467,6 +586,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 			# Frame 0 is left out of everything below.
 			times.append(0.0)
 			t_start = now
+			st.t_start = now
 			second_t0 = now
 			compiled_from = compiled
 			compiled_last = compiled
@@ -484,6 +604,24 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		second_physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		second_draws += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		second_objects += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+		var snap_now := _snapshot()
+		if ms >= HITCH_NOTE:
+			var cpu := 0.0
+			var gpu_last := 0.0
+			for rid: RID in viewports:
+				cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+				gpu_last += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			hitches.append("%.1f ms, %.1f s in, %.0f m along: process %.1f, physics %.1f, render cpu %.1f (setup %.1f), gpu %.1f, placing %.1f over %s; %s" % [
+				ms, (now - t_start) / 1e6, float(st.s),
+				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, cpu,
+				RenderingServer.get_frame_setup_time_cpu(), gpu_last, float(st.tick_place),
+				"its ticks", _changed(snap, snap_now)])
+			hitches.append("  where it went: %s" % _gaps(clock.stamps, stamp - int(ms * 1000.0), now, clock.added))
+		clock.stamps.clear()
+		clock.added.clear()
+		snap = snap_now
+		st.tick_place = 0.0
 		if ms > hitch_ms:
 			hitch_ms = ms
 			hitch_at = (now - t_start) / 1e6
@@ -542,6 +680,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		lag_longest = maxf(lag_longest, float(open[k][1]) - float(open[k][0]))
 	physics_frame.disconnect(fly)
 	physics_frame.disconnect(place)
+	hull.body_entered.disconnect(on_struck)
+	clock.queue_free()
 	_stars.set_physics_process(true)
 	var elapsed := (Time.get_ticks_usec() - t_start) / 1e6
 	if assist_off:
@@ -565,7 +705,7 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
 	seconds.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	return {"slowest": seconds.slice(0, SLOWEST), "fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
+	return {"slowest": seconds.slice(0, SLOWEST), "hitches": hitches, "struck": struck, "fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
 		"hitch_at": hitch_at, "hitch_compiled": hitch_compiled, "compiled": _minus(compiled_last, compiled_from),
 		"gpu_mean": gpu_sum / maxf(times.size() - 1, 1.0), "worst_gpu": worst_gpu, "worst_prims": worst_prims,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
