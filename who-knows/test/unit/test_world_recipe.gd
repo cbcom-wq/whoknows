@@ -70,7 +70,7 @@ func test_worlds_are_tens_of_kilometres_with_real_mountains():
 	for s in 200:
 		var r := WorldRecipe.from_seed(s * 131 + 7)
 		assert_between(r.relief_m, minf(r.radius_m * 0.01, 1200.0) - 0.001, 1200.0)
-	assert_eq(WorldRecipe.GENERATOR_VERSION, 4)
+	assert_eq(WorldRecipe.GENERATOR_VERSION, 5)
 
 func test_planets_pull_at_most_seven():
 	assert_eq(WorldRecipe.GRAVITY[WorldRecipe.Kind.PLANET], Vector2(2.0, 7.0))

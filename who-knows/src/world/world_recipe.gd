@@ -21,7 +21,9 @@ enum Atmosphere { NONE, THIN, THICK }
 ## Part of a world's identity: bumped whenever a seed's world changes.
 ## 3: a quarter of planets with air became deserts (desert world spec §7.4).
 ## 4: desert worlds get a plan, so their ground may change (wadis land spec).
-const GENERATOR_VERSION := 4
+## 5: WADIS is 27.5 km across with mountain country, so its stored places moved
+## (the smaller WADIS spec §5; OldWadisSave).
+const GENERATOR_VERSION := 5
 ## The archetypes the terrain draw can pick: all but DUNES.
 const DRAWN_ARCHETYPES := 4
 ## The share of planets with air that are deserts.
