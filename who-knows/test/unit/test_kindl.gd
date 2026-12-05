@@ -1,0 +1,85 @@
+extends GutTest
+
+## Kindl, WADIS's snow moon, in WADIS b's place (docs/superpowers/specs/2026-11-29-snow-moon-design.md §5),
+## and the sky geometry its placing rests on.
+
+func _upoint(v: Vector3) -> UniversePoint:
+	return UniversePoint.at(0, 0, 0).plus(v)
+
+func test_overhead_is_ninety_degrees():
+	assert_almost_eq(SkyGeometry.elevation_deg(Vector3.UP, Vector3.UP * 5.0), 90.0, 1e-6)
+
+func test_the_eastern_horizon_is_zero_degrees_at_bearing_ninety():
+	var up := Vector3.UP
+	var east := SystemDesign.frame_at(up, 0.0).x
+	assert_almost_eq(SkyGeometry.elevation_deg(up, east), 0.0, 1e-6)
+	assert_almost_eq(SkyGeometry.bearing_deg(up, east), 90.0, 1e-6)
+	var north := -SystemDesign.frame_at(up, 0.0).z
+	assert_almost_eq(SkyGeometry.bearing_deg(up, north), 0.0, 1e-6)
+
+func test_lit_share_is_full_opposite_the_sun_and_half_beside_it():
+	var sun := _upoint(Vector3(1000, 0, 0))
+	var target := _upoint(Vector3.ZERO)
+	assert_almost_eq(SkyGeometry.lit_share(_upoint(Vector3(-10, 0, 0)), target, sun), 0.0, 1e-9)
+	assert_almost_eq(SkyGeometry.lit_share(_upoint(Vector3(10, 0, 0)), target, sun), 1.0, 1e-9)
+	assert_almost_eq(SkyGeometry.lit_share(_upoint(Vector3(0, 10, 0)), target, sun), 0.5, 1e-9)
+
+func test_across_is_twice_the_arcsine():
+	var got := SkyGeometry.across_deg(_upoint(Vector3.ZERO), _upoint(Vector3(0, 0, 200)), 100.0)
+	assert_almost_eq(got, 60.0, 1e-6)
+
+func test_kindl_is_p3_m1():
+	var s := SystemRecipe.from_seed(1337)
+	var k := s.body(&"p3.m1")
+	assert_eq(k.name, "Kindl")
+	assert_eq(k.radius, 7000.0)
+	assert_eq(k.recipe.surface_gravity, 3.0)
+	assert_eq(k.recipe.atmosphere, WorldRecipe.Atmosphere.THICK)
+	assert_almost_eq(k.point.minus(s.body(&"p3").point).length(), 180000.0, 1.0)
+	assert_true(s.problems().is_empty(), str(s.problems()))
+
+func test_kindl_hangs_high_in_wadoos_sky():
+	var s := SystemRecipe.from_seed(1337)
+	var wadis := s.body(&"p3")
+	var oasis: PlaceDesign = null
+	for p in s.places():
+		if p.id == &"oasis" and p.body_id == &"p3":
+			oasis = p
+	assert_not_null(oasis)
+	var up := oasis.dir()
+	var terrain := WorldTerrain.new(wadis.recipe)
+	var eye := wadis.point.plus(up * (terrain.radius + terrain.height_at(up) + 1.6))
+	var kindl := s.body(&"p3.m1")
+	var to := kindl.point.minus(eye)
+	var elevation := SkyGeometry.elevation_deg(up, to)
+	assert_between(elevation, 45.0, 55.0, "elevation %.2f" % elevation)
+	var sun_bearing := SkyGeometry.bearing_deg(up, s.body(&"star").point.minus(eye))
+	var away := absf(fposmod(SkyGeometry.bearing_deg(up, to) - sun_bearing + 180.0, 360.0) - 180.0)
+	assert_between(away, 150.0, 180.0, "away from the sun by %.2f" % away)
+	var lit := SkyGeometry.lit_share(eye, kindl.point, s.body(&"star").point)
+	assert_gte(lit, 0.55, "lit share %.3f" % lit)
+	var across := SkyGeometry.across_deg(eye, kindl.point, kindl.radius)
+	assert_between(across, 4.8, 5.6, "across %.2f" % across)
+
+func test_only_kindl_moved():
+	var design := SystemDesign.for_seed(1337)
+	var only_p3 := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": design.bodies[&"p3"]}}, "test")
+	var before := SystemRecipe.with_design(1337, only_p3)
+	var after := SystemRecipe.from_seed(1337)
+	assert_eq(after.bodies.size(), before.bodies.size())
+	for b in before.bodies:
+		var a := after.body(b.id)
+		assert_not_null(a, str(b.id))
+		if b.id == &"p3.m1":
+			assert_gt(a.point.minus(b.point).length(), 1000.0, "Kindl moved")
+		else:
+			assert_almost_eq(a.point.minus(b.point).length(), 0.0, 0.01, "%s stays" % b.id)
+	assert_not_null(after.body(&"p3.m2"))
+
+func test_a_ship_left_near_wadis_b_is_in_open_space():
+	var old := SystemRecipe.from_seed(1337, false)
+	var s := SystemRecipe.from_seed(1337)
+	var spot := old.body(&"p3.m1").point
+	for b in s.bodies:
+		assert_gt(spot.minus(b.point).length(), b.well_radius, "outside the well of %s" % b.id)
+	assert_null(Whereabouts.well_at(s, spot))

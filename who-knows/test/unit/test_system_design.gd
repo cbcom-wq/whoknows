@@ -240,8 +240,9 @@ func test_no_design_no_change() -> void:
 	var designed := SystemRecipe.from_seed(1337)
 	assert_null(plain.design)
 	assert_not_null(designed.design)
-	# Only p3 and its moons are named differently (WADIS); every other line is the same.
-	assert_eq(_unnamed(designed.describe(), "WADIS"), _unnamed(plain.describe(), "DRANAXNAX-50"))
+	# Only p3 and its moons are named differently (WADIS), and p3.m1 is Kindl, placed by a pin; every other line is the same.
+	assert_eq(_unnamed("
+".join(_unnamed(designed.describe(), "WADIS")), "Kindl"), _unnamed(plain.describe(), "DRANAXNAX-50"))
 	assert_eq(designed.bodies.size(), plain.bodies.size())
 	for b in plain.bodies:
 		var other := designed.body(b.id)
@@ -254,6 +255,8 @@ func test_no_design_no_change() -> void:
 			if field == "radius_m" and b.id == &"p3":
 				assert_eq(other.recipe.radius_m, 27500.0, "the owner halved p3")
 				assert_eq(other.recipe.ground_radius_m, b.recipe.radius_m, "p3 keeps the radius it rolled")
+				continue
+			if b.id == &"p3.m1":
 				continue
 			assert_eq(other.recipe.get(field), b.recipe.get(field), "%s's %s" % [b.id, field])
 		assert_eq(other.recipe.seed, b.recipe.seed)
@@ -351,8 +354,8 @@ func test_wadis_half_across_keeps_its_air_well_and_moons():
 	assert_not_null(designed.body(&"p3.m2"), "WADIS keeps its second moon")
 	assert_eq(designed.body(&"p3").well_radius, plain.body(&"p3").well_radius)
 	assert_eq(designed.body(&"p3").warp_limit, plain.body(&"p3").warp_limit)
-	for id: StringName in [&"p3.m1", &"p3.m2"]:
-		assert_true(designed.body(id).point.minus(plain.body(id).point).length() < 1.0, "%s's orbit" % id)
+	# p3.m1 is Kindl, pinned elsewhere (test_kindl.gd); WADIS c keeps its orbit.
+	assert_true(designed.body(&"p3.m2").point.minus(plain.body(&"p3.m2").point).length() < 1.0, "p3.m2's orbit")
 
 func test_wadis_pins_its_plan():
 	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe

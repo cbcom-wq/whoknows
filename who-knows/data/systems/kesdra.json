@@ -23,6 +23,10 @@
 				{"id": "garden_1", "kind": "flatten", "place": "oasis", "at": [-20.4, 36.1], "radius": 3.5, "edge": 1.2},
 				{"id": "garden_dry", "kind": "flatten", "place": "oasis", "at": [44.5, 1.6], "radius": 3.5, "edge": 1.2}
 			]
+		},
+		"p3.m1": {
+			"tweak": {"name": "Kindl", "radius": 7000, "gravity": 3.0, "atmosphere": "THICK", "archetype": "ROLLING", "palette": "ice"},
+			"pin": {"lat": -1.92, "lon": 153.64, "distance": 180000}
 		}
 	}
 }
