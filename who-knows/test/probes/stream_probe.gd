@@ -87,6 +87,11 @@ const ROUTE_M := 6000.0
 const WADIS_ID := &"p3"
 const SETTLE_S := 1.0
 const PROGRESS_S := 30.0
+## How many of a pass's slowest seconds the `slowest` line lists, each with
+## when it began, its frames a second, and its GPU, process, physics and
+## placing milliseconds (Task 14: what a second under the floor spent its time
+## on).
+const SLOWEST := 3
 ## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
 ## waypoints: the great circle from the first toward the second, ROUTE_M long.
 ## More: along each leg's great circle in turn, waypoint to waypoint. Chosen
@@ -263,6 +268,7 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		r.gpu_mean = q.gpu_mean
 		r.worst_gpu = q.worst_gpu
 		r.worst_prims = q.worst_prims
+		r.slowest = q.slowest
 		note = " (fps and hitch from a second pass with the sampling off)"
 	var label := route_name + ("_off" if assist_off else "")
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
@@ -276,6 +282,11 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		label, r.gpu_mean, r.worst_gpu, r.worst_prims])
 	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
+	var slow := PackedStringArray()
+	for x: Array in r.slowest:
+		slow.append("%.1f s in %.1f fps (gpu %.2f, process %.2f, physics %.2f ms a frame; placing %.0f ms)" % [
+			x[1], x[0], x[2], x[3], x[4], x[5]])
+	print("slowest %-10s %s" % [label, "; ".join(slow)])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
 		and r.fps_min >= FPS_FLOOR and r.fps_mean >= FPS_FLOOR
 	print("verdict %-10s %s (lag %.2f%% of at most %.0f%%, longest %.2f s of %.1f, pops %d of 0, fps_min %.0f of %.0f)" % [
@@ -379,7 +390,9 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 			return
 		var t0 := Time.get_ticks_usec()
 		_stars.place_all()
-		timed.append((Time.get_ticks_usec() - t0) / 1000.0)
+		var tick_ms := (Time.get_ticks_usec() - t0) / 1000.0
+		timed.append(tick_ms)
+		st.second_place = float(st.second_place) + tick_ms
 	_stars.set_physics_process(false)
 	physics_frame.connect(fly)
 	physics_frame.connect(place)
@@ -416,6 +429,13 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var gpu_sum := 0.0
 	var worst_gpu := 0.0
 	var worst_prims := 0.0
+	# By second: the main thread's process and physics times a frame (the
+	# engine's monitors) and the system's placing (the surface's update and the
+	# rest of place_all) summed, for the SLOWEST slowest seconds.
+	var second_process := 0.0
+	var second_physics := 0.0
+	st.second_place = 0.0
+	var seconds: Array = []
 	# A line every PROGRESS_S of the flight, so a watchdog reading the log sees
 	# a long route is alive.
 	var progress_at := stamp
@@ -446,6 +466,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		second_gpu += gpu
 		gpu_sum += gpu
 		second_prims += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		second_process += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		second_physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		if ms > hitch_ms:
 			hitch_ms = ms
 			hitch_at = (now - t_start) / 1e6
@@ -459,8 +481,13 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 				worst_at = (second_t0 - t_start) / 1e6
 				worst_gpu = second_gpu / second_frames
 				worst_prims = second_prims / second_frames
+			seconds.append([rate, (second_t0 - t_start) / 1e6, second_gpu / second_frames,
+				second_process / second_frames, second_physics / second_frames, float(st.second_place)])
 			second_gpu = 0.0
 			second_prims = 0.0
+			second_process = 0.0
+			second_physics = 0.0
+			st.second_place = 0.0
 			second_frames = 0
 			second_t0 = now
 		if st.done:
@@ -518,7 +545,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var sorted := timed.duplicate()
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
-	return {"fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
+	seconds.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return {"slowest": seconds.slice(0, SLOWEST), "fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
 		"hitch_at": hitch_at, "hitch_compiled": hitch_compiled, "compiled": _minus(compiled_last, compiled_from),
 		"gpu_mean": gpu_sum / maxf(times.size() - 1, 1.0), "worst_gpu": worst_gpu, "worst_prims": worst_prims,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
