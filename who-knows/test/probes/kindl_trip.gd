@@ -32,7 +32,9 @@ extends "res://test/probes/desert_render.gd"
 #   verdict <label> PASS or fails against the pass marks below
 #
 # `sim` is the game's own time (physics ticks); `wall` is the clock's. The pass
-# marks (Task 6): the trip 270-360 s (4.5-6.0 min), the lap 540-690 s (9.0-11.5
+# marks (Task 6): the trip 270-390 s (4.5-6.5 min; the owner moved the top from
+# 6.0 at Checkpoint A, 2026-12-05: the climb out of WADIS's thick air is
+# thrust-bound), the lap 540-690 s (9.0-11.5
 # min), fps_min at least FPS_FLOOR, and every crossing's worst frame within 5 s
 # of it under CROSS_MS (Review Focus 1).
 
@@ -48,7 +50,7 @@ const AIM_WITHIN := 2.0
 const AIM_LIMIT_S := 20.0
 ## A trip longer than this has failed, s.
 const TRIP_LIMIT_S := 900.0
-const TRIP_PASS := Vector2(270.0, 360.0)
+const TRIP_PASS := Vector2(270.0, 390.0)
 const LAP_PASS := Vector2(540.0, 690.0)
 const CROSS_SPAN := 5.0
 const CROSS_MS := 50.0

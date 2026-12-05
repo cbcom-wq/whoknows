@@ -25,6 +25,11 @@ and WADIS-shine starts weaker for its smaller disc (`SHINE` is tuned at Checkpoi
 shares and the lights' layout on Kindl do not depend on WADIS's size. Shown to the owner at
 Checkpoint A with the pin (§14 call 12).
 
+**Checkpoint A, 2026-12-05 (owner):** FAR_WASH 0.3 (pale slate by day, crisp at dusk and night);
+the trip's mark is 4.5–6.5 min (measured 6.3: the climb out of WADIS's thick air is thrust-bound,
+about 30 s over the simulation; the gap and descent match it); the faster gap stays for every
+planet (§14 call 4); the pin stays (§14 call 12).
+
 ## 1. Why
 
 The owner wants to try **a more compact game**: "things are smaller and closer and you can fly
