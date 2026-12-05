@@ -38,11 +38,35 @@ var _copies := {}
 ## 6 * (n * n - 1) / 3, face by face, row by row.
 var _low := PackedFloat32Array()
 var _high := PackedFloat32Array()
+## Every map's _dirs and _copies, which hang on PLAN_DEPTH alone: worked out by
+## the first map made (_corners), under the lock, and shared by every map after,
+## which only reads them (a packed array is copied on a write). They cost about
+## 20 ms a map to work out.
+static var _shared_dirs := PackedVector3Array()
+static var _shared_copies := {}
+static var _shared_lock := Mutex.new()
+## By cell number (PlanShapes.cell_index), its middle and its share of the unit
+## sphere, as WorldPlan._cell_centre and _cell_area give them, to the bit: shared
+## as _dirs is, worked out with it.
+static var _shared_centres := PackedVector3Array()
+static var _shared_areas := PackedFloat64Array()
 
 func _init(p_fields: int) -> void:
 	fields = p_fields
 	_values.resize(CubeSphere.FACES * SIDE * SIDE * fields)
 	_values.fill(0.0)
+	_shared_lock.lock()
+	if _shared_dirs.is_empty():
+		_corners()
+		_shared_dirs = _dirs
+		_shared_copies = _copies
+		_cells()
+	_shared_lock.unlock()
+	_dirs = _shared_dirs
+	_copies = _shared_copies
+
+## Works out _dirs and _copies.
+func _corners() -> void:
 	_dirs.resize(CubeSphere.FACES * SIDE * SIDE)
 	# The corners on faces' edges, by their point on the cube in half cells
 	# (exact), so each face's copy of one is found.
@@ -76,6 +100,36 @@ func _init(p_fields: int) -> void:
 		for k in copies:
 			_copies[k] = copies
 			_dirs[k] = _dirs[copies[0]]
+
+## Works out _shared_centres and _shared_areas from _dirs: WorldPlan._cell_centre
+## and _cell_area, written out.
+func _cells() -> void:
+	var count := CubeSphere.FACES * CELLS * CELLS
+	_shared_centres.resize(count)
+	_shared_areas.resize(count)
+	var c := 0
+	for face in CubeSphere.FACES:
+		for j in CELLS:
+			var k := (face * SIDE + j) * SIDE
+			for i in CELLS:
+				var a := _dirs[k]
+				var b := _dirs[k + 1]
+				var e := _dirs[k + SIDE]
+				var f := _dirs[k + SIDE + 1]
+				_shared_centres[c] = (a + b + e + f).normalized()
+				_shared_areas[c] = 0.5 * (f - a).cross(e - b).length()
+				c += 1
+				k += 1
+
+## By cell number, its middle (WorldPlan._cell_centre's, to the bit). Shared:
+## read it only.
+func cell_centres() -> PackedVector3Array:
+	return _shared_centres
+
+## By cell number, its share of the unit sphere (WorldPlan._cell_area's, to the
+## bit). Shared: read it only.
+func cell_areas() -> PackedFloat64Array:
+	return _shared_areas
 
 ## The unit direction of corner (i, j) of `face`, 0 to CELLS each way: what its
 ## fields are worked out from.
@@ -123,6 +177,11 @@ func set_field(field: int, values: PackedFloat32Array) -> void:
 				else:
 					_values[k * fields + field] = values[k]
 				k += 1
+
+## For each corner on a face's edge, by k: every k that is a copy of it (the
+## corner rule), itself among them, in its faces' order. Shared: read it only.
+func corner_copies() -> Dictionary:
+	return _copies
 
 ## Every corner's direction (corner_dir), by k: a copy.
 func corner_dirs() -> PackedVector3Array:

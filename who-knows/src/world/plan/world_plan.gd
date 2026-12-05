@@ -618,6 +618,10 @@ var _keep_cull := PackedFloat64Array()
 ## per height may pass over by one dot. With no keeps, it holds nothing.
 var keeps_centre := Vector3.ZERO
 var keeps_cos := 2.0
+## By cell number, its middle and its share of the unit sphere: the map's
+## (PlanMap.cell_centres, cell_areas), _cell_centre's and _cell_area's to the bit.
+var _centres := PackedVector3Array()
+var _areas := PackedFloat64Array()
 ## While a sea or a plateau region is grown (_seas, _plateaus): by cell, its
 ## middle and the part of its growing priority every attempt shares, once
 ## worked out (_cell_known 1). Empty otherwise.
@@ -631,10 +635,12 @@ static func build(recipe: WorldRecipe) -> WorldPlan:
 	p.dials.pin(recipe.plan_pins)
 	p.sea_level = SEA_LEVEL if p.dials.sea > 0.0 else -INF
 	p.map = PlanMap.new(S_SIZE)
+	p._centres = p.map.cell_centres()
+	p._areas = p.map.cell_areas()
 	p.shapes = PlanShapes.new()
 	p.shapes.radius_m = recipe.radius_m
 	var dirs := p._corner_dirs()
-	var copies := _corner_copies(dirs)
+	var copies := p.map.corner_copies()
 	var shore := p._seas(recipe, dirs, copies)
 	p._open_ground(recipe, dirs, shore)
 	p._ranges(recipe, dirs, shore, copies)
@@ -869,7 +875,7 @@ func _coast(open: float, shore: float) -> float:
 ## shore (`pins.sea_shore`), puts the first sea's nearest shore within the
 ## pin's reach of the pinned place (any other only no nearer). If none does,
 ## that is an error, and the nearest miss is kept. `copies` are each face-edge
-## corner's copies (_corner_copies).
+## corner's copies (PlanMap.corner_copies).
 func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) -> PackedFloat32Array:
 	var shore := PackedFloat32Array()
 	shore.resize(dirs.size())
@@ -913,7 +919,7 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 				# A cell's middle and its roughness (INF where a kept disc is), the
 				# same for every attempt, worked out once (_cell_terms).
 				if _cell_known[c] == 0:
-					var at := _cell_centre(c, dirs)
+					var at := _centres[c]
 					_cell_mid[c] = at
 					_cell_term[c] = rough * (1.0 + clampf(noise.get_noise_3dv(at), -1.0, 1.0)) \
 						if _clear_of_keeps(recipe, at) else INF
@@ -929,7 +935,7 @@ func _seas(recipe: WorldRecipe, dirs: PackedVector3Array, copies: Dictionary) ->
 			var cells := _tidy(grown.cells, priority, taken, canon, full)
 			var got := 0.0
 			for c in cells:
-				got += _cell_area(c, dirs)
+				got += _areas[c]
 			var miss := 0.0 if got >= area * SEA_FULL else 1e9
 			if pin:
 				var near := _shore_from(pin.dir, pin_cell, cells, dirs) * radius
@@ -994,19 +1000,41 @@ func _grow(start: int, area: float, priority: Callable, step: float, taken: Pack
 	seen.resize(taken.size())
 	seen.fill(0)
 	seen[start] = 1
-	var queue := Buckets.new(step)
-	queue.push(start, priority.call(start))
+	# The queue: Dial's buckets, threaded through flat arrays, `step` wide (by
+	# bucket its last entry, -1 when empty, `head`; by entry its cell and the
+	# bucket's entry before it, `item` and `after`; no bucket under `low` holds
+	# one). It gives back the cell with the lowest priority first, to within
+	# `step`, in a fixed order among those that close, so a body grows the same
+	# on every machine. Written out here, not a class: this runs once a cell.
+	var head := PackedInt32Array()
+	var item := PackedInt32Array()
+	var after := PackedInt32Array()
+	var low := 0
+	var b := int(priority.call(start) / step)
+	head.resize(b + 256)
+	head.fill(-1)
+	item.append(start)
+	after.append(-1)
+	head[b] = 0
 	var cells := PackedInt32Array()
 	var got := 0.0
 	var near := PackedInt32Array()
 	near.resize(4)
 	var n := PlanMap.CELLS
 	while got < area:
-		var c := queue.pop()
+		# queue.pop(), written out.
+		var c := -1
+		while low < head.size():
+			var e := head[low]
+			if e >= 0:
+				head[low] = after[e]
+				c = item[e]
+				break
+			low += 1
 		if c < 0:
 			break
 		cells.append(c)
-		got += _cell_area(c, dirs)
+		got += _areas[c]
 		# _cell_neighbours, written out away from a face's edge.
 		var i := c % n
 		var j := (c / n) % n
@@ -1022,7 +1050,17 @@ func _grow(start: int, area: float, priority: Callable, step: float, taken: Pack
 				seen[o] = 1
 				var key: float = priority.call(o)
 				if key < INF:
-					queue.push(o, key)
+					# queue.push(o, key), written out.
+					b = int(key / step)
+					if b >= head.size():
+						var was := head.size()
+						head.resize(b + 256)
+						for x in range(was, head.size()):
+							head[x] = -1
+					item.append(o)
+					after.append(head[b])
+					head[b] = item.size() - 1
+					low = mini(low, b)
 	return {"cells": cells, "area": got}
 
 ## Tidies the grown body `cells` so a field held at the map's corners can show
@@ -1044,9 +1082,16 @@ func _tidy(cells: PackedInt32Array, priority: Callable, taken: PackedByteArray, 
 	var wet := PackedByteArray()
 	wet.resize(canon.size())
 	wet.fill(0)
+	var n := PlanMap.CELLS
+	var up := PlanMap.SIDE
 	for c in cells:
 		member[c] = 1
-		_touch(c, wet, canon, 1)
+		# _touch(c, wet, canon, 1), written out.
+		var k := ((c / (n * n)) * up + (c / n) % n) * up + c % n
+		wet[canon[k]] += 1
+		wet[canon[k + 1]] += 1
+		wet[canon[k + up]] += 1
+		wet[canon[k + up + 1]] += 1
 	var near := PackedInt32Array()
 	near.resize(4)
 	var beside := PackedInt32Array()
@@ -1059,7 +1104,16 @@ func _tidy(cells: PackedInt32Array, priority: Callable, taken: PackedByteArray, 
 		# free cell beside them.
 		var coast := PackedInt32Array()
 		for c in cells:
-			var all_sea := _sea_corners(c, wet, canon, full)
+			# How many of its corners have only body cells round them (`wet`
+			# the count of body cells there, `full` of all): 0 for a cell one
+			# cell thin, 4 for one inside the body. Written out: this runs for
+			# every cell of every body grown, pass after pass.
+			var k := ((c / (n * n)) * up + (c / n) % n) * up + c % n
+			var a := canon[k]
+			var b := canon[k + 1]
+			var e := canon[k + up]
+			var f := canon[k + up + 1]
+			var all_sea := int(wet[a] == full[a]) + int(wet[b] == full[b]) + int(wet[e] == full[e]) 				+ int(wet[f] == full[f])
 			if all_sea == 0:
 				member[c] = 0
 				_touch(c, wet, canon, -1)
@@ -1071,11 +1125,29 @@ func _tidy(cells: PackedInt32Array, priority: Callable, taken: PackedByteArray, 
 				if all_sea < 4:
 					coast.append(c)
 		for c in coast:
-			_cell_neighbours(c, near)
+			# _cell_neighbours, written out away from a face's edge, here and
+			# for each cell beside.
+			var i := c % n
+			var j := (c / n) % n
+			if i > 0 and j > 0 and i < n - 1 and j < n - 1:
+				near[0] = c + 1
+				near[1] = c - 1
+				near[2] = c + n
+				near[3] = c - n
+			else:
+				_cell_neighbours(c, near)
 			for o in near:
 				if member[o] == 1 or taken[o] != 0:
 					continue
-				_cell_neighbours(o, beside)
+				i = o % n
+				j = (o / n) % n
+				if i > 0 and j > 0 and i < n - 1 and j < n - 1:
+					beside[0] = o + 1
+					beside[1] = o - 1
+					beside[2] = o + n
+					beside[3] = o - n
+				else:
+					_cell_neighbours(o, beside)
 				if member[beside[0]] + member[beside[1]] + member[beside[2]] + member[beside[3]] >= 3 \
 						and priority.call(o) < INF:
 					member[o] = 1
@@ -1095,18 +1167,6 @@ static func _touch(c: int, wet: PackedByteArray, canon: PackedInt32Array, by: in
 	wet[canon[k + 1]] += by
 	wet[canon[k + up]] += by
 	wet[canon[k + up + 1]] += by
-
-## How many of cell `c`'s corners have only body cells round them (`wet` the
-## count of body cells there, `full` of all): 0 for a cell one cell thin, 4
-## for one inside the body.
-static func _sea_corners(c: int, wet: PackedByteArray, canon: PackedInt32Array, full: PackedByteArray) -> int:
-	var k := _first_corner(c)
-	var up := PlanMap.SIDE
-	var a := canon[k]
-	var b := canon[k + 1]
-	var e := canon[k + up]
-	var f := canon[k + up + 1]
-	return int(wet[a] == full[a]) + int(wet[b] == full[b]) + int(wet[e] == full[e]) + int(wet[f] == full[f])
 
 ## The largest connected part of `cells` (those marked 1 in `member`); the
 ## others are unmarked.
@@ -1206,9 +1266,8 @@ func _shore_field(dirs: PackedVector3Array, copies: Dictionary, canon: PackedInt
 	var done := PackedByteArray()
 	done.resize(count)
 	done.fill(0)
-	# The front's queue: Buckets by chord, written out here (head, item, after
-	# and low are its _head, _item, _next and _low), since this runs once a
-	# corner and the calls cost a quarter of it.
+	# The front's queue: Dial's buckets by chord, as _grow's (head, item, after
+	# and low), since this runs once a corner.
 	var step := CubeSphere.edge_m(1.0, PlanMap.PLAN_DEPTH) / 32.0
 	var head := PackedInt32Array()
 	head.resize(int(2.0 / step) + 2)
@@ -1350,7 +1409,7 @@ func _outline(cells: PackedInt32Array, member: PackedByteArray) -> PackedInt32Ar
 ## kept. Each range then takes its heights (_spine_heights) and its passes, lined up across each of
 ## its group's valleys (_pass_line, _passes, _dip_passes). `shore` is each
 ## corner's metres to the nearest shore, by k; `copies` are each face-edge
-## corner's copies (_corner_copies).
+## corner's copies (PlanMap.corner_copies).
 func _ranges(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32Array, copies: Dictionary) -> void:
 	if dials.ranges <= 0 or dials.mountains <= 0.0:
 		return
@@ -2243,7 +2302,7 @@ func _lay_ranges(recipe: WorldRecipe, dirs: PackedVector3Array, canon: PackedInt
 			var c := todo[at]
 			var from := Vector3i(hint[at])
 			at += 1
-			var mid := _cell_centre(c, dirs)
+			var mid := _centres[c]
 			# The segment nearest the centre: down or up the spine from the
 			# hint while it nears; well past the half-width, the hint's own if
 			# the centre falls within it (the spine as good as straight there).
@@ -2725,9 +2784,8 @@ func _list_spur(spur: Dictionary, dirs: PackedVector3Array, shore: PackedFloat32
 	while at < todo.size():
 		var c := todo[at]
 		at += 1
-		# _cell_centre(c, dirs), written out.
 		var k := ((c / (n * n)) * up + (c / n) % n) * up + c % n
-		var mid := (dirs[k] + dirs[k + 1] + dirs[k + up] + dirs[k + up + 1]).normalized()
+		var mid := _centres[c]
 		var x := mid.dot(root)
 		var y := mid.dot(way)
 		# Its foot on the circle between the ends: within reach of the circle;
@@ -2768,7 +2826,7 @@ func _list_spur(spur: Dictionary, dirs: PackedVector3Array, shore: PackedFloat32
 ## weight), of the kept discs and of the regions before it. A region is as full
 ## as the room lets it be: one that finds little is small, never an error.
 ## `shore` is each corner's metres to the nearest shore, by k; `copies` are each
-## face-edge corner's copies (_corner_copies).
+## face-edge corner's copies (PlanMap.corner_copies).
 func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat32Array, copies: Dictionary) -> void:
 	if dials.plateaus <= 0.0:
 		return
@@ -2821,7 +2879,7 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 		for attempt in PLATEAU_TRIES:
 			var centre := _anywhere(rng)
 			var start := PlanShapes.cell_index(map.cell_of(centre))
-			var mid := _cell_centre(start, dirs)
+			var mid := _centres[start]
 			if taken[start] != 0 or blocked[start] != 0 or _in_discs(mid, discs) or shore[_first_corner(start)] < inland:
 				continue
 			var priority := func(c: int) -> float:
@@ -2830,7 +2888,7 @@ func _plateaus(recipe: WorldRecipe, dirs: PackedVector3Array, shore: PackedFloat
 				# A cell's middle and its roughness (INF in a kept disc), the same
 				# for every region and attempt, worked out once (_cell_terms).
 				if _cell_known[c] == 0:
-					var at := _cell_centre(c, dirs)
+					var at := _centres[c]
 					_cell_mid[c] = at
 					_cell_term[c] = INF if _in_discs(at, discs) \
 						else rough * (1.0 + clampf(noise.get_noise_3dv(at), -1.0, 1.0))
@@ -3091,7 +3149,7 @@ func _list_canyon(i: int, dirs: PackedVector3Array, seen: PackedInt32Array) -> v
 		var cell := todo[at]
 		var from_listed := after[at] == 1
 		at += 1
-		var mid := _cell_centre(cell, dirs)
+		var mid := _centres[cell]
 		var k := _first_corner(cell)
 		var bound := widest + 1.01 * maxf(maxf(mid.angle_to(dirs[k]), mid.angle_to(dirs[k + 1])),
 			maxf(mid.angle_to(dirs[k + up]), mid.angle_to(dirs[k + up + 1])))
@@ -3173,28 +3231,8 @@ static func _clear_of_keeps(recipe: WorldRecipe, mid: Vector3) -> bool:
 			return false
 	return true
 
-## For each corner on a face's edge, by k: every k that is a copy of it (one
-## direction, PlanMap's corner rule), itself among them.
-static func _corner_copies(dirs: PackedVector3Array) -> Dictionary:
-	var groups := {}
-	var n := PlanMap.CELLS
-	for face in CubeSphere.FACES:
-		for t in PlanMap.SIDE:
-			for at: Vector2i in [Vector2i(t, 0), Vector2i(t, n), Vector2i(0, t), Vector2i(n, t)]:
-				var k := (face * PlanMap.SIDE + at.y) * PlanMap.SIDE + at.x
-				var d := dirs[k]
-				if not groups.has(d):
-					groups[d] = PackedInt32Array()
-				if not groups[d].has(k):
-					groups[d].append(k)
-	var copies := {}
-	for d: Vector3 in groups:
-		for k: int in groups[d]:
-			copies[k] = groups[d]
-	return copies
-
 ## By k, the k standing for a corner and all its copies: the first of them, by
-## `copies` (_corner_copies), of `count` corners.
+## `copies` (PlanMap.corner_copies), of `count` corners.
 static func _canon(copies: Dictionary, count: int) -> PackedInt32Array:
 	var canon := PackedInt32Array(range(count))
 	for k: int in copies:
@@ -3253,43 +3291,3 @@ static func _noise(recipe: WorldRecipe, concern: StringName, wave: float, octave
 	n.fractal_type = FastNoiseLite.FRACTAL_FBM
 	n.fractal_octaves = octaves
 	return n
-
-## A queue that gives back its items lowest key first, to within `step` (keys
-## 0 or more), and in a fixed order among keys that close, so whatever grows or
-## spreads by it does so the same on every machine: Dial's buckets, each a
-## list threaded through flat arrays. An item pushed again is in it twice; the
-## caller skips what it has done.
-class Buckets:
-	var step: float
-	## By bucket, its last entry, -1 when empty.
-	var _head := PackedInt32Array()
-	## By entry, its item and the bucket's entry before it.
-	var _item := PackedInt32Array()
-	var _next := PackedInt32Array()
-	## No bucket under this holds an entry.
-	var _low := 0
-
-	func _init(p_step: float) -> void:
-		step = p_step
-
-	func push(item: int, key: float) -> void:
-		var b := int(key / step)
-		if b >= _head.size():
-			var was := _head.size()
-			_head.resize(b + 256)
-			for x in range(was, _head.size()):
-				_head[x] = -1
-		_item.append(item)
-		_next.append(_head[b])
-		_head[b] = _item.size() - 1
-		_low = mini(_low, b)
-
-	## The item with the lowest key, or -1 when none is left.
-	func pop() -> int:
-		while _low < _head.size():
-			var e := _head[_low]
-			if e >= 0:
-				_head[_low] = _next[e]
-				return _item[e]
-			_low += 1
-		return -1
