@@ -88,8 +88,8 @@ const WADIS_ID := &"p3"
 const SETTLE_S := 1.0
 const PROGRESS_S := 30.0
 ## How many of a pass's slowest seconds the `slowest` line lists, each with
-## when it began, its frames a second, and its GPU, process, physics and
-## placing milliseconds (Task 14: what a second under the floor spent its time
+## when it began, its frames a second, its GPU, process, physics and
+## placing milliseconds, and its draw calls and objects a frame (Task 14: what a second under the floor spent its time
 ## on).
 const SLOWEST := 3
 ## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
@@ -284,8 +284,8 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
 	var slow := PackedStringArray()
 	for x: Array in r.slowest:
-		slow.append("%.1f s in %.1f fps (gpu %.2f, process %.2f, physics %.2f ms a frame; placing %.0f ms)" % [
-			x[1], x[0], x[2], x[3], x[4], x[5]])
+		slow.append("%.1f s in %.1f fps (gpu %.2f, process %.2f, physics %.2f ms a frame; placing %.0f ms; %.0f draws and %.0f objects a frame)" % [
+			x[1], x[0], x[2], x[3], x[4], x[5], x[6], x[7]])
 	print("slowest %-10s %s" % [label, "; ".join(slow)])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
 		and r.fps_min >= FPS_FLOOR and r.fps_mean >= FPS_FLOOR
@@ -434,6 +434,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	# rest of place_all) summed, for the SLOWEST slowest seconds.
 	var second_process := 0.0
 	var second_physics := 0.0
+	var second_draws := 0.0
+	var second_objects := 0.0
 	st.second_place = 0.0
 	var seconds: Array = []
 	# A line every PROGRESS_S of the flight, so a watchdog reading the log sees
@@ -468,6 +470,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		second_prims += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 		second_process += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		second_physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		second_draws += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		second_objects += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
 		if ms > hitch_ms:
 			hitch_ms = ms
 			hitch_at = (now - t_start) / 1e6
@@ -482,11 +486,14 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 				worst_gpu = second_gpu / second_frames
 				worst_prims = second_prims / second_frames
 			seconds.append([rate, (second_t0 - t_start) / 1e6, second_gpu / second_frames,
-				second_process / second_frames, second_physics / second_frames, float(st.second_place)])
+				second_process / second_frames, second_physics / second_frames, float(st.second_place),
+				second_draws / second_frames, second_objects / second_frames])
 			second_gpu = 0.0
 			second_prims = 0.0
 			second_process = 0.0
 			second_physics = 0.0
+			second_draws = 0.0
+			second_objects = 0.0
 			st.second_place = 0.0
 			second_frames = 0
 			second_t0 = now
