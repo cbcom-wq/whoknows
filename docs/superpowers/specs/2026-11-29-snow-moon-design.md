@@ -107,7 +107,8 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
 - **Two faces** (the owner, 2026-11-30): a **day side in golden afternoon light** and a **night
   side lit by WADIS**, with dusk between them (§6a).
 - **Mountain ranges with valleys between them**, so towns can settle into valleys with snowy
-  slopes rising close by (§7.1).
+  slopes rising close by: alpine, with broad winding ranges, rolling valley floors, streams,
+  many lakes and two lone volcanoes (§7.1, revised at Checkpoint B).
 - **Dense snowy forests** on the valley sides and lower slopes, up to a treeline (§7.3).
 - **Kindl lit like the concept** (the owner, 2026-12-01): light from the sky, filmic tone and HDR
   bloom in Kindl's air, the *middle* look of the look test (§7.6).
@@ -118,6 +119,8 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
 - Gameplay on the moon: the Christmas towns, their people, Krampus, the rescue, items. Each is a
   later design, in about that order (towns and Krampus can run side by side).
 - Snow that plays: sinking, sliding, footprints, deformation, cold. It is scenery.
+- Water that moves, or that you swim or wade in: streams and lakes are flat ground coloured as
+  water and ice (§7.1).
 - Orbits, phases that change, day and night that move. The owner wants the moon to spin later,
   in a design of its own for every world (§6a).
 - WADIS's region map (`WorldPlan`) on the moon.
@@ -266,42 +269,75 @@ rolls it: only a design's tweak gives it. So every existing seed keeps its arche
 All of it lives in `WorldTerrain.height_at` / `ground_at`, as the desert's does. Nothing else
 shapes the ground, and the far mesh shows it.
 
-What the concepts showed (2026-11-30), which shapes the rest:
-- **Far things sink fast.** At eye height the horizon is about 150 m away, and a point 2 km off is
-  about 290 m below the line of sight. Mountains are seen only if they rise within a few hundred
-  metres of you, so valleys must be **narrow**, not broad plains.
-- **Drifts alone read flat.** At 4 m high and 90 m apart the snow looked like a featureless
-  field; even 6 m drifts shade only faintly. Nearby slopes, trees and their shadows carry the look.
-- **Big peaks make Kindl knobbly from orbit.** Peaks of 800 m are over a tenth of the radius.
-  That is part of the small-world look; the owner judges it at Checkpoint B.
+**Revised at Checkpoint B (2026-12-05).** The first build (peaks to about 790 m from ridged noise
+under a blob mask) read as random bumps: a tan, spiky burr from orbit, ranges of brown rock. The
+owner asked for peaks of about **600 m** and **patterning**: ranges of mountains with flatter
+valleys between them, icy lakes, a couple of solitary volcanic mountains. From the second concept
+(https://claude.ai/artifact/2U3SXHcf2mmtmUAfQeUXAd; its source is
+`docs/concepts/kindl-ranges/index.html` on this branch) they chose **broad ranges and rolling
+valley floors**, and asked for **more lakes and small streams: think the Bavarian and Swiss
+Alps** (their photos: the Watzmann over Berchtesgaden, Ramsau's church by its river, Weggis on
+Lake Lucerne). Bumpy and unrealistic from space is fine; Kindl is not a smooth ball.
 
-The shape:
-- **Mountain ranges:** ridged noise, gathered into ranges by a broad mask so ranges and valleys
-  alternate round the moon, rising steeply out of the valleys and staying mostly snow-covered
-  (rock only on the steepest faces, §7.2). *Starting point:* peaks about **800 m** over the valley
-  floors, ranges a kilometre or two apart. The concepts showed about 400 m and about 800 m; the
-  owner picks at Checkpoint B. This needs a SNOW relief far over `RELIEF`'s 1–2.5% of radius
-  (70–175 m on Kindl): the design's `relief` tweak sets it (*starting:* 1000 m), under
-  `RELIEF_MAX` 1200.
-- **Valleys:** between ranges, gentle floors a few hundred metres across, with slopes rising
-  within a few hundred metres of their edges so the mountains stay in view. Towns settle into
-  them.
+What the concepts showed, which shapes the rest:
+- **Far things sink fast.** At eye height the horizon is about 150 m away, and a point 2 km off is
+  about 290 m below the line of sight; a 640 m cone barely clears the horizon from 2.7 km. Ranges
+  stay in view because one rises on each side of every valley.
+- **Drifts alone read flat.** At 4 m high and 90 m apart the snow looked like a featureless
+  field; even 6 m drifts shade only faintly. Nearby slopes, trees, streams and their banks carry
+  the look.
+- **Streams need fine ground.** A 14 m stream is a fraction of a coarse chunk's quad: near you the
+  finest chunks draw its banks; from far off only its colour can show it.
+
+The shape is the concept's, which the builder ports (`ground()` in its page). Its numbers are
+*starting*, and its widths, given there in noise units, are metres here (the concept's noise
+rose about 0.00072 per metre at its median):
+- **Ranges: long, winding chains.** The range mask is `1 - smoothstep(0, RANGE_WIDTH, |n|)` of a
+  2-octave noise at a wave of about 5.6 km, its domain warped about 600 m by a noise at 3 km, so
+  ranges follow the noise's zero lines round the moon and the valleys fill the rest.
+  *Starting:* `RANGE_WIDTH` 0.46 (the owner's "broad"); about a fifth of the moon is valley floor.
+- **Peaks and saddles along a chain:** height `PEAK * vary * m^1.3 * (0.5 + 0.5 * ridge^2)`, with
+  `m` the mask, `ridge = 1 - |fbm|` (4 octaves at about 950 m) and `vary` 0.62 to 1.0 (a noise at
+  2.2 km). *Starting:* `PEAK` 600 m, the design's `relief` tweak. The ridge's round bowls read as
+  cirques; keep them shallow.
+- **Rolling valley floors** (the owner chose rolling over flat): about ±14 m at a wave of 520 m,
+  fading out up the ranges (times `1 - m`), and ±3 m at 160 m everywhere.
+- **Streams:** the zero line of a noise at a wave of about 4.2 km (3 octaves), its domain warped
+  about 320 m by a noise at 1.1 km so they meander. They run only on valley floors (fading out as
+  the mask rises from 0.03 to 0.2, so a stream starts at the foot of a range) and only where a
+  gate noise (3.5 km) lets them, so some valleys have one and some do not. *Starting:* about
+  **14 m** wide with banks about 25 m, the water 3 m under the valley floors' datum (the radius);
+  within about 250 m of a stream the rolling floor flattens into a flood plain. The water is a
+  ground of its own, `water`: flat, opaque and still, drawn as the sea is (§7.2). You walk on it
+  (§3).
+- **Lakes strung on streams:** where a lake noise (1.4 km) is high, a stream widens into a lake up
+  to about 350 m across, at the stream's level, frozen (`ice`).
+- **Lakes of their own:** *starting* 14, picked by seed on valley floors, 140 to 400 m across and
+  at least 1.5 km apart, each at its own level (1.5 m under the lowest ground round its rim, so
+  none stands in a pit or on a shelf), frozen (`ice`), with a shore eased over about 110 m.
+- **Two solitary volcanoes**, picked by seed on valley floors at least 9 km apart: cones about
+  640 m high and 1.5 km in radius (profile `(1 - u)^1.15`), each with a crater 190 m across and
+  95 m deep. Dark `basalt` on their slopes, packed snow on their high, gentler ground. No stream
+  or lake on them. From the ground they stand out only within about 2 km.
 - **Drifts on the low ground:** long, soft, rounded swells along one wind per world (`wind_at`
   returns it for SNOW too), much softer than dunes, never a sharp crest, fading out up the
-  slopes. *Starting point:* about 80 m apart, up to 6 m high, with low hummocks of a few metres
-  among them.
+  slopes and on the flood plains. *Starting point:* about 80 m apart, up to 6 m high, with low
+  hummocks of a few metres among them.
 - **Room for towns:** *starting point:* at least **12 valley sites** spread round Kindl, counted by
   a probe. A site is gentle (under 8° over 300 m across) and walled (ground at least 150 m higher
   within 600 m of its edge). At least 3 in the afternoon belt, 2 in dusk, 3 under WADIS at night
-  and 1 in the dark quarter (§5). The towns design stamps them.
+  and 1 in the dark quarter (§5). Towns like water, as in the owner's photos: the probe also
+  reports which sites lie by a stream or lake. The towns design stamps them.
 - **Detail by level:** like every archetype, its height must have a mean over a quad
   (`quad_m`), as the dunes' and stairs' do, so coarse chunks and the easing shader draw it without
-  shimmer or pops (wadis land spec §8.2, §8.6).
+  shimmer or pops (wadis land spec §8.2, §8.6). A stream's carve averages away on coarse chunks,
+  but its colour must still read as an unbroken line from 2 km up and from orbit (the concept
+  widens the `water` colour with the quad), without shimmer as chunks change level.
 - **Hand-placed features, from stamps** (`TerrainStamp`, the existing FLATTEN, BASIN and MESA in
-  `kesdra.json`): at least one flat landing ground in a valley in the afternoon light (§6a), with
-  a forested slope rising close by, and a frozen lake (a BASIN whose floor takes ground `ice`) in
-  the same valley. *Which others, and where, are the builder's, chosen from
-  renders.* Each flat place is a designed `place` on the moon, so `problems()` checks its stamp.
+  `kesdra.json`): the flat landing ground in a valley in the afternoon light (§6a), beside a stream
+  or lake, with a forested slope rising close by. The seeded lakes and volcanoes are the
+  terrain's own, not stamps. Each flat place is a designed `place` on the moon, so `problems()`
+  checks its stamp. *Which other stamps, and where, are the builder's, chosen from renders.*
 
 ### 7.2 Colour
 
@@ -313,13 +349,14 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   dimmer than it renders).
 - `dust`: the drifts' lee faces, a cool blue-lavender shade.
 - `ground_high`: wind-packed snow on high ground, a little greyer.
-- `rock`: dark warm grey-brown on faces over about **50°**, where snow does not lie. (Changed from
-  35° after the concepts: at 35° the mountains turned brown; at about 50° they stay snowy with rock
-  on their cliffs.)
+- `rock`: dark warm grey on faces over about **60°**, where snow does not lie. (35° turned the
+  first concepts' mountains brown; 50° still did in the game at Checkpoint B, 2026-12-05.)
+- `basalt`: the volcanoes' dark slopes, darker and cooler than `rock`.
 - `forest`: a dark green-grey, the colour a forest's ground takes from far off, where single trees
   are no longer drawn (§7.3).
-- `ice`: the frozen lake, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
+- `ice`: the frozen lakes, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
   specular).
+- `water`: the streams' open water, a deep glacial teal, darker than `ice`, drawn the same way.
 - `sky_low` / `sky_high`: a pale warm horizon over a soft steel-blue top. *Builder's from renders.*
 - `boulder`, `grass` (ice shards' tint), `streak` (blowing snow), `flake` (falling snow).
 
@@ -341,10 +378,12 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   a chunky low-poly evergreen built from the idea of the oasis's palms (`OasisLooks.palm`), a
   short trunk and three to five stacked tiers of cones, dark green with a snow-coloured top face on
   each tier, in the snow palette (`fir`, `fir_snow`); a capsule collider each near you.
-  - **Where:** forests by a noise of their own, covering valley sides and lower slopes **up to a
-    treeline** (*starting:* about 400 m over the valley floor, ragged), on slopes under about
-    35°, none on rock. Open snowfields are left between them: valley floors, town sites and every
-    stamp's flat stay clear, so the forest edges the valleys rather than filling them. *Starting:*
+  - **Where:** forests by a noise of their own, more on the ranges' lower slopes than on the
+    valley floors (*starting:* about a third of the moon), **up to a treeline** (*starting:* about
+    350 m over the valley floor, ragged; revised from 400 m with the 600 m peaks), on slopes under
+    about 35°, none on rock, on water, within a stream's banks or on a lake's shore. Open
+    snowfields are left between them: valley floors and flood plains stay mostly open, town sites
+    and every stamp's flat clear, so the forest edges the valleys rather than filling them. *Starting:*
     a tree every 6–7 m inside a forest (the concepts' density).
   - **Three distances**, so a forest reads from eye height to orbit:
     near trees drawn in full (MultiMesh blocks, faded by distance dither like the boulders;
@@ -515,7 +554,8 @@ Built in three parts, each ending with renders for the owner:
 - **A. Placement, air and the trip:** the pin, radius, gravity, thick air (on a drawn archetype
   for now), the far body through haze, the faster gap. Renders of the moon from Wadoo, the trip
   and lap times, frame rates.
-- **B. The snow land and its light:** the SNOW archetype (ranges, valleys, drifts), the palette,
+- **B. The snow land and its light:** the SNOW archetype (ranges, valleys, streams, lakes,
+  volcanoes, drifts), the palette,
   the stamps, the golden day sun, WADIS-shine and the middle look (§7.6). Renders from orbit to
   eye height in every light, and either side of the look's switch on the way down; the owner
   picks the peak height and approves the colours and the look.
@@ -566,9 +606,8 @@ Added 2026-11-30 with the concepts:
 13. On a snow world the sun keeps its 30° warmth at any height: the whole day side is golden (§6a).
 14. WADIS-shine is a light for every moon under its planet, without shadows at first (§6a).
 15. The dark quarter is left dark (§6a).
-16. Peaks about 800 m over narrow valleys, Kindl knobbly from orbit; the owner picks 400 or 800 at
-    Checkpoint B (§7.1).
-17. Rock only on faces over about 50°, so the mountains stay snowy (§7.2).
+16. *(Superseded by 22.)* Peaks about 800 m over narrow valleys.
+17. *(Superseded by 26.)* Rock only on faces over about 50°.
 
 Added 2026-12-01 with the look test:
 
@@ -578,3 +617,16 @@ Added 2026-12-01 with the look test:
     otherwise (§7.6).
 20. Tone and glow flip where Kindl's air begins, with the exposure matched there (§7.6).
 21. Falling snow (§7.4) stays: it is in the full look and costs 0.2 ms.
+
+Added 2026-12-05 at Checkpoint B, with the second concept:
+
+22. Peaks about 600 m on broad, winding ranges, with rolling valley floors (the owner's words and
+    picks; §7.1).
+23. Streams are open water and lakes are frozen, as in the concept; the owner may freeze the
+    streams too (one colour).
+24. The lakes (about 14 by seed, plus those strung on streams) and the two volcanoes are the
+    terrain's own, picked by seed, not stamps; only the landing is stamped.
+25. Streams and lakes are flat ground you walk on, no water surface of their own (§3).
+26. Rock only on faces over about 60°, so the ranges read white (§7.2).
+27. Forests favour the ranges' lower slopes over the valley floors, about a third of the moon,
+    treeline about 350 m (§7.3).
