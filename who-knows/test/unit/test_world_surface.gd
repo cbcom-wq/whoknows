@@ -390,6 +390,26 @@ func test_a_surface_is_whole_from_its_first_frame():
 	assert_eq(s.chunk_count(), 6)
 	assert_eq(s.visible_chunks().size(), 6)
 
+func test_the_roots_can_be_built_in_stages_and_match_the_synchronous_ones():
+	_universe = Universe.new()
+	add_child_autofree(_universe)
+	var s := WorldSurface.new()
+	s.setup(_planet(), _universe)
+	add_child_autofree(s)
+	s.start_roots()
+	assert_eq(s.chunk_count(), 0, "nothing is built on the calling thread")
+	assert_false(s.visible, "and nothing shows")
+	assert_false(s.roots_ready())
+	var tries := 0
+	while not s.roots_ready() and tries < 2000:
+		OS.delay_msec(5)
+		s.roots_step(Time.get_ticks_usec() + 1000)
+		tries += 1
+	assert_true(s.roots_ready())
+	assert_eq(s.chunk_count(), 6)
+	assert_true(s.visible)
+	assert_eq(s.visible_chunks().size(), 6)
+
 func test_every_leaf_is_drawn_once_and_nothing_overlaps():
 	var s := _surface(500.0)
 	s.finish()

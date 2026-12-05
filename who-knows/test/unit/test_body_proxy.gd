@@ -293,6 +293,7 @@ func test_in_the_gap_the_old_rule_holds():
 	var b := _system.body(&"p3")
 	var dir := _system.body(&"p3.m1").point.minus(b.point).normalized()
 	var p := _wadis_placed(b.point.plus(dir * 160000.0), &"")
+	_settle(p, _universe.origin)
 	assert_not_null(p.surface(), "outside every well, within its surface radius")
 
 func test_entering_another_well_drops_the_surface_and_leaving_rebuilds_it():
@@ -305,3 +306,44 @@ func test_entering_another_well_drops_the_surface_and_leaving_rebuilds_it():
 	assert_true((p.get_node("Far") as Node3D).visible)
 	p.place(_universe, near, &"p3")
 	assert_not_null(p.surface())
+
+## Places `p` for `focus` until its surface is in (the roots are on workers).
+func _settle(p: BodyProxy, focus: UniversePoint) -> void:
+	var tries := 0
+	while p.surface() == null and tries < 2000:
+		OS.delay_msec(5)
+		p.place(_universe, focus)
+		tries += 1
+
+## Task 6b: a world's first surface is built in stages from afar, the far mesh
+## standing in, so crossing into its reach is not one long frame.
+func test_a_surface_started_from_afar_is_staged_behind_the_far_mesh():
+	var b := _system.body(&"p3")
+	var dir := _system.body(&"p3.m1").point.minus(b.point).normalized()
+	var focus := b.point.plus(dir * 200000.0)
+	var p := _wadis_placed(focus, &"")
+	assert_null(p.surface(), "the roots are on workers: nothing stands on it yet")
+	assert_true((p.get_node("Far") as Node3D).visible, "the far mesh stays")
+	var pending: WorldSurface = null
+	for c in p.get_parent().get_children():
+		if c is WorldSurface:
+			pending = c
+	assert_not_null(pending, "the surface is started")
+	assert_false(pending.visible, "and not shown")
+	assert_eq(pending.chunk_count(), 0, "no root was built in that call")
+	_settle(p, focus)
+	assert_not_null(p.surface(), "the roots come in")
+	assert_eq(p.surface().chunk_count(), 6)
+	assert_true(p.surface().visible)
+	assert_false((p.get_node("Far") as Node3D).visible, "then the far mesh gives way")
+
+func test_a_staged_surface_is_dropped_if_the_focus_leaves_before_it_is_in():
+	var b := _system.body(&"p3")
+	var dir := _system.body(&"p3.m1").point.minus(b.point).normalized()
+	var focus := b.point.plus(dir * 200000.0)
+	var p := _wadis_placed(focus, &"")
+	var away := b.point.plus(dir * p.surface_at() * 1.5)
+	_universe.origin = away
+	p.place(_universe, away)
+	assert_null(p.surface())
+	assert_true((p.get_node("Far") as Node3D).visible)

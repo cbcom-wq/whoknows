@@ -38,6 +38,11 @@ const FADE_MARGIN := 500.0
 const SURFACE_RADII := 10.0
 const SURFACE_MOST := 300000.0
 const SURFACE_HYSTERESIS := 1.1
+## A surface wanted nearer than this share of surface_at() is built at once (the
+## game starting on the ground, a save, a jump); from farther out its roots
+## are built in stages, the far mesh standing in, so crossing into a world's
+## reach is not a hitch.
+const SURFACE_AT_ONCE := 0.5
 ## Within this of its surface it casts shadows; beyond, shadows reach nothing.
 const SHADOW_WITHIN := AsteroidStream.SHADOW_REACH
 
@@ -51,6 +56,8 @@ var frozen := false
 
 var _universe: Universe
 var _surface: WorldSurface
+## A surface whose roots are still being built; the far mesh shows meanwhile.
+var _pending: WorldSurface
 var _far: MeshInstance3D
 var _glow: LimbGlow
 
@@ -95,10 +102,17 @@ func place(universe: Universe, focus: UniversePoint, well_id: StringName = &"") 
 		return
 	var elsewhere := well_id != &"" and well_id != body.id
 	if elsewhere:
-		if _surface != null:
+		_drop_surface()
+	elif _pending != null:
+		if distance > surface_at() * SURFACE_HYSTERESIS:
 			_drop_surface()
+		else:
+			_pending.roots_step(Time.get_ticks_usec() + AsteroidStream.APPLY_BUDGET_USEC)
+			if _pending.roots_ready():
+				_surface = _pending
+				_pending = null
 	elif distance < surface_at() and _surface == null and not frozen:
-		_make_surface()
+		_make_surface(distance >= surface_at() * SURFACE_AT_ONCE)
 	elif distance > surface_at() * SURFACE_HYSTERESIS and _surface != null:
 		_drop_surface()
 	if _surface != null:
@@ -132,17 +146,23 @@ func _look(detail: int, star: bool) -> MeshInstance3D:
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
-func _make_surface() -> void:
-	_surface = WorldSurface.new()
-	_surface.setup(body, _universe)
-	get_parent().add_child(_surface)
-	_surface.build_roots()
+func _make_surface(staged: bool) -> void:
+	var s := WorldSurface.new()
+	s.setup(body, _universe)
+	get_parent().add_child(s)
+	if staged:
+		s.start_roots()
+		_pending = s
+	else:
+		s.build_roots()
+		_surface = s
 
 func _drop_surface() -> void:
-	_surface.queue_free()
+	for s in [_surface, _pending]:
+		if s != null:
+			s.queue_free()
 	_surface = null
+	_pending = null
 
 func _exit_tree() -> void:
-	if _surface != null:
-		_surface.queue_free()
-		_surface = null
+	_drop_surface()

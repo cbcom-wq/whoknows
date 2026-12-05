@@ -143,6 +143,9 @@ var _faded := {}
 var _kept := {}
 ## key -> task id
 var _jobs := {}
+## The roots' jobs and results (start_roots).
+var _root_jobs := {}
+var _roots_done := {}
 ## key -> TerrainChunkData, written by the jobs under _mutex.
 var _done := {}
 var _mutex := Mutex.new()
@@ -415,6 +418,51 @@ func build_roots() -> void:
 	for f in CubeSphere.FACES:
 		_make_chunk(TerrainChunkData.build(terrain, Vector4i(f, 0, 0, 0)))
 
+## The six coarsest chunks, built in stages: the terrain work goes to workers
+## and nothing is made on the main thread but a node a chunk. Call `roots_step`
+## each tick until `roots_ready()`. The surface is hidden (a world's far mesh
+## shows in its place) until all six are in, and `update` must wait for that.
+func start_roots() -> void:
+	visible = false
+	for f in CubeSphere.FACES:
+		var key := Vector4i(f, 0, 0, 0)
+		_root_jobs[key] = WorkerThreadPool.add_task(_root_job.bind(key, body.recipe), false, "world root")
+
+## On a worker: one root chunk's data, on a terrain of its own (see _job).
+func _root_job(key: Vector4i, recipe: WorldRecipe) -> void:
+	var data := TerrainChunkData.build(_take_terrain(recipe), key)
+	_mutex.lock()
+	_roots_done[key] = data
+	_mutex.unlock()
+
+## Turns finished roots into chunks, until `deadline` and at least one a call;
+## shows the surface when the sixth is in.
+func roots_step(deadline: float) -> void:
+	for k: Vector4i in _root_jobs.keys():
+		if WorkerThreadPool.is_task_completed(_root_jobs[k]):
+			WorkerThreadPool.wait_for_task_completion(_root_jobs[k])
+			_root_jobs.erase(k)
+	var ready: Array = []
+	_mutex.lock()
+	ready.assign(_roots_done.keys())
+	_mutex.unlock()
+	var applied := 0
+	for k: Vector4i in ready:
+		if applied > 0 and Time.get_ticks_usec() > deadline:
+			break
+		applied += 1
+		_mutex.lock()
+		var data: TerrainChunkData = _roots_done[k]
+		_roots_done.erase(k)
+		_mutex.unlock()
+		_make_chunk(data)
+	if roots_ready():
+		visible = true
+
+## True once all six roots are drawn (a surface built by `build_roots` always is).
+func roots_ready() -> bool:
+	return _chunks.size() >= CubeSphere.FACES and _root_jobs.is_empty() and _roots_done.is_empty()
+
 ## Chooses the leaves for `focus` if it has moved, collects finished jobs,
 ## asks for what is missing nearest first, applies what fits in the budget,
 ## and lets go of what nothing needs; then the cover does the same.
@@ -492,6 +540,9 @@ func _exit_tree() -> void:
 	for id: int in _jobs.values():
 		WorkerThreadPool.wait_for_task_completion(id)
 	_jobs.clear()
+	for id: int in _root_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(id)
+	_root_jobs.clear()
 	if cover != null:
 		cover.wait_for_jobs()
 
