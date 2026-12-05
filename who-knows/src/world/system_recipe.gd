@@ -212,6 +212,8 @@ func problems() -> PackedStringArray:
 			var d := m.point.minus(p.point).length()
 			if d + m.neighbourhood > p.neighbourhood:
 				out.append("%s pokes out of %s" % [m.id, p.id])
+			if d < MOON_NEAR - 0.01:
+				out.append("%s is nearer than MOON_NEAR" % m.id)
 			if d - m.well_radius < p.well_radius + CLEAR:
 				out.append("%s is in %s's well" % [m.id, p.id])
 			if p.ring != null and d - m.well_radius < p.ring.outer + CLEAR:
@@ -457,6 +459,7 @@ func _make_moons(i: int, p: SystemBody, room: float) -> Array:
 		var far := minf(MOON_FAR, room - m.neighbourhood - MOON_ROOM)
 		# The same draws whether or not it fits, so one that fails never
 		# reshuffles the next.
+		var fitted := false
 		for t2 in MOON_TRIES:
 			var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 			var d := rng.randf_range(near, maxf(near, far))
@@ -471,7 +474,15 @@ func _make_moons(i: int, p: SystemBody, room: float) -> Array:
 					break
 			if clear:
 				out.append([m, offset])
+				fitted = true
 				break
+		# A pin takes the moon's place whether or not a draw fitted.
+		if design != null and design.pin_of(m.id) != null:
+			var pinned: Vector3 = design.pin_of(m.id)
+			if fitted:
+				out[out.size() - 1][1] = pinned
+			else:
+				out.append([m, pinned])
 	return out
 
 func _make_belt(i: int) -> void:

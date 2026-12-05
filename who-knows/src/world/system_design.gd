@@ -17,6 +17,9 @@ extends RefCounted
 ## Plan keys (a desert only): the dials sea, seas, mountains, ranges, plateaus,
 ## canyons, peak, oases, buttes and open; keep, a list of {place, radius, blend} discs that
 ## keep today's ground; pins, a Dictionary of placement wishes for the plan.
+## Pin (a moon only): {"lat", "lon", "distance"}, all three, the moon's offset
+## from its planet's centre (dir_of(lat, lon) * distance, metres), taken in place of
+## the seed's roll; the rolls are still drawn, so no other moon moves.
 
 const DIR := "res://data/systems"
 
@@ -24,7 +27,8 @@ const TWEAK_KEYS: Array[String] = ["name", "radius", "gravity", "palette", "arch
 const STAMP_KEYS: Array[String] = ["id", "kind", "lat", "lon", "place", "at", "radius", "edge", "level",
 	"raise", "keep", "floor", "depth", "height", "stretch", "heading", "wobble", "ground"]
 const PLACE_KEYS: Array[String] = ["id", "name", "lat", "lon", "heading", "beacon"]
-const BODY_KEYS: Array[String] = ["tweak", "stamps", "places", "plan"]
+const BODY_KEYS: Array[String] = ["tweak", "stamps", "places", "plan", "pin"]
+const PIN_KEYS: Array[String] = ["lat", "lon", "distance"]
 ## The plan section's keys: the dials, the kept discs and the pins.
 ## A literal, since GDScript will not add arrays in a constant; a test holds it
 ## equal to PlanDials.NAMES + ["keep", "pins"].
@@ -143,6 +147,25 @@ func apply_to(recipe: WorldRecipe, body_id: StringName) -> void:
 				recipe.keeps.append({"place": place.id, "dir": place.dir(),
 					"radius": float(entry.get("radius", 0.0)), "blend": float(entry.get("blend", 0.0))})
 
+## A moon's pinned offset from its planet's centre, or null when it has no valid pin.
+func pin_of(body_id: StringName) -> Variant:
+	var pin: Dictionary = _section(body_id, "pin", {})
+	if not _pin_problem(pin).is_empty():
+		return null
+	return dir_of(float(pin["lat"]), float(pin["lon"])) * float(pin["distance"])
+
+## What is wrong with a pin Dictionary, or "" when nothing is.
+static func _pin_problem(pin: Dictionary) -> String:
+	for key: Variant in pin:
+		if not PIN_KEYS.has(str(key)):
+			return "pin has unknown key %s" % key
+	for key in PIN_KEYS:
+		if not (pin.get(key) is float or pin.get(key) is int):
+			return "pin lacks %s" % key
+	if float(pin["distance"]) <= 0.0:
+		return "pin distance is not positive"
+	return ""
+
 func places_on(body_id: StringName) -> Array[PlaceDesign]:
 	var out: Array[PlaceDesign] = []
 	for p: Variant in _section(body_id, "places", []):
@@ -172,6 +195,17 @@ func problems(system: SystemRecipe) -> PackedStringArray:
 		for key: String in section:
 			if not BODY_KEYS.has(key):
 				out.append("%s: unknown key %s" % [body_id, key])
+		if section.has("pin"):
+			if body.kind != SystemBody.Kind.MOON:
+				out.append("%s: only a moon can be pinned" % body_id)
+			elif not section["pin"] is Dictionary:
+				out.append("%s: pin is not an object" % body_id)
+			else:
+				var bad := _pin_problem(section["pin"])
+				if not bad.is_empty():
+					out.append("%s: %s" % [body_id, bad])
+				elif float(section["pin"]["distance"]) < SystemRecipe.MOON_NEAR:
+					out.append("%s: pin distance is nearer than MOON_NEAR" % body_id)
 		var tweak: Dictionary = _section(body_id, "tweak", {})
 		out.append_array(_tweak_problems(body_id, tweak))
 		out.append_array(_plan_problems(body_id, tweak, body.recipe))

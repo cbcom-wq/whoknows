@@ -200,3 +200,13 @@ func test_the_system_is_thousands_of_kilometres_across():
 		assert_between(b.half_width, SystemRecipe.BELT_MIN_HALF_WIDTH, SystemRecipe.BELT_HALF_WIDTH.y)
 		assert_lte(b.half_thickness, 2000.0, "inside one layer of giant cells")
 	gut.p(s.describe())
+
+
+func test_a_pinned_moon_under_moon_near_is_reported():
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"pin": {"lat": 0.0, "lon": 0.0, "distance": 150000.0}}}}
+	var s := SystemRecipe.with_design(1337, SystemDesign.from_data(data))
+	var found := false
+	for line in s.problems():
+		if line.contains("is nearer than MOON_NEAR"):
+			found = true
+	assert_true(found, "reported: %s" % [s.problems()])

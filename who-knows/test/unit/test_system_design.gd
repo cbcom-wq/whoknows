@@ -394,3 +394,29 @@ func test_place_ids_are_unique_across_desert_worlds() -> void:
 			ids[p.id] = true
 		break
 	assert_true(found, "some seed has two desert worlds with wild oases")
+
+
+func test_a_pin_places_its_moon():
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"pin": {"lat": 10.0, "lon": -150.0, "distance": 200000.0}}}}
+	var s := SystemRecipe.with_design(1337, SystemDesign.from_data(data))
+	var off := s.body(&"p3.m1").point.minus(s.body(&"p3").point)
+	assert_almost_eq(off.length(), 200000.0, 0.5)
+	assert_almost_eq(off.normalized().angle_to(SystemDesign.dir_of(10.0, -150.0)), 0.0, 1e-6)
+
+
+func test_a_pin_moves_nothing_else():
+	var bare := SystemRecipe.with_design(1337, SystemDesign.from_data({"seed": 1337, "bodies": {}}))
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"pin": {"lat": 10.0, "lon": -150.0, "distance": 200000.0}}}}
+	var pinned := SystemRecipe.with_design(1337, SystemDesign.from_data(data))
+	for b in bare.bodies:
+		if b.id != &"p3.m1":
+			assert_almost_eq(pinned.body(b.id).point.minus(b.point).length(), 0.0, 0.01, String(b.id))
+
+
+func test_problems_report_a_bad_pin():
+	for pin: Dictionary in [{"lat": 0.0, "lon": 0.0, "distance": 150000.0},   # inside the limit, under MOON_NEAR
+			{"lat": 0.0, "lon": 0.0}, {"lat": 0.0, "lon": 0.0, "distance": 2e5, "x": 1}]:
+		var d := SystemDesign.from_data({"seed": 1337, "bodies": {"p3.m1": {"pin": pin}}})
+		assert_false(d.problems(SystemRecipe.with_design(1337, d)).is_empty(), str(pin))
+	var planet := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": {"pin": {"lat": 0.0, "lon": 0.0, "distance": 2e5}}}})
+	assert_false(planet.problems(SystemRecipe.with_design(1337, planet)).is_empty())
