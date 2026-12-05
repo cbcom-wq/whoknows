@@ -90,8 +90,10 @@ func place_all() -> void:
 	if universe == null or not is_instance_valid(universe.focus) or not universe.focus.is_inside_tree():
 		return
 	var focus := universe.to_universe(universe.focus.global_position)
+	var well := Whereabouts.well_at(recipe, focus)
+	var well_id: StringName = well.id if well != null else &""
 	for p in proxies:
-		p.place(universe, focus)
+		p.place(universe, focus, well_id)
 		var b := p.body
 		p.place_air(focus.minus(b.point), recipe.star.point.minus(b.point).normalized(),
 			whereabouts.air() if whereabouts.well() == b else 0.0)

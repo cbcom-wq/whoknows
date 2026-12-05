@@ -82,8 +82,10 @@ static func placement(point: UniversePoint, focus: UniversePoint, universe: Univ
 	return [universe.to_engine(focus) + off * s, s]
 
 ## Places it for `focus`, and swaps its look, collider and shadows for how
-## near that is.
-func place(universe: Universe, focus: UniversePoint) -> void:
+## near that is. `well_id` is the world whose well the focus is in (&"" in none):
+## inside another world's well this one is only ever its far mesh (the snow
+## moon spec §2, §8), so standing on Kindl never builds WADIS's ground.
+func place(universe: Universe, focus: UniversePoint, well_id: StringName = &"") -> void:
 	_universe = universe
 	var at := placement(body.point, focus, universe)
 	distance = body.point.minus(focus).length()
@@ -91,7 +93,11 @@ func place(universe: Universe, focus: UniversePoint) -> void:
 	global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), at[0])
 	if body.kind == SystemBody.Kind.STAR:
 		return
-	if distance < surface_at() and _surface == null and not frozen:
+	var elsewhere := well_id != &"" and well_id != body.id
+	if elsewhere:
+		if _surface != null:
+			_drop_surface()
+	elif distance < surface_at() and _surface == null and not frozen:
 		_make_surface()
 	elif distance > surface_at() * SURFACE_HYSTERESIS and _surface != null:
 		_drop_surface()

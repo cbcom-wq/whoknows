@@ -268,3 +268,40 @@ func test_the_limb_glow_keeps_its_angles_when_the_proxy_is_scaled_down():
 	assert_almost_eq(lo, want.x, 1e-3)
 	assert_almost_eq(hi, want.y, 1e-3)
 	b.recipe.atmosphere = was
+
+## The snow moon spec §2, §8: inside another world's well a world is drawn only
+## as its far mesh, so from Kindl's ground WADIS costs nothing but a mesh.
+func _wadis_placed(focus: UniversePoint, well_id: StringName) -> BodyProxy:
+	var p := _proxy(_system.body(&"p3"))
+	_universe.origin = focus
+	p.place(_universe, focus, well_id)
+	return p
+
+func test_from_inside_another_worlds_well_a_world_is_drawn_far():
+	var kindl := _system.body(&"p3.m1")
+	var p := _wadis_placed(kindl.point.plus(Vector3(0, 0, kindl.radius + 100.0)), &"p3.m1")
+	assert_null(p.surface(), "no surface of WADIS's is built from Kindl's ground")
+	assert_true((p.get_node("Far") as Node3D).visible)
+
+func test_in_its_own_well_a_world_has_its_surface():
+	var b := _system.body(&"p3")
+	var p := _wadis_placed(b.point.plus(Vector3(0, 0, b.radius + 100.0)), &"p3")
+	assert_not_null(p.surface())
+	assert_false((p.get_node("Far") as Node3D).visible)
+
+func test_in_the_gap_the_old_rule_holds():
+	var b := _system.body(&"p3")
+	var dir := _system.body(&"p3.m1").point.minus(b.point).normalized()
+	var p := _wadis_placed(b.point.plus(dir * 160000.0), &"")
+	assert_not_null(p.surface(), "outside every well, within its surface radius")
+
+func test_entering_another_well_drops_the_surface_and_leaving_rebuilds_it():
+	var b := _system.body(&"p3")
+	var near := b.point.plus(Vector3(0, 0, b.radius + 100.0))
+	var p := _wadis_placed(near, &"p3")
+	assert_not_null(p.surface())
+	p.place(_universe, near, &"p3.m1")
+	assert_null(p.surface())
+	assert_true((p.get_node("Far") as Node3D).visible)
+	p.place(_universe, near, &"p3")
+	assert_not_null(p.surface())
