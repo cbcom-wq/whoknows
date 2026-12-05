@@ -187,6 +187,33 @@ func asteroid_shapes(with_clusters := true) -> AsteroidShapes:
 			shapes.clusters.append(lift)
 	return shapes
 
+## How far `u` can fly in open space before anything changes, for the speed
+## limit (the snow moon spec §9): -1 outside every planet's neighbourhood or
+## inside any well; else the least of the neighbourhood's edge, each well's edge
+## among the planet and its moons, and the gaps to the planet's debris disc, its
+## ring and every belt; never below 0.
+func open_reach(u: UniversePoint) -> float:
+	var all := planets()
+	for i in all.size():
+		var p := all[i]
+		var to_p := u.minus(p.point).length()
+		if to_p > p.neighbourhood:
+			continue
+		var reach := p.neighbourhood - to_p
+		for b: SystemBody in [p] + moons_of(p):
+			var edge := u.minus(b.point).length() - b.well_radius
+			if edge < 0.0:
+				return -1.0
+			reach = minf(reach, edge)
+		if i < debris.size():
+			reach = minf(reach, debris[i].gap(u))
+		if p.ring != null:
+			reach = minf(reach, p.ring.gap(u))
+		for belt in belts:
+			reach = minf(reach, belt.gap(u))
+		return maxf(reach, 0.0)
+	return -1.0
+
 ## Every place a warp can take you (the warp spec §3.1): the star, the planets
 ## in slot order, the moons, then the clusters.
 func warp_targets() -> Array[WarpTarget]:

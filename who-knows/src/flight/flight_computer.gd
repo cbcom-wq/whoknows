@@ -275,13 +275,21 @@ func entry_heat() -> float:
 	var limit := speed_limit(gravity.altitude_at(p), b.well_radius - b.radius)
 	return heat(_hull.linear_velocity.length(), limit, gravity.air_at(p))
 
+## The limit in open space `reach` metres from anything that changes it (a
+## well, a field, the neighbourhood's edge): CRUISE_LIMIT_MPS for a negative
+## reach, then 1 m/s more for every 40 m of it, to LIMIT_CAP. Pure.
+static func open_limit(reach: float) -> float:
+	if reach < 0.0:
+		return CRUISE_LIMIT_MPS
+	return minf(CRUISE_LIMIT_MPS + reach * LIMIT_PER_M, LIMIT_CAP)
+
 ## The limit where the focus is now.
 func speed_limit_now() -> float:
 	if whereabouts == null:
 		return CRUISE_LIMIT_MPS
 	var b := whereabouts.well()
 	if b == null:
-		return CRUISE_LIMIT_MPS
+		return open_limit(whereabouts.open_reach())
 	return speed_limit(whereabouts.altitude(), b.well_radius - b.radius)
 
 ## Swings the nose onto `direction` (world) and holds it there. Needs assist.

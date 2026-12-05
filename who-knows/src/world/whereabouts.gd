@@ -150,6 +150,13 @@ func well() -> SystemBody:
 	var u := _focus_point()
 	return well_at(recipe, u) if u != null else null
 
+## How far the focus can fly in open space before anything changes
+## (SystemRecipe.open_reach); -1 in a well, outside every neighbourhood, or with
+## no focus.
+func open_reach() -> float:
+	var u := _focus_point()
+	return recipe.open_reach(u) if u != null else -1.0
+
 ## How high the focus is over the surface (ground or sea) of the well it is in;
 ## INF in none.
 func altitude() -> float:
