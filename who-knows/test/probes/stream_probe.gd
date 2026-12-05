@@ -58,12 +58,23 @@ extends "res://test/probes/desert_render.gd"
 # other Godot running:
 #
 #   godot --path who-knows --resolution 1280x720 \
-#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|all> [assist_off] [hug]
+#     --script res://test/probes/stream_probe.gd -- <dunes|canyon|range|coast|sea|wadoo|valley|all> [assist_off] [hug]
 #
 # `all` flies every route, assist on then off; a route alone flies the assist
 # on unless `assist_off` follows it. `hug` flies FLY_OVER over the surface (the ground, or the water over a sea) right
 # under the keel (no window), so a route over a range is flown at 30 m, not 30
 # m over its crests (Task 19's low flight fps).
+
+# The 27.5 km WADIS (the smaller WADIS plan's Task 14, two `all` runs on the
+# GTX 960): lag and pops 0 on every route, and the surface's update a tick as
+# it was on the 54.6 km world (2.1-2.6 ms mean on land). Under the floor, every
+# second held by the CPU (GPU 7.2-8.4 ms): coast 77-78 and coast_off 71, by an
+# OASIS site 3.4-4 km in (about 920 draws, 2970 objects a frame); wadoo_off 74,
+# its first two seconds by the town; range 69-80, its first 6 s over the 2916 m
+# crest (the 54.6 km world's range read 70.5 too); range_off 68-69, a 343-357
+# ms hitch 37.2 s in, with a pipeline compiled over the pass; canyon_off 73.
+# One route reads 70 to 94 run to run on that machine: a second under the floor
+# once is re-flown alone before it is chased.
 
 ## Detail lag and pops (§8.1).
 const AHEAD := 500.0
@@ -82,22 +93,52 @@ const ROUTE_STEP := 20.0
 const ROUTE_WINDOW := 3
 ## The window flown: ROUTE_WINDOW, or 0 with `hug`.
 var _window := ROUTE_WINDOW
-## Every route's length along its great circle, m, on both trees.
+## A straight route's length along its great circle, m.
 const ROUTE_M := 6000.0
 const WADIS_ID := &"p3"
 const SETTLE_S := 1.0
-## Fixed great circles on WADIS, [start lat, lon, end lat, lon] in degrees.
-## Chosen from the world plan (Task 12) by a scratch script: dunes and sea whole
-## stretches of that land with 400 / 600 m to spare either side, the canyon the
-## straightest one that stays in a canyon, the range across the middle of the
-## first range's spine, the coast along the shore of the best of the plan's
-## shore sites (it follows it for under half of the way: the shore bends).
+const PROGRESS_S := 30.0
+## How many of a pass's slowest seconds the `slowest` line lists, each with
+## when it began, its frames a second, its GPU, process, physics and placing
+## milliseconds, and its draw calls and objects a frame (Task 14: what a second
+## under the floor spent its time on). The physics monitor reads more than a
+## frame whatever the rate: read the GPU's and process's, not it.
+const SLOWEST := 3
+## A frame at least this long (ms) gets a `hitch` line saying what changed over
+## it (Task 14 fix round 1): the main thread's process and physics times and the
+## renderer's CPU and GPU times the engine measured for it, the placing ticks run
+## in it, and how many chunks, solids, cover blocks, nodes, origin shifts,
+## pipelines and bytes of buffer and texture memory came or went.
+const HITCH_NOTE := 100.0
+## A `hitch` line names each gap of its frame at least this long (ms).
+const GAP_NOTE := 5.0
+## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
+## waypoints: the great circle from the first toward the second, ROUTE_M long.
+## More: along each leg's great circle in turn, waypoint to waypoint. Chosen
+## from the 27.5 km WADIS's plan (the smaller WADIS, Task 14) by a scratch
+## script: dunes and sea whole stretches of that land with 400 / 600 m to spare
+## either side; the canyon 6 km of a canyon's own path (its points 0 to 20, the
+## stretch whose walls stand tallest); the range across the middle of the first
+## range's spine (Wadoo's mountain), 3 km either side; the coast from the best of
+## the plan's shore sites along its shore (square to the way it faces); wadoo from
+## Wadoo's pool toward that range's middle, over the kept disc, its blend and the
+## mountain; and the valley 6 km along the midline of the valley between ranges 1
+## and 0 (group 0's first valley, its floor under VALLEY_FLAT of lift) to range
+## 1's pass 22 (lined up with range 0's 23 across the valley), then over that pass
+## and 1.5 km on. The routes before the smaller WADIS (on its 55 km plan) no
+## longer lie on their land; they are in git history (035a43c).
 const ROUTES := {
-	"dunes": [-60.000, -153.000, -55.289, -145.174],
-	"canyon": [-65.950, -70.462, -71.342, -63.604],
-	"range": [-7.750, 177.185, -10.560, 171.446],
-	"coast": [-53.092, -166.237, -47.619, -171.213],
-	"sea": [-60.000, -180.000, -53.705, -180.000],
+	"dunes": [2.331, 100.804, 12.641, 93.664],
+	"canyon": [15.676, -31.543, 15.052, -31.528, 14.428, -31.523, 13.805, -31.497, 13.183, -31.444, 12.559, -31.419,
+		11.935, -31.444, 11.311, -31.455, 10.688, -31.401, 10.067, -31.286, 9.445, -31.177, 8.822, -31.129, 8.198,
+		-31.123, 7.574, -31.100, 6.951, -31.032, 6.328, -30.938, 5.704, -30.863, 5.080, -30.850, 4.456, -30.910,
+		3.831, -31.039, 3.206, -31.201],
+	"range": [1.560, -165.539, 7.752, -154.637],
+	"coast": [-86.770, 11.299, -80.219, -124.695],
+	"sea": [-37.086, 124.609, -48.441, 131.776],
+	"wadoo": [-2.160, -171.970, 4.677, -160.112],
+	"valley": [32.077, -166.185, 30.420, -164.647, 28.758, -163.142, 27.074, -161.693, 25.358, -160.315, 23.608,
+		-159.012, 21.829, -157.775, 27.908, -147.716, 29.505, -144.653],
 }
 
 func _initialize() -> void:
@@ -182,6 +223,92 @@ func _measured_viewports() -> Array[RID]:
 		RenderingServer.viewport_set_measure_render_time(rid, true)
 	return out
 
+## Stamps the end of each frame's process and physics process (it runs last
+## in both), so a `hitch` line can say where its frame's time went: in a
+## physics tick's scripts, in the physics server's step after them, in the
+## frame's process, or in drawing it (Task 14 fix round 1).
+class _Clock extends Node:
+	## [what, usec] since the last frame began, in order: "tick" (a physics
+	## tick's first callback), "physics done" (its last), "process done".
+	var stamps: Array = []
+	## The roots of the subtrees added to the tree since the last frame: root
+	## -> the nodes in it; and when each root came, as a stamp "added <root>".
+	var added := {}
+	func _ready() -> void:
+		get_tree().node_added.connect(_on_added)
+	func _on_added(n: Node) -> void:
+		var p := n.get_parent()
+		while p != null:
+			if added.has(p):
+				added[p] += 1
+				return
+			p = p.get_parent()
+		added[n] = 1
+		stamps.append(["added %s" % _named(n), Time.get_ticks_usec()])
+	static func _named(n: Node) -> String:
+		var path := str(n.get_path())
+		var script: Script = n.get_script()
+		return "%s (%s)" % [path.substr(maxi(path.length() - 70, 0)),
+			script.resource_path.get_file() if script != null else n.get_class()]
+	func _enter_tree() -> void:
+		process_priority = 1 << 30
+		process_physics_priority = 1 << 30
+	func _process(_delta: float) -> void:
+		stamps.append(["process done", Time.get_ticks_usec()])
+	func _physics_process(_delta: float) -> void:
+		stamps.append(["physics done", Time.get_ticks_usec()])
+
+## Where a frame from `from` to `to` (usec) went, by `clock`'s stamps: each gap
+## of GAP_NOTE ms or more and what it ran up to; then the GAP_NOTE gaps' sum
+## and the rest; and the biggest subtrees `added` that frame (root -> nodes).
+static func _gaps(stamps: Array, from: int, to: int, added := {}) -> String:
+	var out := PackedStringArray()
+	var last := from
+	var small := 0.0
+	stamps = stamps + [["the next frame", to]]
+	for s: Array in stamps:
+		var gap := (int(s[1]) - last) / 1000.0
+		last = int(s[1])
+		if gap >= GAP_NOTE:
+			out.append("%.1f to %s" % [gap, s[0]])
+		else:
+			small += gap
+	out.append("%.1f in gaps under %.0f ms" % [small, GAP_NOTE])
+	var roots: Array = added.keys()
+	roots.sort_custom(func(a: Variant, b: Variant) -> bool: return int(added[a]) > int(added[b]))
+	var subtrees := PackedStringArray()
+	for n: Variant in roots.slice(0, 6):
+		subtrees.append("%s %d" % [_Clock._named(n as Node) if is_instance_valid(n) else "(freed since)", added[n]])
+	if roots.size() > 6:
+		subtrees.append("and %d more" % (roots.size() - 6))
+	return ", ".join(out) + ("; added (nodes): " + ", ".join(subtrees) if not subtrees.is_empty() else "")
+
+## The counters a `hitch` line compares, now.
+func _snapshot() -> Dictionary:
+	return {"chunks": _surface.chunk_count(), "terrains": _surface.terrains_made, "solids": _surface._solid.size(),
+		"solids_made": _surface._solids_made, "gate": _surface.gate_builds, "floor": _surface.floor_fired,
+		"jobs": _surface.jobs_in_flight(), "blocks": _surface.cover.block_count(),
+		"cover_jobs": _surface.cover.jobs_in_flight(), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "shifts": _universe.shifts,
+		"buffer_mb": Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0,
+		"texture_mb": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+		"pipelines": _pipelines()}
+
+## What changed from snapshot `a` to `b`, the counters that moved only.
+func _changed(a: Dictionary, b: Dictionary) -> String:
+	var out := PackedStringArray()
+	for k: String in a:
+		if k == "pipelines":
+			var c := _minus(b[k], a[k])
+			if c != PackedInt64Array([0, 0, 0, 0, 0]):
+				out.append("pipelines %s" % _pipelines_text(c))
+		elif k.ends_with("_mb"):
+			if absf(float(b[k]) - float(a[k])) >= 0.05:
+				out.append("%s %+.1f" % [k, float(b[k]) - float(a[k])])
+		elif b[k] != a[k]:
+			out.append("%s %+d" % [k, int(b[k]) - int(a[k])])
+	return ", ".join(out) if not out.is_empty() else "no counter moved"
+
 func _minus(a: PackedInt64Array, b: PackedInt64Array) -> PackedInt64Array:
 	var out := PackedInt64Array()
 	for i in a.size():
@@ -194,19 +321,38 @@ func _pipelines_text(c: PackedInt64Array) -> String:
 func _dir(lat: float, lon: float) -> Vector3:
 	return SystemDesign.dir_of(lat, lon)
 
-## The directions of `name`'s route, ROUTE_STEP m apart along its great circle
-## (the same length on every tree: ROUTE_M from the start toward the end).
+## The directions of `name`'s route, about ROUTE_STEP m apart: a straight one's
+## along its great circle, ROUTE_M from the start toward the end; a longer one's
+## along each leg in turn, each leg cut into whole steps of at most ROUTE_STEP.
 func _route(route_name: String) -> PackedVector3Array:
 	var r: Array = ROUTES[route_name]
 	var a := _dir(r[0], r[1])
 	var b := _dir(r[2], r[3])
-	var angle := ROUTE_M / _planet.radius
 	var out := PackedVector3Array()
-	var n := int(ROUTE_M / ROUTE_STEP)
-	var axis := a.cross(b).normalized()
-	for i in n + 1:
-		out.append(a.rotated(axis, angle * i / n))
+	if r.size() == 4:
+		var angle := ROUTE_M / _planet.radius
+		var n := int(ROUTE_M / ROUTE_STEP)
+		var axis := a.cross(b).normalized()
+		for i in n + 1:
+			out.append(a.rotated(axis, angle * i / n))
+		return out
+	out.append(a)
+	for w in range(2, r.size(), 2):
+		var from := out[out.size() - 1]
+		var to := _dir(r[w], r[w + 1])
+		var angle := from.angle_to(to)
+		var n := maxi(ceili(angle * _planet.radius / ROUTE_STEP), 1)
+		var axis := from.cross(to).normalized()
+		for i in range(1, n + 1):
+			out.append(from.rotated(axis, angle * i / n))
 	return out
+
+## A route's length along its directions, m.
+func _route_m(dirs: PackedVector3Array) -> float:
+	var m := 0.0
+	for i in dirs.size() - 1:
+		m += dirs[i].angle_to(dirs[i + 1]) * _planet.radius
+	return m
 
 ## One route flown (see _pass) and its lines printed; true if it meets the pass
 ## line. The sampling costs main-thread time inside every frame, and that is
@@ -228,19 +374,31 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 		r.gpu_mean = q.gpu_mean
 		r.worst_gpu = q.worst_gpu
 		r.worst_prims = q.worst_prims
+		r.slowest = q.slowest
+		r.hitches = q.hitches
+		r.struck = q.struck
 		note = " (fps and hitch from a second pass with the sampling off)"
 	var label := route_name + ("_off" if assist_off else "")
 	print("route   %-10s %5.1f %5.1f %.4f %.2f %d %.1f %.2f %.2f %.1f %.2f" % [
 		label, r.fps_min, r.fps_mean, r.share, r.lag_longest, r.pops, r.speed_mean, r.tick_mean, r.tick_p95, r.hitch,
 		r.probe_ms])
 	print("flown   %-10s %.0f m in %.1f s, %d frames%s, %.0f m over the surface under the keel at the least (mean %.0f); the worst second began %.1f s in" % [
-		label, ROUTE_M, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
+		label, r.length, r.elapsed, r.frames, note, r.over_min, r.over_mean, r.worst_at])
 	print("worst   %-10s %.1f ms, %.1f s in; pipelines compiled in it %s, over the pass %s" % [
 		label, r.hitch, r.hitch_at, _pipelines_text(r.hitch_compiled), _pipelines_text(r.compiled)])
 	print("gpu     %-10s %.2f ms a frame over the pass; in the worst second %.2f ms and %.0f primitives a frame" % [
 		label, r.gpu_mean, r.worst_gpu, r.worst_prims])
 	print("origin  %-10s shifted %d times; the hull's radius from the centre kept to %.3f m over all ticks, %.3f m on a tick after a shift; the velocity read back held on %d of %d ticks (hull %s)" % [
 		label, r.shifts, r.err_all, r.err_shift, r.kept, r.ticks, "free" if assist_off else "frozen"])
+	var slow := PackedStringArray()
+	for x: Array in r.slowest:
+		slow.append("%.1f s in %.1f fps (gpu %.2f, process %.2f, physics %.2f ms a frame; placing %.0f ms; %.0f draws and %.0f objects a frame)" % [
+			x[1], x[0], x[2], x[3], x[4], x[5], x[6], x[7]])
+	print("slowest %-10s %s" % [label, "; ".join(slow)])
+	for h: String in r.hitches:
+		print("hitch   %-10s %s" % [label, h])
+	for h: String in r.struck:
+		print("struck  %-10s %s" % [label, h])
 	var passed: bool = r.share <= LAG_SHARE and r.lag_longest <= LAG_MOST and r.pops == 0 \
 		and r.fps_min >= FPS_FLOOR and r.fps_mean >= FPS_FLOOR
 	print("verdict %-10s %s (lag %.2f%% of at most %.0f%%, longest %.2f s of %.1f, pops %d of 0, fps_min %.0f of %.0f)" % [
@@ -254,7 +412,13 @@ func _fly(route_name: String, assist_off: bool) -> bool:
 func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var dirs := _route(route_name)
 	var n := dirs.size()
-	var total := ROUTE_M
+	# Metres along the route to each of its directions: a straight route's
+	# ROUTE_STEP apart, as it was cut.
+	var along := PackedFloat64Array([0.0])
+	for i in range(1, n):
+		along.append(i * ROUTE_STEP if ROUTES[route_name].size() == 4 \
+			else along[i - 1] + dirs[i - 1].angle_to(dirs[i]) * _planet.radius)
+	var total := along[n - 1]
 	var ground := PackedFloat32Array()
 	for q in dirs:
 		# The surface: over the sea the water, which a hull cannot go under
@@ -279,7 +443,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		Input.action_press(&"move_forward")
 		Input.action_press(&"boost")
 	# State the tick's callback keeps.
-	var st := {"s": 0.0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
+	var st := {"s": 0.0, "i": 0, "v": v0, "ahead": Vector3.FORWARD, "done": false, "vsum": 0.0, "ticks": 0,
+		"second_place": 0.0, "tick_place": 0.0, "t_start": 0,
 		"over_min": INF, "over_sum": 0.0, "kept": 0, "r": 0.0, "shifts": _universe.shifts, "shifts_all": 0,
 		"err_all": 0.0, "err_shift": 0.0}
 	var fly := func() -> void:
@@ -312,9 +477,11 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		if float(st.s) >= total:
 			st.done = true
 			return
-		var f := float(st.s) / ROUTE_STEP
-		var i := mini(int(f), n - 2)
-		var t := clampf(f - i, 0.0, 1.0)
+		var i: int = st.i
+		while i < n - 2 and along[i + 1] <= float(st.s):
+			i += 1
+		st.i = i
+		var t := clampf((float(st.s) - along[i]) / (along[i + 1] - along[i]), 0.0, 1.0)
 		var dir := dirs[i].slerp(dirs[i + 1], t)
 		var nose := _way_to(dir, dirs[mini(i + 2, n - 1)])
 		var h := lerpf(height[i], height[i + 1], t) + FLY_OVER
@@ -331,12 +498,28 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		st.over_min = minf(float(st.over_min), over)
 		st.over_sum = float(st.over_sum) + over
 	var timed := PackedFloat64Array()
+	var clock := _Clock.new()
+	get_root().add_child(clock)
+	# What the hull hits on the way, each a `struck` line: a route is meant to
+	# be flown clear of everything, and a crash rebuilds the ship (Task 14 fix
+	# round 1: range_off's 340 ms frame).
+	var struck := PackedStringArray()
+	var on_struck := func(body: Node) -> void:
+		var over := ((body as Node3D).global_position - _centre()).length() - _planet.radius if body is Node3D else NAN
+		struck.append("%s (%s, %.0f m over the radius) %.1f s in, %.0f m along, the keel %.1f m over the ground, at %.1f m/s" % [
+			str(body.get_path()).substr(maxi(str(body.get_path()).length() - 60, 0)), body.get_class(), over,
+			(Time.get_ticks_usec() - int(st.t_start)) / 1e6, float(st.s), _alt(_starter), hull.linear_velocity.length()])
+	hull.body_entered.connect(on_struck)
 	var place := func() -> void:
 		if st.done:
 			return
 		var t0 := Time.get_ticks_usec()
+		clock.stamps.append(["tick", t0])
 		_stars.place_all()
-		timed.append((Time.get_ticks_usec() - t0) / 1000.0)
+		var tick_ms := (Time.get_ticks_usec() - t0) / 1000.0
+		timed.append(tick_ms)
+		st.second_place = float(st.second_place) + tick_ms
+		st.tick_place = float(st.tick_place) + tick_ms
 	_stars.set_physics_process(false)
 	physics_frame.connect(fly)
 	physics_frame.connect(place)
@@ -373,16 +556,37 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var gpu_sum := 0.0
 	var worst_gpu := 0.0
 	var worst_prims := 0.0
+	# By second: the main thread's process and physics times a frame (the
+	# engine's monitors) and the system's placing (the surface's update and the
+	# rest of place_all) summed, for the SLOWEST slowest seconds.
+	var second_process := 0.0
+	var second_physics := 0.0
+	var second_draws := 0.0
+	var second_objects := 0.0
+	st.second_place = 0.0
+	var seconds: Array = []
+	# Frames of HITCH_NOTE or more: their `hitch` lines' text.
+	var hitches := PackedStringArray()
+	var snap := _snapshot()
+	st.tick_place = 0.0
+	# A line every PROGRESS_S of the flight, so a watchdog reading the log sees
+	# a long route is alive.
+	var progress_at := stamp
 	while not st.done:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		var ms := (now - stamp) / 1000.0
 		stamp = now
+		if now - progress_at >= PROGRESS_S * 1000000:
+			progress_at = now
+			print("flying  %-10s %.0f of %.0f m%s" % [route_name + ("_off" if assist_off else ""), float(st.s), total,
+				"" if sample else " (sampling off)"])
 		var compiled := _pipelines()
 		if times.is_empty():
 			# Frame 0 is left out of everything below.
 			times.append(0.0)
 			t_start = now
+			st.t_start = now
 			second_t0 = now
 			compiled_from = compiled
 			compiled_last = compiled
@@ -396,6 +600,28 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		second_gpu += gpu
 		gpu_sum += gpu
 		second_prims += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		second_process += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		second_physics += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		second_draws += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		second_objects += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+		var snap_now := _snapshot()
+		if ms >= HITCH_NOTE:
+			var cpu := 0.0
+			var gpu_last := 0.0
+			for rid: RID in viewports:
+				cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+				gpu_last += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			hitches.append("%.1f ms, %.1f s in, %.0f m along: process %.1f, physics %.1f, render cpu %.1f (setup %.1f), gpu %.1f, placing %.1f over %s; %s" % [
+				ms, (now - t_start) / 1e6, float(st.s),
+				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, cpu,
+				RenderingServer.get_frame_setup_time_cpu(), gpu_last, float(st.tick_place),
+				"its ticks", _changed(snap, snap_now)])
+			hitches.append("  where it went: %s" % _gaps(clock.stamps, stamp - int(ms * 1000.0), now, clock.added))
+		clock.stamps.clear()
+		clock.added.clear()
+		snap = snap_now
+		st.tick_place = 0.0
 		if ms > hitch_ms:
 			hitch_ms = ms
 			hitch_at = (now - t_start) / 1e6
@@ -409,8 +635,16 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 				worst_at = (second_t0 - t_start) / 1e6
 				worst_gpu = second_gpu / second_frames
 				worst_prims = second_prims / second_frames
+			seconds.append([rate, (second_t0 - t_start) / 1e6, second_gpu / second_frames,
+				second_process / second_frames, second_physics / second_frames, float(st.second_place),
+				second_draws / second_frames, second_objects / second_frames])
 			second_gpu = 0.0
 			second_prims = 0.0
+			second_process = 0.0
+			second_physics = 0.0
+			second_draws = 0.0
+			second_objects = 0.0
+			st.second_place = 0.0
 			second_frames = 0
 			second_t0 = now
 		if st.done:
@@ -446,6 +680,8 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 		lag_longest = maxf(lag_longest, float(open[k][1]) - float(open[k][0]))
 	physics_frame.disconnect(fly)
 	physics_frame.disconnect(place)
+	hull.body_entered.disconnect(on_struck)
+	clock.queue_free()
 	_stars.set_physics_process(true)
 	var elapsed := (Time.get_ticks_usec() - t_start) / 1e6
 	if assist_off:
@@ -468,12 +704,13 @@ func _pass(route_name: String, assist_off: bool, sample: bool) -> Dictionary:
 	var sorted := timed.duplicate()
 	sorted.sort()
 	var tick_p95 := sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 0.0
-	return {"fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
+	seconds.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return {"slowest": seconds.slice(0, SLOWEST), "hitches": hitches, "struck": struck, "fps_min": worst_second, "worst_at": worst_at, "fps_mean": fps_mean, "hitch": hitch,
 		"hitch_at": hitch_at, "hitch_compiled": hitch_compiled, "compiled": _minus(compiled_last, compiled_from),
 		"gpu_mean": gpu_sum / maxf(times.size() - 1, 1.0), "worst_gpu": worst_gpu, "worst_prims": worst_prims,
 		"share": float(lag_points) / maxf(samples, 1.0), "lag_longest": lag_longest, "pops": pops,
 		"speed_mean": float(st.vsum) / maxf(float(st.ticks), 1.0), "tick_mean": tick_mean, "tick_p95": tick_p95,
-		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames,
+		"probe_ms": probe_us / 1000.0 / maxf(frames, 1.0) if sample else 0.0, "elapsed": elapsed, "frames": frames, "length": total,
 		"over_min": float(st.over_min), "over_mean": float(st.over_sum) / maxf(float(st.ticks), 1.0),
 		"shifts": st.shifts_all, "err_all": st.err_all, "err_shift": st.err_shift,
 		"kept": st.kept, "ticks": st.ticks}

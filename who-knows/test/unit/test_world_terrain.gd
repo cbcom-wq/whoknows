@@ -903,6 +903,26 @@ func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
 	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"), "risers and ledges at full detail")
 	assert_false(kinds_q.has(&"ground_high"), "no ledges on quads that cannot show them")
 
+## _peak and _foothill ask the whole noise straight away where a quad keeps
+## all its octaves (Task 14, for speed): the same to the bit as the octaves a
+## quad can show, at every quad's size round the cut and far from it.
+func test_the_peaks_and_foothills_by_level_are_their_kept_octaves_to_the_bit():
+	var t := _wadis()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	for k in 200:
+		var d := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		for q in [0.0, 2.6, 10.5, 21.1, 39.7, 39.78, 39.8, 40.0, 42.2, 84.4, 168.8, 499.0, 500.0, 501.0, 2000.0]:
+			var n := t._first_octaves(t._peaks, t._peaks_fewer,
+				WorldTerrain._octaves_kept(WorldTerrain.MOUNTAIN_WAVE, WorldTerrain.MOUNTAIN_OCTAVES, q, true),
+				d * (t.radius / WorldTerrain.MOUNTAIN_WAVE))
+			var ridge := clampf((n + 1.0) * 0.5, 0.0, 1.0)
+			assert_eq(t._peak(d, q), ridge * ridge * ridge, "peak at q %s" % q)
+			var f := t._first_octaves(t._foothills, t._foothills_fewer,
+				WorldTerrain._octaves_kept(WorldTerrain.FOOTHILL_WAVE, WorldTerrain.FOOTHILL_OCTAVES, q, false),
+				d * (t.radius / WorldTerrain.FOOTHILL_WAVE))
+			assert_eq(t._foothill(d, q), clampf(0.5 + WorldTerrain.FOOTHILL_SWING * f, 0.0, 1.0), "foothill at q %s" % q)
+
 func test_a_coarse_height_keeps_within_the_ground_s_range():
 	# What a coarse chunk draws is an average of the ground: never under its
 	# lowest or over its highest.

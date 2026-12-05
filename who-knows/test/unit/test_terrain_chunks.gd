@@ -274,7 +274,11 @@ func test_a_childs_coarse_shape_is_its_parents_drawn_surface():
 func test_ease_normal_is_the_parents_normal():
 	var t := WorldTerrain.new(_wadis())
 	var half := N / 2
-	for depth in [9, CubeSphere.depth_for(t.radius)]:
+	# A coarse depth three over the finest (10.5 m quads on the 54.6 km WADIS,
+	# where this was 9; on the 27.5 km one depth 9's are 5.3 m, the plains' roll
+	# too smooth there to light a child otherwise than its parent), and the finest.
+	var finest := CubeSphere.depth_for(t.radius)
+	for depth in [finest - 3, finest]:
 		var parent_key := CubeSphere.key_for(_dir(), depth - 1)
 		var parent := TerrainChunkData.build(t, parent_key)
 		assert_false(parent.water_only, "dry ground")

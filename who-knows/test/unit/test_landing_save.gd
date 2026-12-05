@@ -105,12 +105,15 @@ var _basis := Basis.IDENTITY
 ## Hops to the system's largest desert (the largest planet if it has none) and
 ## finds flat ground near where the hop puts the starter (test_landing_legs'
 ## way to a world).
-func _to_a_world() -> void:
+## `only`, when given, names the planet to go to instead.
+func _to_a_world(only := &"") -> void:
 	await wait_physics_frames(3)
 	_root.reload = func() -> void: pass
 	var system: SystemRecipe = _root.system
-	var planet: SystemBody = null
+	var planet: SystemBody = system.body(only) if only != &"" else null
 	for p in system.planets():
+		if only != &"":
+			break
 		var better := planet == null or (p.recipe.is_desert() and not planet.recipe.is_desert()) \
 			or (p.recipe.is_desert() == planet.recipe.is_desert() and p.radius > planet.radius)
 		if better:
@@ -717,3 +720,24 @@ func test_a_ship_restored_landed_over_the_sea_floats_not_landed():
 func _basis_over(dir: Vector3) -> Basis:
 	var along := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
 	return Basis(along, dir, along.cross(dir).normalized())
+
+## The smaller WADIS's groups and passes reshape every planned desert, not only
+## WADIS, so a save made before may stand a hull in ground that now rises over
+## it. On p4 (a planned desert that is not WADIS), saved landed with its stance
+## plane 5 m under the ground, the hull ends lifted over the rock, not buried in it
+## (LandingMonitor._set_down_again); no migration touches a world but WADIS.
+func test_restored_landed_in_rock_on_another_planned_desert_ends_out_of_it():
+	await _to_a_world(&"p4")
+	assert_true(_planet.recipe.is_desert() and _planet.recipe.planned, "p4 is a planned desert")
+	assert_ne(_planet.recipe.radius_m, 27500.0, "and not WADIS")
+	if not _onto_level_ground():
+		return
+	var monitor := _starter.landing
+	_fleet.restore_hull(_starter, _saved_landed_at(-5.0))
+	assert_true(monitor.is_landed(), "loads landed")
+	await _within(10.0, func() -> bool: return monitor.is_landed() and _starter.flight_computer.keel_altitude() > -0.5)
+	var keel := _starter.flight_computer.keel_altitude()
+	gut.p("stance plane 5 m under: ends %.2f m over the ground" % keel)
+	assert_gt(keel, -WorldSurface.FLOOR_SLACK, "out of the rock, not buried in it")
+	assert_true(monitor.is_landed(), "landed")
+	assert_engine_error("lifted out", "the ground says it lifted the hull")

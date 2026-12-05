@@ -100,6 +100,26 @@ func test_wadoo_keeps_its_ground_with_the_lab_s_canyon_in():
 		assert_almost_eq(t.height_at(now), _f(s[3]), WADOO_GOLDEN_MM)
 		assert_almost_eq(t.height_at(now, 0.0), _f(s[3]), WADOO_GOLDEN_MM)
 
+## ground_dir writes metres_off and dir_off out (Task 14, for speed): the same
+## direction to the bit as the two calls give, at Wadoo's samples, at its place
+## and over the rest of the world, where a height reads it.
+func test_ground_dir_is_metres_off_then_dir_off_to_the_bit():
+	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
+	var t := WorldTerrain.new(r)
+	var wadoo: Vector3 = r.pin_places[&"oasis"]
+	var frame := WorldTerrain.kept_frame(SystemDesign.frame_at(wadoo, 0.0))
+	var dirs: Array[Vector3] = [wadoo, Vector3(frame[0], frame[1], frame[2])]
+	for s: Array in _golden().wadoo:
+		var m := WorldTerrain.metres_off(Vector3(_f(s[0]), _f(s[1]), _f(s[2])), frame, r.ground_radius_m)
+		dirs.append(WorldTerrain.dir_off(m[0], m[1], frame, r.radius_m))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 14
+	for k in 500:
+		dirs.append(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized())
+	for d in dirs:
+		var m := WorldTerrain.metres_off(d, frame, r.radius_m)
+		assert_eq(t.ground_dir(d), WorldTerrain.dir_off(m[0], m[1], frame, r.ground_radius_m))
+
 func test_wadis_is_half_across():
 	var recipe := SystemRecipe.from_seed(1337).body(&"p3").recipe
 	assert_eq(recipe.radius_m, 27500.0)

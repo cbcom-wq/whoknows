@@ -114,6 +114,9 @@ static func migrate(data: Dictionary) -> Dictionary:
 		out = _to_many_ships(out)
 	if int(out.get("format", 1)) < 3:
 		out = _to_bases(out)
+	# Not a format step: the world generator's version (the smaller WADIS spec §5).
+	if OldWadisSave.applies(out):
+		out = OldWadisSave.restart(out)
 	return out
 
 ## Format 1 to 2 (docs/superpowers/specs/2026-10-02-many-ships-design.md

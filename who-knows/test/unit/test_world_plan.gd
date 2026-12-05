@@ -243,6 +243,31 @@ func test_building_wadis_takes_well_under_a_second():
 	gut.p("WADIS plan build, median of 5: %.0f ms (%s us)" % [times[2] / 1000.0, times])
 	assert_lt(times[2], 800000)
 
+## The map's shared tables (Task 14, for the build's speed): every cell's middle
+## and area are _cell_centre's and _cell_area's to the bit, every map reads the
+## same corners, and an edge corner's copies share its direction.
+func test_the_map_s_cell_tables_are_the_cell_helpers_to_the_bit():
+	var map := PlanMap.new(1)
+	var dirs := map.corner_dirs()
+	var centres := map.cell_centres()
+	var areas := map.cell_areas()
+	assert_eq(centres.size(), CubeSphere.FACES * PlanMap.CELLS * PlanMap.CELLS)
+	assert_eq(areas.size(), centres.size())
+	var off := 0
+	for c in centres.size():
+		if centres[c] != WorldPlan._cell_centre(c, dirs) or areas[c] != WorldPlan._cell_area(c, dirs):
+			off += 1
+	assert_eq(off, 0, "cells whose middle or area is not the helpers'")
+	assert_eq(PlanMap.new(3).corner_dirs(), dirs, "a second map's corners")
+	var copies := map.corner_copies()
+	var split := 0
+	for k: int in copies:
+		for c: int in copies[k]:
+			if dirs[c] != dirs[k]:
+				split += 1
+	assert_gt(copies.size(), 0)
+	assert_eq(split, 0, "edge corners whose copies point apart")
+
 func test_the_edge_points_cross_their_edges():
 	var points := _face_edge_points(400)
 	assert_gte(points.size(), 400)
@@ -1898,6 +1923,25 @@ func test_the_kept_disc_eases_out_without_a_step():
 				# directions are out by on a 400 m blend
 				assert_lte(absf(w - last), 1.5 / 400.0 * 1.005)
 			last = w
+
+## keep_weight answers 1 by the dot alone KEEP_INSIDE inside the radius (Task
+## 14, for speed): across that cut, centimetre by centimetre, it is still 1 at
+## every point the 64-bit great-circle metres put within the radius.
+func test_the_keep_weight_s_inside_cut_answers_as_the_metres_do():
+	var p := _wadis().plan()
+	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
+	var radius := _wadis().radius_m
+	var k := wadoo.normalized()
+	for bearing in 12:
+		for c in range(199700, 200050, 7):
+			var d := _at(wadoo, c / 100.0, deg_to_rad(bearing * 30.0 + 5.0), radius)
+			var cx := d.y * k.z - d.z * k.y
+			var cy := d.z * k.x - d.x * k.z
+			var cz := d.x * k.y - d.y * k.x
+			var dot := d.x * k.x + d.y * k.y + d.z * k.z
+			var metres := atan2(sqrt(cx * cx + cy * cy + cz * cz), dot) * radius
+			if metres <= 2000.0:
+				assert_eq(p.keep_weight(d), 1.0, "%.2f m off" % metres)
 
 func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
 	var t := WorldTerrain.new(_wadis())
