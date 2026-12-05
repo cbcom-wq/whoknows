@@ -65,6 +65,17 @@ extends "res://test/probes/desert_render.gd"
 # under the keel (no window), so a route over a range is flown at 30 m, not 30
 # m over its crests (Task 19's low flight fps).
 
+# The 27.5 km WADIS (the smaller WADIS plan's Task 14, two `all` runs on the
+# GTX 960): lag and pops 0 on every route, and the surface's update a tick as
+# it was on the 54.6 km world (2.1-2.6 ms mean on land). Under the floor, every
+# second held by the CPU (GPU 7.2-8.4 ms): coast 77-78 and coast_off 71, by an
+# OASIS site 3.4-4 km in (about 920 draws, 2970 objects a frame); wadoo_off 74,
+# its first two seconds by the town; range 69-80, its first 6 s over the 2916 m
+# crest (the 54.6 km world's range read 70.5 too); range_off 68-69, a 343-357
+# ms hitch 37.2 s in, with a pipeline compiled over the pass; canyon_off 73.
+# One route reads 70 to 94 run to run on that machine: a second under the floor
+# once is re-flown alone before it is chased.
+
 ## Detail lag and pops (§8.1).
 const AHEAD := 500.0
 const LAG_POINTS := 64
@@ -88,9 +99,10 @@ const WADIS_ID := &"p3"
 const SETTLE_S := 1.0
 const PROGRESS_S := 30.0
 ## How many of a pass's slowest seconds the `slowest` line lists, each with
-## when it began, its frames a second, its GPU, process, physics and
-## placing milliseconds, and its draw calls and objects a frame (Task 14: what a second under the floor spent its time
-## on).
+## when it began, its frames a second, its GPU, process, physics and placing
+## milliseconds, and its draw calls and objects a frame (Task 14: what a second
+## under the floor spent its time on). The physics monitor reads more than a
+## frame whatever the rate: read the GPU's and process's, not it.
 const SLOWEST := 3
 ## Routes on WADIS, waypoints [lat, lon, lat, lon, ...] in degrees. Two
 ## waypoints: the great circle from the first toward the second, ROUTE_M long.
