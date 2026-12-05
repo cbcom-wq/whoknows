@@ -83,3 +83,18 @@ func test_a_ship_left_near_wadis_b_is_in_open_space():
 	for b in s.bodies:
 		assert_gt(spot.minus(b.point).length(), b.well_radius, "outside the well of %s" % b.id)
 	assert_null(Whereabouts.well_at(s, spot))
+
+func test_kindl_is_snow_with_the_snow_palette():
+	var k := SystemRecipe.from_seed(1337).body(&"p3.m1")
+	assert_eq(k.recipe.archetype, WorldRecipe.Archetype.SNOW)
+	assert_eq(k.recipe.palette, SpacePalette.SNOW_PALETTE)
+	assert_eq(k.recipe.relief_m, 1000.0)
+
+func test_the_snow_palette_has_its_keys_and_is_held_under_white():
+	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	assert_eq(p[&"name"], &"snow")
+	for key in [&"ground_low", &"dust", &"ground_high", &"rock", &"ice", &"accent", &"sky", &"sky_low",
+			&"sky_high", &"boulder", &"grass", &"streak", &"flake", &"fir", &"fir_snow", &"forest"]:
+		assert_true(p.has(key), str(key))
+	var c: Color = p[&"ground_low"]
+	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)

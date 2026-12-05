@@ -74,6 +74,8 @@ static func scree(colour: Color) -> Color:
 const DRAWN_PALETTES := 8
 ## The index of the desert palette in WORLDS.
 const DESERT_PALETTE := 8
+## The index of the snow palette (Kindl) in WORLDS; like the desert's, never drawn.
+const SNOW_PALETTE := 9
 
 ## The worlds' palettes (Planetfall §5.3; the system skeleton spec §7.1):
 ## dusty and warm, like the rocks, each whole -- a seed picks one and never
@@ -124,6 +126,12 @@ const WORLDS: Array[Dictionary] = [
 		&"boulder": Color("63301a"), &"grass": Color("8f6420"), &"streak": Color("e6be90"),
 			&"pad": Color("a0642c"), &"damp": Color("7a5a3c"),
 			&"sea_shallow": Color("2a7a66"), &"sea_deep": Color("163f5c")},
+	{&"name": &"snow", &"ground_low": Color("b8ab98"), &"dust": Color("7f8aa6"), &"ground_high": Color("a7a4a2"),
+		&"rock": Color("3e3631"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
+		&"sky": Color("d9c3a8"), &"sky_low": Color("d9c3a8"), &"sky_high": Color("7a8fb0"),
+		&"boulder": Color("4a423c"), &"grass": Color("9fc0c8"), &"streak": Color("e8e4dc"),
+		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),
+		&"forest": Color("3a4640")},
 ]
 
 ## Space as the outside shows it with no air (desert-world spec §6.2): the
