@@ -9,6 +9,13 @@ can settle, and for denser forests ("Yes, update them"). Changed: §3, §5 (the 
 §6a (day side and night side), §7.1 (mountains and valleys), §7.2, §7.3 (forests), §10, §11, §13,
 §14 (calls 12–17).
 
+**Revised 2026-12-01 after the look test** (a Godot spike, branch `kindl-look`, throwaway: one
+street of the village in four looks, timed on the GTX 960). The owner liked the photoreal concept
+(https://claude.ai/artifact/GsRCe1FJGwiN4AqMrtb6mV) and asked for that look on Kindl; of the
+looks tested they liked *full* best, and chose *middle* for the frame rate ("I do like full but am
+happy with middle if that is the performance balance"). Changed: §3, §7.5, new §7.6, §10, §11,
+§12, §14 (calls 18–21).
+
 ## 1. Why
 
 The owner wants to try **a more compact game**: "things are smaller and closer and you can fly
@@ -88,6 +95,8 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
 - **Mountain ranges with valleys between them**, so towns can settle into valleys with snowy
   slopes rising close by (§7.1).
 - **Dense snowy forests** on the valley sides and lower slopes, up to a treeline (§7.3).
+- **Kindl lit like the concept** (the owner, 2026-12-01): light from the sky, filmic tone and HDR
+  bloom in Kindl's air, the *middle* look of the look test (§7.6).
 - A good base for what will be built there later: **room for many little towns** spread round
   Kindl, each in a valley, in every light (§7.1).
 
@@ -99,6 +108,9 @@ Sampled 2026-11-29 from seed 1337 (`SystemRecipe.from_seed`):
   in a design of its own for every world (§6a).
 - WADIS's region map (`WorldPlan`) on the moon.
 - Changing WADIS's own size, or making the rest of the system compact. This is the trial.
+- The towns' half of the middle look (rooms lit behind windows, pools of light on the ground,
+  light spilling from shops): the Christmas towns design takes it up (§7.6).
+- The *full* look's textures, SSAO, soft shadows and MSAA: too costly today (§7.6).
 
 **Anti-goals** (a failure even if it works)
 - A moon that disappears in WADIS's haze, or looks pasted onto the sky.
@@ -347,7 +359,61 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
 ### 7.5 No new shader
 
 Everything is engine materials, vertex colours, MultiMeshes and particles. The one exterior
-shader (`ground_ease.gdshader`) draws the moon's ground unchanged.
+shader (`ground_ease.gdshader`) draws the moon's ground unchanged. The middle look (§7.6) is
+environment settings, not a shader.
+
+### 7.6 The middle look: Kindl lit like the concept
+
+**What was tested** (2026-12-01, `test/probes/kindl_look.gd` on branch `kindl-look`, throwaway):
+one street of a Bavarian village and its square, built from the game's kind of bevelled blocks,
+shown in four looks and timed down the street at 1280 × 720 on the GTX 960, vsync off. The street
+alone, with no terrain streaming, NPCs, ship or HUD:
+
+| Look | What it adds | fps | over today |
+|---|---|---|---|
+| today | flat colour, flat ambient, linear tone, screen glow | 191 | — |
+| **middle** | sky light, ACES tone, HDR bloom, lit rooms behind windows, light pools (decals), shop spill lights | **135** | +2.2 ms |
+| lean | middle + textures (noise albedo, normal, roughness on planar UVs), SSAO very low, volumetric fog, falling snow | 98 | +5.0 ms |
+| full | lean + SSAO medium, soft sun shadows (PCSS), MSAA 2x | 78 | +7.6 ms |
+
+Full, piece by piece (ms saved by taking each away, dusk): SSAO 1.95, textures 1.6 (2.2 if
+triplanar), MSAA 1.4, soft shadows 1.3, volumetric fog 0.75, falling snow 0.2. Most of what made
+the concept warm is the lighting, which is the cheap part; textures show mostly up close. Full is
+under the floor on a bare street, and a real Kindl scene costs more than the spike's.
+
+**What Kindl takes** (the owner's choice): the middle look's **environment** wherever you are in
+Kindl's air, outside (the chase view and the canopy feed; the cabin keeps its own environment):
+- **Light from the sky:** ambient from the sky (`ambient_light_sky_contribution`), blended in with
+  the air as the sky itself is (AirMood's `t`), so shade is lit by the sky's colour (blue shade on
+  snow, warm light where the sky is warm) instead of one flat ambient colour.
+- **Filmic tone:** ACES with an exposure per light (*starting:* 1.0, white 6), so bright snow and
+  lamps roll off instead of clipping.
+- **HDR bloom:** glow added (additive) above an HDR threshold of 1.0 over levels 1 to 5
+  (*starting:* intensity 0.35), so only true lights bloom, softly and wide.
+- **Where it switches:** tone mapping cannot blend, so the tone and the glow's mode flip where
+  Kindl's air begins (where `AirMood` already flips the fog on), with the exposure there set so
+  mid-tones match on both sides; the sky light blends in smoothly after. Every other world, and
+  space, keep today's look exactly. *Whether the flip shows, from renders at Checkpoint B; if it
+  does, the builder may move it lower or ease the exposure across it.*
+
+**What the towns take later:** the middle look's practical lights: rooms lit behind windows (a
+glow material with a room-like falloff), pools of light on the ground under lamps and windows
+(emissive decals that skip walls, `normal_fade`), light spilling from shops (unshadowed omni
+lights), coloured bulbs that bloom. Those are the Christmas towns design's; that design asks for
+the style guide's changes they need (a window shader is a new exterior shader, §3.9).
+
+**Lessons from the test** (for that design and this one):
+- Light-pool decals project on every face in their box: posts and walls glowed orange until
+  `normal_fade` kept them to the ground.
+- Under filmic tone, bright saturated bulbs wash to white: keep their energy near 1.5.
+- A metal surface reflects the sky: under a warm horizon a "black iron" post read copper; keep
+  iron rough and barely metallic.
+- Smooth cobbles glare from a light behind what you look at: keep ground roughness near 0.95.
+- Textures on planar UVs in metres cost about a third less than world triplanar.
+
+**Not now, maybe later:** the full look's textures, SSAO, soft shadows and MSAA (about 5.4 ms on
+top of middle). If a later frame-budget pass frees the time, textures first (best seen up close,
+1.6 ms), and only with the owner's word.
 
 ## 8. Seeing it from WADIS
 
@@ -423,7 +489,9 @@ shader (`ground_ease.gdshader`) draws the moon's ground unchanged.
   - on SNOW the sun's colour is the same at 30° up and at 80° up; on other worlds it is not;
   - WADIS-shine is off where WADIS is below the horizon and on (by the sun's light down) under it,
     and leaves the far bodies unlit;
-  - Kindl's valley sites, by the probe (§7.1).
+  - Kindl's valley sites, by the probe (§7.1);
+  - in Kindl's air the outside takes the middle look (sky light, ACES, HDR bloom); in space and on
+    every other world the outside's environment is today's, value for value (§7.6).
   Run only the covering test files; ask the owner before a full-suite run.
 
 ## 11. Checkpoints
@@ -434,15 +502,18 @@ Built in three parts, each ending with renders for the owner:
   for now), the far body through haze, the faster gap. Renders of the moon from Wadoo, the trip
   and lap times, frame rates.
 - **B. The snow land and its light:** the SNOW archetype (ranges, valleys, drifts), the palette,
-  the stamps, the golden day sun and WADIS-shine. Renders from orbit to eye height in every light;
-  the owner picks the peak height and approves the colours.
+  the stamps, the golden day sun, WADIS-shine and the middle look (§7.6). Renders from orbit to
+  eye height in every light, and either side of the look's switch on the way down; the owner
+  picks the peak height and approves the colours and the look.
 - **C. Cover and weather:** capped stones, ice shards, the forests, blowing and falling snow, then
   docs.
 
 ## 12. Documents to update in the same branch
 
 - `docs/design/visual-style.md` §3.9: *The snow* (with the golden sun, WADIS-shine and the
-  forests), the far body through air, with what the owner approves.
+  forests), the far body through air, with what the owner approves; *Kindl's light* (the middle
+  look's environment, §7.6), and §7 records the look test: full photoreal liked but too costly,
+  middle chosen (2026-12-01).
 - `CLAUDE.md`'s palette line, if the snow palette needs naming there (it lives in `SpacePalette`,
   which is already named).
 - The world-scale and system-skeleton specs' moon rules: a moon may be pinned.
@@ -484,3 +555,12 @@ Added 2026-11-30 with the concepts:
 16. Peaks about 800 m over narrow valleys, Kindl knobbly from orbit; the owner picks 400 or 800 at
     Checkpoint B (§7.1).
 17. Rock only on faces over about 50°, so the mountains stay snowy (§7.2).
+
+Added 2026-12-01 with the look test:
+
+18. The middle look on Kindl is its environment only (sky light, filmic tone, HDR bloom); its
+    practical lights wait for the towns, which have the windows and lamps (§7.6).
+19. Only Kindl, not every world in air: WADIS and space keep today's look until the owner says
+    otherwise (§7.6).
+20. Tone and glow flip where Kindl's air begins, with the exposure matched there (§7.6).
+21. Falling snow (§7.4) stays: it is in the full look and costs 0.2 ms.
