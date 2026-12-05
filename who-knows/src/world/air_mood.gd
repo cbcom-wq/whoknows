@@ -47,6 +47,22 @@ const HAZE_CLIMB := 3.0
 ## night the colour is the night sky's.
 const FAR_WASH := 0.3
 
+## The middle look (the snow moon spec 7.6), in Kindl's air: the sky lights the
+## shade (LIT_SKY of it at full air), tone is ACES and the glow is added over
+## HDR light. Starting values, tuned at the switch's renders. Levels are the
+## editor's, 1 to 7.
+const LIT_SKY := 1.0
+const FILMIC_EXPOSURE := 0.75
+const FILMIC_WHITE := 6.0
+const FILMIC_GLOW := 0.35
+const FILMIC_GLOW_LEVELS := [1, 2, 3, 4, 5]
+const FILMIC_THRESHOLD := 1.0
+## Today's outside, which flight_test.gd gives it: linear tone, screen glow.
+const TODAY_GLOW := 0.6
+const TODAY_GLOW_BLEND := Environment.GLOW_BLEND_MODE_SCREEN
+const TODAY_GLOW_LEVELS := [3, 5]
+const TODAY_THRESHOLD := 1.0
+
 const AMBIENT_IN_AIR := 0.9
 const BLOOM_IN_AIR := 0.02
 const HALO_DEG := 12.0
@@ -135,7 +151,7 @@ func _now() -> Dictionary:
 	var altitude := _where.altitude()
 	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
 	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
-		WARM_CAP if snow else INF)
+		WARM_CAP if snow else INF, snow)
 
 ## Whether the mood last applied has air (its haze on).
 func _in_air() -> bool:
@@ -154,9 +170,11 @@ func _turn_sky() -> void:
 ## Everything the outside shows for `air` and `sun_up` (spec §6.2), worked out
 ## from the world's `palette` and the `star`'s, `altitude` metres over its
 ## surface (the haze thickens with it). The sun's colour warms as if it were no
-## higher than `warm_up` (WARM_CAP on snow; INF, no cap, elsewhere).
+## higher than `warm_up` (WARM_CAP on snow; INF, no cap, elsewhere). `lit` takes
+## the middle look in its air (on snow): the sky's light in the shade, with
+## filmic tone and HDR glow where the fog is on.
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
-		altitude := 0.0, warm_up := INF) -> Dictionary:
+		altitude := 0.0, warm_up := INF, lit := false) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
@@ -183,6 +201,8 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"bloom": lerpf(SPACE_BLOOM, BLOOM_IN_AIR, t),
 		&"sun_colour": sun_light.lerp(SpacePalette.SUN_LOW, air * SUN_WARMTH * (1.0 - clampf(minf(sun_up, warm_up), 0.0, 1.0))),
 		&"sun_energy": float(star[&"energy"]) * lerpf(1.0, SUN_IN_AIR, air),
+		&"sky_light": LIT_SKY * t if lit else 0.0,
+		&"filmic": lit and air > 0.001,
 	}
 
 ## The shortest turn taking Vector3.UP onto `up`; none for a zero `up`.
@@ -235,8 +255,31 @@ static func apply(m: Dictionary, env: Environment, sky: ProceduralSkyMaterial, s
 	env.fog_aerial_perspective = m[&"fog_aerial"]
 	env.fog_sun_scatter = m[&"fog_sun_scatter"]
 	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
+	_apply_look(m, env)
 	env.ambient_light_color = m[&"ambient_colour"]
 	env.ambient_light_energy = m[&"ambient_energy"]
 	env.glow_bloom = m[&"bloom"]
 	sun.light_color = m[&"sun_colour"]
 	sun.light_energy = m[&"sun_energy"]
+
+## The tone, the glow's mode and the ambient's source, which flip together, and
+## only when the look does (the tone cannot blend); the sky light then follows
+## the air smoothly.
+static func _apply_look(m: Dictionary, env: Environment) -> void:
+	var filmic: bool = m[&"filmic"]
+	var was := env.tonemap_mode == Environment.TONE_MAPPER_ACES
+	if filmic != was:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES if filmic else Environment.TONE_MAPPER_LINEAR
+		env.tonemap_exposure = FILMIC_EXPOSURE if filmic else 1.0
+		env.tonemap_white = FILMIC_WHITE if filmic else 1.0
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE if filmic else TODAY_GLOW_BLEND
+		env.glow_intensity = FILMIC_GLOW if filmic else TODAY_GLOW
+		env.glow_hdr_threshold = FILMIC_THRESHOLD if filmic else TODAY_THRESHOLD
+		var on: Array = FILMIC_GLOW_LEVELS if filmic else TODAY_GLOW_LEVELS
+		for i in 7:
+			env.set_glow_level(i, 1.0 if (i + 1) in on else 0.0)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if filmic else Environment.AMBIENT_SOURCE_COLOR
+		if not filmic:
+			env.ambient_light_sky_contribution = 1.0
+	if filmic:
+		env.ambient_light_sky_contribution = m[&"sky_light"]

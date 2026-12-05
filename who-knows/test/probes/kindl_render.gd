@@ -30,6 +30,12 @@ extends "res://test/probes/desert_render.gd"
 #                    Kindl 31 deg up): at eye height on Kindl (dusk_kindl), wide
 #                    (dusk_wide), and [fps] seated (dusk_seated)
 #   night_*          the night spot (the sun 25 deg down, Kindl 41 deg up): the same
+#   look_switch_above / look_switch_below   the middle look's switch on Kindl (Task 10b): one
+#                    camera 30 m over where Kindl's air begins, and 30 m under it, looking
+#                    down the valley; the mean luminance of each is printed
+#   kindl_eye_sun / kindl_eye_away   at eye height on Kindl's landing ground, looking
+#                    toward the star and away from it
+#   kindl_landing_seated [fps]   seated on the landing ground
 #   wadis_from_kindl [fps] seated 100 m over Kindl's ground, the nose on WADIS,
 #                    and from the probe camera (wadis_from_kindl_bare)
 
@@ -101,6 +107,7 @@ func _run() -> void:
 	await _from_wadis_spot("dusk", DUSK_SPOT)
 	await _from_wadis_spot("night", NIGHT_SPOT)
 	await _from_kindl()
+	await _from_kindl_landing()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -193,6 +200,69 @@ func _from_kindl() -> void:
 	if _wanted("wadis_from_kindl_bare"):
 		var at := _starter.canopy_camera.global_position
 		await _bare_look("wadis_from_kindl_bare", at, _wadis_pos() - at, _starter.exterior.global_basis.y)
+
+## Kindl's landing ground and the switch of the middle look (Task 10b): the camera
+## SWITCH_SIDE m over and under the height where the air's fog flips on, then at
+## eye height on the ground, then seated.
+const SWITCH_SIDE := 30.0
+
+func _from_kindl_landing() -> void:
+	var views := ["look_switch_above", "look_switch_below", "kindl_eye_sun", "kindl_eye_away", "kindl_landing_seated"]
+	if not views.any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _hop_to(_kindl):
+		return
+	_planet = _kindl
+	_terrain = WorldTerrain.new(_kindl.recipe)
+	var dir := Vector3.ZERO
+	for p in (_scene.get("system") as SystemRecipe).places():
+		if p.id == &"landing" and p.body_id == _kindl.id:
+			dir = p.local_dir(0.0, 0.0, _kindl.radius)
+	var to_star := (_scene.get("system") as SystemRecipe).star.point.minus(_kindl.point).normalized()
+	var way := _way_to(dir, to_star)
+	if way.is_zero_approx() or is_nan(way.x):
+		way = _tangents(dir)[0]
+	var air_ground: float = WorldRecipe.AIR_GROUND[_kindl.recipe.atmosphere]
+	var switch_at: float = _kindl.recipe.air_top() * (1.0 - sqrt(0.001 / air_ground))
+	print("switch  Kindl's air passes 0.001 at %.0f m over the ground" % switch_at)
+	var down := -dir * sin(deg_to_rad(15.0)) + way * cos(deg_to_rad(15.0))
+	for pair in [["look_switch_above", switch_at + SWITCH_SIDE], ["look_switch_below", switch_at - SWITCH_SIDE]]:
+		if not _wanted(pair[0]):
+			continue
+		await _hold_at(dir, pair[1], way)
+		await _seconds(1.0)
+		var at := _centre() + dir * (_ground_r(dir) + _starter.stance_depth() + float(pair[1]))
+		await _bare_look(pair[0], at, down, dir)
+		_print_mean(pair[0])
+	var side := way.cross(dir).normalized()
+	var spot := (dir + side * (25.0 / _kindl.radius)).normalized()
+	await _hold_at(dir, 3.0, way)
+	await _seconds(1.0)
+	var eye := _centre() + spot * (_ground_r(spot) + EYE)
+	if _wanted("kindl_eye_sun"):
+		await _bare_look("kindl_eye_sun", eye, way * cos(deg_to_rad(8.0)) + spot * sin(deg_to_rad(8.0)), spot, 80.0)
+		_print_mean("kindl_eye_sun")
+	if _wanted("kindl_eye_away"):
+		await _bare_look("kindl_eye_away", eye, -way, spot, 80.0)
+		_print_mean("kindl_eye_away")
+	if _wanted("kindl_landing_seated"):
+		await _hold_at(dir, 0.0, way)
+		await _seated_look("kindl_landing_seated", _starter.exterior.global_position + way * 1000.0)
+
+## The mean luminance of a saved render, to compare either side of the switch.
+func _print_mean(view: String) -> void:
+	var image := Image.load_from_file("%s/%s.png" % [_out, view])
+	var sum := 0.0
+	var n := 0
+	for y in range(0, image.get_height(), 4):
+		for x in range(0, image.get_width(), 4):
+			sum += image.get_pixel(x, y).get_luminance()
+			n += 1
+	var env := _env()
+	var am: AirMood = _scene.get("air_mood")
+	print("mood    filmic %s, sky_light %s, archetype %s" % [am.last_mood.get(&"filmic"), am.last_mood.get(&"sky_light"), _kindl.recipe.archetype])
+	print("mean    %s: luminance %.4f (tonemap %d, ambient source %d, sky light %.2f, glow blend %d, air %.4f)" % [view, sum / float(n),
+		env.tonemap_mode, env.ambient_light_source, env.ambient_light_sky_contribution, env.glow_blend_mode, _stars.whereabouts.air()])
 
 # --- the pieces ------------------------------------------------------------------
 
