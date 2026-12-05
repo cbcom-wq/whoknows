@@ -144,6 +144,24 @@ func _to_a_world() -> void:
 func _centre() -> Vector3:
 	return _universe.to_engine(_planet.point)
 
+## Moves `_up`, `_ground` and `_basis` from where _to_a_world left them to the
+## nearest level, clear ground (LevelGround.near): where the hop's point is no
+## flat (on WADIS since its six ranges came to stand in groups, 2026-12-01, a
+## range's flank 1.5 km up; since its valleys' sides rose, 2026-12-03, the
+## nearest is about 9 km off). False, asserted, if none is near.
+func _onto_level_ground() -> bool:
+	var surface: WorldSurface = (_root.star_system.proxy(_planet.id) as BodyProxy).surface()
+	var level: Variant = LevelGround.near(surface.terrain, _up)
+	assert_not_null(level, "level, clear ground near the hop")
+	if level == null:
+		return false
+	_up = level
+	assert_lt(LevelGround.tilt(surface.terrain, _up), LevelGround.LEVEL, "level ground")
+	_ground = _planet.radius + surface.terrain.height_at(_up)
+	var along := _up.cross(Vector3.UP).normalized()
+	_basis = Basis(along, _up, along.cross(_up).normalized())
+	return true
+
 ## The starter's save with its stance plane `height` m over the ground, landed:
 ## what a save made on the world's old ground reads like on its new one.
 func _saved_landed_at(height: float) -> Dictionary:
@@ -180,6 +198,8 @@ func _within(seconds: float, done: Callable) -> bool:
 
 func test_restored_landed_off_the_ground_falls_and_settles():
 	await _to_a_world()
+	if not _onto_level_ground():
+		return
 	var whole := _starter.damage.hull_whole()
 	# Saved landed 3 m over the ground: it must not hang there frozen.
 	_fleet.restore_hull(_starter, _saved_landed_at(3.0))
@@ -310,6 +330,8 @@ func test_a_ship_saved_where_the_floor_moved_settles():
 ## where it is: not moved first.
 func test_restored_landed_a_metre_up_falls_from_where_it_is():
 	await _to_a_world()
+	if not _onto_level_ground():
+		return
 	_fleet.restore_hull(_starter, _saved_landed_at(1.2))
 	var monitor := _starter.landing
 	var at := _universe.to_universe(_starter.exterior.global_position)
@@ -371,16 +393,8 @@ func test_restored_landed_where_it_stands_stays_put():
 ## the air on its ramp's tip.
 func test_restored_landed_hovering_on_its_ramp_s_tip_is_set_down():
 	await _to_a_world()
-	var surface: WorldSurface = (_root.star_system.proxy(_planet.id) as BodyProxy).surface()
-	var level: Variant = LevelGround.near(surface.terrain, _up)
-	assert_not_null(level, "level, clear ground near the hop")
-	if level == null:
+	if not _onto_level_ground():
 		return
-	_up = level
-	assert_lt(LevelGround.tilt(surface.terrain, _up), LevelGround.LEVEL, "level ground")
-	_ground = _planet.radius + surface.terrain.height_at(_up)
-	var along := _up.cross(Vector3.UP).normalized()
-	_basis = Basis(along, _up, along.cross(_up).normalized())
 	var monitor := _starter.landing
 	var ramps: Array[LandingRamp] = []
 	for lock: Airlock in _starter.airlocks.values():
@@ -501,26 +515,44 @@ static func _crests(t: WorldTerrain, from: Vector3, most: int) -> Array[Vector3]
 ## stand whole. On today's desert ground, and inside a kept disc where the
 ## ground is mostly today's, that is below the tower band. On a planned desert
 ## it is where WorldTerrain._plan_dunes times pole_fade reaches DUNE_SEA_STAND:
-## off the plan's plains, beaches, ranges and plateaus. `f` is scratch for a
+## off the plan's plains, beaches, ranges and plateaus, and on a level base:
+## the plan's base rises or falls no more than DUNE_SEA_LEVEL over
+## DUNE_SEA_BASE metres either way of `d`, as it does on open ground but not
+## on a valley's side (a range's lift, since 2026-12-03), whose crests lean
+## with it. `f` is scratch for a
 ## plan's sample. The dunes must stand whole, as today's open dunes do: the
 ## Warden's crest needs every metre of their height.
 const DUNE_SEA_STAND := 0.999
+const DUNE_SEA_LEVEL := deg_to_rad(0.25)
+const DUNE_SEA_BASE := 100.0
 
 static func _open_dunes(t: WorldTerrain, d: Vector3, f: PackedFloat64Array) -> bool:
 	if t.plan == null or t._kept(d) > 0.5:
 		return t.continent_at(d) < WorldTerrain.MESA_FROM - WorldTerrain.TOWER_BAND - WorldTerrain.MESA_EDGE
 	t.plan.sample(d, f)
-	return t._plan_dunes(f) * WorldTerrain.pole_fade(d.dot(t.wind_axis)) >= DUNE_SEA_STAND
+	if t._plan_dunes(f) * WorldTerrain.pole_fade(d.dot(t.wind_axis)) < DUNE_SEA_STAND:
+		return false
+	var base := f[WorldPlan.S_BASE]
+	var a := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var b := d.cross(a)
+	var most := tan(DUNE_SEA_LEVEL) * DUNE_SEA_BASE
+	for way in [a, -a, b, -b]:
+		if absf(t.plan.map.at(WorldPlan.S_BASE, (d + way * (DUNE_SEA_BASE / t.radius)).normalized()) - base) > most:
+			return false
+	return true
 
 ## Where to look for crests on `t` near `from`. On today's desert ground that
 ## is `from` itself. On a planned desert it is the nearest open dune ground
-## (_open_dunes) to `from`. The search walks rings DUNE_SEA_STEP m apart, out
-## to DUNE_SEA_REACH, on DUNE_SEA_BEARINGS bearings each, and takes the first
-## bearing on the nearest ring that has one. On planned WADIS the hop's point
-## is on a plateau, about 19 km from the nearest dune sea.
+## (_open_dunes) to `from` with open dune ground DUNE_SEA_ROUND m round it on
+## 8 bearings too (a dune sea, not a patch). The search walks rings
+## DUNE_SEA_STEP m apart, out to DUNE_SEA_REACH, on DUNE_SEA_BEARINGS bearings
+## each, and takes the first bearing on the nearest ring that has one. On
+## planned WADIS the hop's point is on a range, the nearest such dune sea
+## about 19 km off (2026-12-03).
 const DUNE_SEA_STEP := 250.0
 const DUNE_SEA_BEARINGS := 32
 const DUNE_SEA_REACH := 40000.0
+const DUNE_SEA_ROUND := 1000.0
 
 static func _dune_sea_near(t: WorldTerrain, from: Vector3) -> Vector3:
 	if t.plan == null:
@@ -535,10 +567,21 @@ static func _dune_sea_near(t: WorldTerrain, from: Vector3) -> Vector3:
 		for k in DUNE_SEA_BEARINGS:
 			var way := a * cos(k * TAU / DUNE_SEA_BEARINGS) + b * sin(k * TAU / DUNE_SEA_BEARINGS)
 			var d := (from * cos(angle) + way * sin(angle)).normalized()
-			if _open_dunes(t, d, f):
+			if _open_dunes(t, d, f) and _open_round(t, d, f):
 				return d
 		ring += DUNE_SEA_STEP
 	return from
+
+## Whether the ground DUNE_SEA_ROUND m from the unit direction `d` on 8
+## bearings is all open dunes (_open_dunes).
+static func _open_round(t: WorldTerrain, d: Vector3, f: PackedFloat64Array) -> bool:
+	var a := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var b := d.cross(a)
+	for k in 8:
+		var way := a * cos(k * TAU / 8.0) + b * sin(k * TAU / 8.0)
+		if not _open_dunes(t, (d + way * (DUNE_SEA_ROUND / t.radius)).normalized(), f):
+			return false
+	return true
 
 ## Puts the starter, at rest and upright, the hop's height (FlightTest.hop_off)
 ## over the unit direction `dir` from `_planet`'s middle. Then brings the

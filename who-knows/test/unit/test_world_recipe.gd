@@ -16,6 +16,24 @@ func test_the_same_seed_gives_the_same_world():
 	assert_eq(a.palette, b.palette)
 	assert_eq(a.atmosphere, b.atmosphere)
 
+func test_the_ground_radius_is_the_rolled_one():
+	for s in 20:
+		var r := WorldRecipe.from_seed(s * 31 + 5)
+		assert_eq(r.ground_radius_m, r.radius_m)
+		assert_eq(r.ground_stamps.size(), 0)
+
+func test_the_ground_recipe_is_the_rolled_world_drawn_as_it_always_was():
+	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
+	var g := r.ground_recipe()
+	assert_eq(g.radius_m, r.ground_radius_m)
+	assert_eq(g.ground_radius_m, r.ground_radius_m)
+	assert_ne(g.radius_m, r.radius_m)
+	assert_eq([g.seed, g.kind, g.archetype, g.relief_m, g.palette, g.atmosphere, g.surface_gravity],
+		[r.seed, r.kind, r.archetype, r.relief_m, r.palette, r.atmosphere, r.surface_gravity])
+	assert_eq(g.stamps, r.ground_stamps)
+	assert_false(g.planned)
+	assert_null(g.plan())
+
 func test_planets_and_moons_are_in_range():
 	for s in 300:
 		for kind in [K.PLANET, K.MOON]:
@@ -63,6 +81,7 @@ func test_planets_pull_at_most_seven():
 func test_air_top_by_atmosphere():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.NONE
 	assert_almost_eq(r.air_top(), 3000.0, 0.01)
 	r.atmosphere = WorldRecipe.Atmosphere.THIN
@@ -89,6 +108,7 @@ func test_gravity_change_moves_nothing_else():
 func test_air_is_nothing_at_the_top_and_whole_on_thick_ground():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.THICK   # air top 4000 m
 	assert_eq(r.air_at(4000.0), 0.0)
 	assert_eq(r.air_at(9000.0), 0.0)
@@ -99,6 +119,7 @@ func test_air_is_nothing_at_the_top_and_whole_on_thick_ground():
 func test_thin_air_and_none():
 	var r := WorldRecipe.from_seed(1)
 	r.radius_m = 20000.0
+	r.ground_radius_m = 20000.0   # air is sized by the radius the seed rolled (scale_m)
 	r.atmosphere = WorldRecipe.Atmosphere.THIN
 	assert_almost_eq(r.air_at(0.0), 0.35, 1e-6)
 	r.atmosphere = WorldRecipe.Atmosphere.NONE

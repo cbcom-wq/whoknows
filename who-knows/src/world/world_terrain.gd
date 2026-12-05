@@ -21,7 +21,9 @@ extends RefCounted
 ## desert draws its plan's land instead (`plan`; the wadis land spec §5, §6):
 ## the plan's base, each kind of land's own detail close up on it, and its
 ## canyons cut into that; and that old ground only within its kept discs, to
-## the bit.
+## the bit: where a design changed the radius, the ground of the world as the
+## seed rolled its size, the same metres east and north of the disc's place
+## (ground_dir; the smaller WADIS spec §5, §9).
 
 ## Continents: this many across the unit sphere.
 const CONTINENT_SCALE := 1.4
@@ -178,6 +180,21 @@ const MOUNTAIN_SHORE := 200.0
 const MOUNTAIN_TALUS := Vector2(0.25, 0.5)
 const FAN_RISE := 7.0
 const FAN := Vector2(0.2, 0.3)
+## Foothills (smaller WADIS spec §6): a band of low hills about FOOTHILL_BAND
+## metres wide (x at the least, y at the most) outside a mountain group's outer
+## flanks, from a flank's foot, standing up to FOOTHILL_MOST of the nearest
+## spine's height and easing into the open ground; none on a flank that faces a
+## neighbour across a valley. The plan holds how tall they may stand
+## (WorldPlan.S_FOOTHILL); here they are hills under that: that height times
+## 0.5 and FOOTHILL_SWING of an fBm noise FOOTHILL_WAVE metres across (held to
+## 0 to 1), faded out by a beach, a plateau's edge and the mountains' edge
+## (from FOOTHILL_FADE of a range's weight to MOUNTAINS_FROM).
+const FOOTHILL_BAND := Vector2(1000.0, 3000.0)
+const FOOTHILL_MOST := 0.15
+const FOOTHILL_WAVE := 2000.0
+const FOOTHILL_OCTAVES := 3
+const FOOTHILL_SWING := 0.8
+const FOOTHILL_FADE := 0.4
 ## Plateau country: the inner half of a region's edge band (S_PLATEAU from
 ## WorldPlan.PLATEAU_FROM to 1) climbs to the region's own top (S_PLATEAU_TOP) in
 ## TERRACES flat terraces, each rising first in a near-sheer rock riser over
@@ -201,9 +218,11 @@ const TOWER_EASE := 0.1
 ## CLIFF_WAVE metres across read along the water's edge, eased from headland to
 ## bay as its size goes from BAY_NOISE.x to BAY_NOISE.y: a headland wherever the
 ## noise passes zero, every kilometre or few, and between them bays of every
-## width and depth. A bay's back stays well inside a coastal cell (on WADIS the
-## first corner off the water is 985 m or more inland of it): on a world whose
-## plan's cells are small, no deeper than BAY_CELL of a cell's edge (bay_depth),
+## width and depth. A bay's back stays well inside a coastal cell (on WADIS, half
+## across, the first corner off the water is 496 m or more inland of it; 985 m at
+## 55 km): on a world whose plan's cells are small, no deeper than BAY_CELL of a
+## cell's edge (bay_depth: meant in cells, for the reason below; on WADIS it is
+## CLIFF_BAY at either size, its cells' 0.7 being 472 m and 938 m),
 ## since deeper the water's edge a point faces (_shore_point) is found through
 ## cells whose field rises slowly, a Newton step runs on two cells and more, and
 ## the line jumps about the back of the bay in slots of beach a few metres wide
@@ -253,9 +272,10 @@ const BAY_SHORE := 60.0
 ## the detail lifts or lowers it there.
 const DAMP_BAND := Vector2(2.0, 0.6)
 const DAMP_LOOK := 50.0
-## PlanShapes.kinds' bits for a canyon and for a butte listed near a cell.
+## PlanShapes.kinds' bits for a canyon, a butte and a spur listed near a cell.
 const _CANYON_NEAR := 1 << PlanShapes.CANYON
 const _BUTTE_NEAR := 1 << PlanShapes.BUTTE
+const _SPUR_NEAR := 1 << PlanShapes.SPUR
 ## Of a plateau's whole climb from its outline, how far under its top the first
 ## terrace stands: the edge band's inner half climbs the upper half of it, and
 ## the first of TERRACES terraces a TERRACES'th of that.
@@ -397,6 +417,17 @@ var plan: WorldPlan
 var _map: PlanMap
 var _keeps_centre := Vector3.ZERO
 var _keeps_cos := 2.0
+## The radius the seed rolled (recipe.ground_radius_m; radius_m on a recipe made
+## by hand). Where a tweak changed the radius, a kept disc's ground is the rolled
+## world's (the smaller WADIS spec §5, §9): `_ground`, that world drawn as it
+## always was with its stamps placed on it (WorldRecipe.ground_recipe), read at
+## the point the same metres east and north of the keep's place (ground_dir), in
+## each keep's frame (kept_frame), by keep. Null, and the frames empty, where the
+## radius is the rolled one: the disc's ground is then this terrain's own.
+var ground_radius := 0.0
+var _ground: WorldTerrain
+var _keep_frames: Array[PackedFloat64Array] = []
+var _keep_places := PackedVector3Array()
 ## Half today's relief (recipe.relief_m): what today's desert ground reads, and
 ## everything reached from it, where `relief` is a planned desert's whole
 ## range. So a kept disc stays as it always was.
@@ -404,6 +435,13 @@ var _legacy_half := 0.0
 ## This terrain's own fields for the plan's samples (WorldPlan.S_SIZE long): one
 ## per terrain, so one per thread, and none made per height.
 var _fields := PackedFloat64Array()
+## The last canyon_parts_at this terrain asked (_canyon_parts): its direction,
+## cell and answer, one per terrain as _fields is. A ground read at full detail
+## on a canyon's floor asks it twice for the same point, for the ground and then
+## for the height under it.
+var _parts_dir := Vector3.ZERO
+var _parts_cell := -1
+var _parts := Vector4(INF, 0.0, 0.0, 0.0)
 ## A planned desert's: by cell, the kinds of shape listed near it
 ## (PlanShapes.kinds); and the noises of its detail close up, its own: the
 ## plains' roll, the mountains' ridged peaks, the terraces' wander and the sea
@@ -413,6 +451,7 @@ var _roll: FastNoiseLite
 var _peaks: FastNoiseLite
 var _wander: FastNoiseLite
 var _bays: FastNoiseLite
+var _foothills: FastNoiseLite
 ## The back of a bay on this world: bay_depth.
 var _bay_depth := CLIFF_BAY
 ## How many terraces a metre a planned plateau's climb crosses, about: the
@@ -425,6 +464,7 @@ var _terrace_rate := 0.0
 ## (_first_octaves).
 var _hills_fewer: Array[FastNoiseLite] = []
 var _peaks_fewer: Array[FastNoiseLite] = []
+var _foothills_fewer: Array[FastNoiseLite] = []
 
 var _continents := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
@@ -442,10 +482,13 @@ var _tower_cell: FastNoiseLite
 var _tower_scale := 0.0
 
 ## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
-## plan it is building, to work its wild oases' levels out over it.
+## plan it is building, to search the lab's canyon over it and work its wild
+## oases' levels out. Made before the plan has its bounds, its range is today's
+## until replan.
 func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	recipe = p_recipe
 	radius = recipe.radius_m
+	ground_radius = recipe.ground_radius_m if recipe.ground_radius_m > 0.0 else radius
 	relief = recipe.relief_m
 	_legacy_half = recipe.relief_m * 0.5
 	lowest = -relief * 0.5
@@ -500,9 +543,16 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 		_peaks = _simplex(&"plan_peaks", MOUNTAIN_OCTAVES)
 		_peaks.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 		_bays = _simplex(&"plan_bays", 1)
+		_foothills = _simplex(&"plan_foothills", FOOTHILL_OCTAVES)
 		_bay_depth = bay_depth(radius)
 		_terrace_rate = TERRACES * (1.0 + 0.5 * TERRACE_WANDER) / CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
-		_planned_range()
+		if _map.has_bounds():
+			_planned_range()
+		if ground_radius != radius and not recipe.keeps.is_empty():
+			_ground = WorldTerrain.new(recipe.ground_recipe())
+			for keep: Dictionary in recipe.keeps:
+				_keep_frames.append(kept_frame(SystemDesign.frame_at(keep.dir, 0.0)))
+				_keep_places.append(keep.dir)
 	_take_stamps()
 
 ## A planned desert's lowest and highest: the least and most of the plan's
@@ -517,6 +567,15 @@ func _planned_range() -> void:
 		lowest = minf(lowest, b.x)
 		highest = maxf(highest, b.y)
 	relief = 2.0 * maxf(absf(lowest), absf(highest))
+
+## Reads again what this terrain holds of its plan that the plan's build may
+## still change after the terrain is made (WorldPlan.build makes one before its
+## buttes, near lists and bounds are whole): the kinds near each cell and the
+## planned range. Only the build's own terrain, which no other thread holds yet.
+func replan() -> void:
+	_near_kinds = plan.shapes.kinds
+	_parts_cell = -1
+	_planned_range()
 
 ## Takes the recipe's stamps, then its plan's (whose levels the plan worked out
 ## once, so none is sampled for here, on whichever thread this is).
@@ -580,7 +639,15 @@ func _seal_group(first: int) -> void:
 ## ground with each stamp applied in order. At full detail, or with `quad_m` over
 ## 0 the detail a quad that many metres across can show (detail by level, above):
 ## a coarse chunk's ground, which no collision, altitude or landing uses.
+## Wholly inside a kept disc on a world whose radius a tweak changed, the rolled
+## world's ground with its own stamps (`_ground`), never this one's: so the
+## disc's stamped ground is its to the bit too, where this world's copies of
+## them would measure their metres in other rounding.
 func height_at(dir: Vector3, quad_m := 0.0) -> float:
+	if _ground != null:
+		var u := dir.normalized()
+		if u.dot(_keeps_centre) >= _keeps_cos and plan.keep_weight(u) == 1.0:
+			return _ground.height_at(ground_dir(dir), quad_m)
 	if stamps.is_empty():
 		return base_height_at(dir, quad_m)
 	var d := dir.normalized()
@@ -651,7 +718,8 @@ func _stamp_ground(d: Vector3) -> StringName:
 ## either way, at the detail a quad `quad_m` metres across can show (0: full
 ## detail). On a planned desert the plan's (_planned_height), but inside a kept
 ## disc today's, to the bit at full detail, eased into the plan's over its blend
-## (the wadis land spec §5.6).
+## (the wadis land spec §5.6): on a world whose radius a tweak changed, the rolled
+## world's at the same metres off (_kept_height).
 func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 	var d := dir.normalized()
 	if plan != null:
@@ -661,7 +729,9 @@ func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 			var planned := _planned_height(d, quad_m)
 			if w == 0.0:
 				return planned
-			return lerpf(planned, _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE), quad_m), w)
+			return lerpf(planned, _kept_height(dir, d, quad_m), w)
+		if _ground != null:
+			return _ground.base_height_at(ground_dir(dir), quad_m)
 	var continent := _continents.get_noise_3dv(d * CONTINENT_SCALE)
 	if archetype == WorldRecipe.Archetype.DUNES:
 		return _desert_height(d, continent, quad_m)
@@ -725,6 +795,8 @@ func in_talus(dir: Vector3) -> bool:
 	var d := dir.normalized()
 	if plan != null and _kept(d) <= 0.5:
 		return _planned_talus(d)
+	if _ground != null:
+		return _ground.in_talus(ground_dir(dir))
 	var z := _mesa_continent(d, _continents.get_noise_3dv(d * CONTINENT_SCALE))
 	return z >= MESA_FROM - TOWER_BAND and z < MESA_FROM and _tower(d, z) == 0.0
 
@@ -782,6 +854,10 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 	if slope > ROCK_SLOPE:
 		return &"rock"
 	var d := dir.normalized()
+	# A kept disc's own over the inner half of its blend, the rolled world's
+	# where a tweak changed the radius: its stamps' grounds as well as its sand.
+	if _ground != null and _kept(d) > 0.5:
+		return _ground.ground_at(ground_dir(dir), slope, quad_m, drawn)
 	if not stamps.is_empty():
 		var stamped := _stamp_ground(d)
 		if stamped != &"":
@@ -790,7 +866,7 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 		# A kept disc's own over the inner half of its blend, as its heights
 		# are mostly its own there.
 		if plan != null and _kept(d) <= 0.5:
-			return _planned_ground(d, _fields, quad_m, drawn)
+			return _planned_ground(d, quad_m, drawn)
 		return _desert_ground(d, quad_m)
 	var n := _pattern.get_noise_3dv(d * PATTERN_SCALE)
 	match archetype:
@@ -817,9 +893,12 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 
 ## The colour of ground facing `dir`, this steep, in shade patches about
 ## `patch_m` metres across: its ground (ground_at, at the detail `quad_m` asks
-## for, where the chunk draws the ground `drawn` metres above radius).
+## for, where the chunk draws the ground `drawn` metres above radius). Where
+## ground_at reads a kept disc from the rolled world, its shade patches too.
 func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
 	var d := dir.normalized()
+	if _ground != null and _kept(d) > 0.5:
+		return _ground.colour_at(ground_dir(dir), slope, patch_m, quad_m, drawn)
 	var ground := ground_at(d, slope, quad_m, drawn)
 	# A canyon's green floor is the oasis's green, linearised as the oasis kit
 	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
@@ -1032,17 +1111,23 @@ func _first_octaves(noise: FastNoiseLite, fewer: Array[FastNoiseLite], keep: int
 ## alone, the basin's shelf and deep floor; on plateau country its terraces
 ## (_terraces) and its top; on a range's mountains its ridged peaks; on open
 ## ground today's dunes on the dune seas (_plan_dunes, faded toward the wind
-## axis's poles as today's are), the plains' roll and a range's fans at its
-## foot, and a butte where one stands (_butte). The map's land fields are
-## sampled, and a butte or a canyon is asked only in a cell with one near. Written
+## axis's poles as today's are), the plains' roll, a range's fans at its foot
+## and its foothills (S_FOOTHILL, _foothill), and a butte where one stands
+## (_butte). Over a range's flanks, mountains
+## and foot alike, its spurs stand on that (PlanShapes.spur_rise: the higher of
+## the flank and each spur's ridge, falling at the flank's slope either side of
+## its line). The map's land fields are sampled, and a spur, a butte or a canyon
+## is asked only in a cell with one near. Written
 ## out in one function: this runs per height, and a GDScript call costs about
 ## what a noise lookup does. On a coarse chunk (`q`, its quads' metres) each at
 ## the detail a quad can show: the peaks' finer octaves left out, and the dunes,
-## the terraces, a cliff's face, a butte and a canyon's walls averaged over
-## SHAPE_QUADS quads (the detail by level note, above).
-func _planned_height(d: Vector3, q := 0.0) -> float:
+## the terraces, a cliff's face, a spur, a butte and a canyon's walls averaged
+## over SHAPE_QUADS quads (the detail by level note, above). With `sampled`
+## (0 or more) _fields already hold `d`'s sample, as this takes it, and `d` falls
+## in cell number `sampled` (_planned_ground's): it is not sampled again.
+func _planned_height(d: Vector3, q := 0.0, sampled := -1) -> float:
 	var f := _fields
-	var cell := _map.sample(d, f, WorldPlan.LAND_FIELDS)
+	var cell := sampled if sampled >= 0 else _map.sample(d, f, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
 	var ground := f[WorldPlan.S_BASE]
 	var shore := f[WorldPlan.S_SHORE]
 	if shore > 0.0:
@@ -1086,6 +1171,16 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 					fan *= smoothstep(0.0, MOUNTAIN_SHORE, shore)
 				if fan > 0.0:
 					ground += FAN_RISE * fan * _peak(d, q)
+			var hill := f[WorldPlan.S_FOOTHILL]
+			if hill > 0.0:
+				if mountain > FOOTHILL_FADE:
+					hill *= 1.0 - smoothstep(FOOTHILL_FADE, WorldPlan.MOUNTAINS_FROM, mountain)
+				if shore < WorldPlan.BEACH_WIDTH:
+					hill *= smoothstep(0.0, WorldPlan.BEACH_WIDTH, shore)
+				if plateau > 0.0:
+					hill *= 1.0 - smoothstep(0.0, WorldPlan.PLATEAU_FROM, plateau)
+				if hill > 0.0:
+					ground += hill * _foothill(d, q)
 			if plain > 0.0:
 				ground += PLAINS_ROLL * plain * _roll.get_noise_3dv(d * (radius / PLAINS_ROLL_WAVE))
 			if plateau > 0.0:
@@ -1096,6 +1191,8 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 					var first := top - _FIRST_TERRACE * (top - f[WorldPlan.S_BASE]) / (1.0 - plateau)
 					if first > ground:
 						ground = lerpf(ground, first, tower * smoothstep(0.0, TOWER_EASE, plateau))
+		if mountain > 0.0 and _near_kinds[cell] & _SPUR_NEAR != 0:
+			ground += plan.shapes.spur_rise(d, cell, SHAPE_QUADS * q)
 		if shore < CLIFF_LOOK and (mountain > 0.0 or plateau > 0.0):
 			ground = _cliff(d, f, ground, q)
 	var near := _near_kinds[cell]
@@ -1105,12 +1202,21 @@ func _planned_height(d: Vector3, q := 0.0) -> float:
 		ground = _butte(d, cell, f[WorldPlan.S_BASE], ground, q)
 	if near & _CANYON_NEAR == 0:
 		return ground
-	var c := plan.shapes.canyon_parts_at(d, cell)
+	var c := _canyon_parts(d, cell)
 	if c.x == INF:
 		return ground
 	if q > 0.0:
 		return minf(ground, c.z + _wall_mean(c.x - c.y, SHAPE_QUADS * q))
 	return minf(ground, c.z + PlanShapes.wall_rise(c.x - c.y))
+
+## plan.shapes.canyon_parts_at(d, cell), asked again only for a point or cell
+## other than the last's: it is pure, so the same to the bit.
+func _canyon_parts(d: Vector3, cell: int) -> Vector4:
+	if d != _parts_dir or cell != _parts_cell:
+		_parts = plan.shapes.canyon_parts_at(d, cell)
+		_parts_dir = d
+		_parts_cell = cell
+	return _parts
 
 ## A planned desert's `ground` at the unit direction `d` in cell number `cell`,
 ## a butte's cell, whose base is `base`, with the butte there if one reaches
@@ -1222,6 +1328,18 @@ func _terraces_mean(d: Vector3, t: float, top: float, span: float, q: float) -> 
 func _terrace_climb(d: Vector3, u: float) -> float:
 	var wander := clampf((_wander.get_noise_3dv(d * (radius / TERRACE_WANDER_WAVE)) + 1.0) * 0.5, 0.0, 1.0)
 	return u - TERRACE_WANDER * wander * (1.0 - u)
+
+## A planned desert's foothills' share of how tall they may stand at the unit
+## direction `d` (FOOTHILL_SWING), 0 to 1; on a coarse chunk (`q`, its quads'
+## metres) with only the octaves a quad can show.
+func _foothill(d: Vector3, q := 0.0) -> float:
+	var p := d * (radius / FOOTHILL_WAVE)
+	var n: float
+	if q > 0.0:
+		n = _first_octaves(_foothills, _foothills_fewer, _octaves_kept(FOOTHILL_WAVE, FOOTHILL_OCTAVES, q, false), p)
+	else:
+		n = _foothills.get_noise_3dv(p)
+	return clampf(0.5 + FOOTHILL_SWING * n, 0.0, 1.0)
 
 ## The mountains' ridged noise at the unit direction `d`, cubed, 0 to 1: 1 on
 ## its ridges. On a coarse chunk (`q`, its quads' metres) with only the octaves a
@@ -1367,6 +1485,85 @@ func _kept(d: Vector3) -> float:
 		return 0.0
 	return plan.keep_weight(d)
 
+## A kept disc's ground before any stamp at `dir` (`d`, it made unit): today's
+## desert, or where a tweak changed the radius the rolled world's (`_ground`) at
+## the same metres off.
+func _kept_height(dir: Vector3, d: Vector3, q: float) -> float:
+	if _ground != null:
+		return _ground.base_height_at(ground_dir(dir), q)
+	return _desert_height(d, _continents.get_noise_3dv(d * CONTINENT_SCALE), q)
+
+## The direction on the world as the seed rolled its size (ground_radius) the same
+## metres east and north of the nearest kept disc's place as `dir` (of any length)
+## is on this one: where a kept disc reads its ground (`_ground`). `dir` itself
+## where the radius is the rolled one, or the world keeps nothing.
+func ground_dir(dir: Vector3) -> Vector3:
+	if _ground == null:
+		return dir
+	var k := 0
+	var best := -INF
+	for n in _keep_places.size():
+		var dot := dir.dot(_keep_places[n])
+		if dot > best:
+			best = dot
+			k = n
+	var f := _keep_frames[k]
+	var m := metres_off(dir, f, radius)
+	return dir_off(m[0], m[1], f, ground_radius)
+
+## A kept disc's frame, from its place's (SystemDesign.frame_at, heading 0): its
+## up, east and north, each made exactly square to the others in 64-bit floats, nine
+## numbers in that order. metres_off and dir_off work in it, so each undoes the
+## other to 64-bit rounding, never a 32-bit vector's.
+static func kept_frame(frame: Basis) -> PackedFloat64Array:
+	var ux := float(frame.y.x)
+	var uy := float(frame.y.y)
+	var uz := float(frame.y.z)
+	var l := sqrt(ux * ux + uy * uy + uz * uz)
+	ux /= l
+	uy /= l
+	uz /= l
+	var ex := float(frame.x.x)
+	var ey := float(frame.x.y)
+	var ez := float(frame.x.z)
+	var along := ex * ux + ey * uy + ez * uz
+	ex -= along * ux
+	ey -= along * uy
+	ez -= along * uz
+	l = sqrt(ex * ex + ey * ey + ez * ez)
+	ex /= l
+	ey /= l
+	ez /= l
+	# frame_at's east is north x up, so north is up x east.
+	return PackedFloat64Array([ux, uy, uz, ex, ey, ez,
+		uy * ez - uz * ey, uz * ex - ux * ez, ux * ey - uy * ex])
+
+## The metres [east, north] of a kept disc's place (`f`, kept_frame) that the
+## direction `d` (of any length) lies on a world of `r`, along the great circle
+## from the place: dir_off's inverse.
+static func metres_off(d: Vector3, f: PackedFloat64Array, r: float) -> PackedFloat64Array:
+	var up := d.x * f[0] + d.y * f[1] + d.z * f[2]
+	var east := d.x * f[3] + d.y * f[4] + d.z * f[5]
+	var north := d.x * f[6] + d.y * f[7] + d.z * f[8]
+	var across := sqrt(east * east + north * north)
+	if across == 0.0:
+		return PackedFloat64Array([0.0, 0.0])
+	var metres := atan2(across, up) * r
+	return PackedFloat64Array([metres * east / across, metres * north / across])
+
+## The unit direction `east`, `north` metres from a kept disc's place (`f`,
+## kept_frame) on a world of `r`, along the great circle: PlaceDesign.local_dir's
+## point, worked out in 64-bit floats.
+static func dir_off(east: float, north: float, f: PackedFloat64Array, r: float) -> Vector3:
+	var metres := sqrt(east * east + north * north)
+	if metres == 0.0:
+		return Vector3(f[0], f[1], f[2])
+	var c := cos(metres / r)
+	var s := sin(metres / r) / metres
+	return Vector3(f[0] * c + (f[3] * east + f[6] * north) * s,
+		f[1] * c + (f[4] * east + f[7] * north) * s,
+		f[2] * c + (f[5] * east + f[8] * north) * s)
+
 ## How much of today's dunes stand on the plan's ground, from its fields `f`
 ## (a sample's). None stand on the gravel plains (S_DUNES at DUNES_FROM or
 ## under). They rise over a dune sea's edge, WorldPlan.DUNES_EDGE of S_DUNES
@@ -1398,20 +1595,22 @@ func _plan_dunes(f: PackedFloat64Array) -> float:
 ## radius if given) at its detail (_planned_height's), and leaving out bands
 ## narrower than BAND_QUADS quads: a canyon's walls all rock, a cliff's face, a
 ## terrace's riser and a butte's face to the ground round them, the lee faces'
-## dust to the sand.
-func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN) -> StringName:
-	var cell := _map.sample(d, out, WorldPlan.LAND_FIELDS)
+## dust to the sand. Its fields are sampled into _fields, as _planned_height's
+## are, so the heights it asks for read them there (its `sampled`).
+func _planned_ground(d: Vector3, q := 0.0, drawn := NAN) -> StringName:
+	var out := _fields
+	var cell := _map.sample(d, out, WorldPlan.LAND_FIELDS, WorldPlan.S_FOOTHILL)
 	# The ground's height (_planned_height), once it has been worked out.
 	var height := NAN if q <= 0.0 else drawn
 	if _near_kinds[cell] & _CANYON_NEAR != 0:
-		var c := plan.shapes.canyon_parts_at(d, cell)
+		var c := _canyon_parts(d, cell)
 		if c.x < INF:
 			var past := c.x - c.y
 			if past <= 0.0:
 				# The floor, or by a mouth the beach where it lies lower.
 				var floor_h := c.z
 				if floor_h - sea_level <= DAMP_LOOK:
-					floor_h = _planned_height(d) if is_nan(height) else height
+					floor_h = _planned_height(d, 0.0, cell) if is_nan(height) else height
 				if _damp(floor_h):
 					return &"damp"
 				# Green, but for a strip of sand at the walls' foot (left out
@@ -1422,14 +1621,14 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 			# The walls are the ground where the ground is their cut, the
 			# least of it and the land's.
 			if q > 0.0:
-				if _planned_height(d, q) == c.z + _wall_mean(past, SHAPE_QUADS * q):
+				if _planned_height(d, q, cell) == c.z + _wall_mean(past, SHAPE_QUADS * q):
 					if _WALL_RUN * minf(_WALL_RISER, WorldPlan.CANYON_WALL_LEDGE) < BAND_QUADS * q:
 						return &"rock"
 					var at := past / _WALL_RUN
 					return &"rock" if at - floorf(at) < _WALL_RISER else &"ground_high"
 			else:
 				var cut := c.z + PlanShapes.wall_rise(past)
-				height = _planned_height(d)
+				height = _planned_height(d, 0.0, cell)
 				if height == cut:
 					var step := past / (WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN)
 					return &"rock" if step - floorf(step) < 1.0 - WorldPlan.CANYON_WALL_LEDGE else &"ground_high"
@@ -1448,7 +1647,7 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 					if shore >= line - CLIFF_RUN and (q <= 0.0 or CLIFF_RUN >= BAND_QUADS * q):
 						return &"rock"
 					if is_nan(height):
-						height = _planned_height(d, q)
+						height = _planned_height(d, q, cell)
 					return &"damp" if _damp(height) else &"ground_low"
 		if not under and plateau >= WorldPlan.PLATEAU_FROM:
 			return _terrace_ground(d, plateau, q)
@@ -1456,7 +1655,7 @@ func _planned_ground(d: Vector3, out: PackedFloat64Array, q := 0.0, drawn := NAN
 			return &"rock"
 	if sea_level > -INF and absf(out[WorldPlan.S_BASE] - sea_level) <= DAMP_LOOK:
 		if is_nan(height):
-			height = _planned_height(d, q)
+			height = _planned_height(d, q, cell)
 		if _damp(height):
 			return &"damp"
 	var stand := _plan_dunes(out)

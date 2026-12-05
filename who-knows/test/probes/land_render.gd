@@ -117,8 +117,8 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[1] if args.size() > 1 else "all"
-	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases"]:
-		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases or all" % which)
+	if not which in ["all", "views", "flights", "sea", "butte", "haze", "haze30", "oases", "mountains", "lab", "labhead"]:
+		print("land    no set called %s: views, flights, sea, butte, haze, haze30, oases, mountains, lab or all" % which)
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
@@ -139,11 +139,25 @@ func _run() -> void:
 		await _butte_approach()
 	if which == "oases":
 		await _oases()
+	if which == "mountains":
+		await _mountain_views()
+	if which == "lab":
+		await _lab_views()
+	if which == "labhead":
+		await _lab_wall(_terrain.plan.lab_site, true)
 	if which == "haze":
 		await _haze_views()
 	if which == "haze30":
 		await _haze_views([300.0, 30.0], true)
-	await _contact_sheet()
+	if which == "lab":
+		var walk: Array[String] = []
+		var rest: Array[String] = []
+		for n in _taken:
+			(walk if n.begins_with("walk_") else rest).append(n)
+		await _contact_sheet(walk, "land_walk_sheet.png")
+		await _contact_sheet(rest, "land_lab_sheet.png")
+	else:
+		await _contact_sheet()
 	_let_go()
 	print("        the frame rate:")
 	for line in _readings:
@@ -429,17 +443,20 @@ func _canyon_views() -> void:
 func _wadoo_dir() -> Vector3:
 	return _sites(PlanSite.Kind.KEPT)[0].dir
 
+## Wadoo's pad is its own: places/oasis.json's "pad" "at", metres east and north
+## of the place.
+func _wadoo_pad() -> Vector3:
+	var oasis := _wadoo_dir()
+	var frame := SystemDesign.frame_at(oasis, 0.0)
+	var at: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/places/oasis.json"))["pad"]["at"]
+	return _off(_off(oasis, frame.x, float(at[0])), -frame.z, float(at[1]))
+
 ## From Wadoo's pad at eye height, toward the nearest range's spine (the one on
 ## its skyline).
 func _wadoo_view() -> void:
 	var p := _terrain.plan
 	var oasis := _wadoo_dir()
-	var frame := SystemDesign.frame_at(oasis, 0.0)
-	var east := frame.x
-	var north := -frame.z
-	# The pad is Wadoo's own: places/oasis.json's "pad" "at", metres east and north of the place.
-	var at: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/places/oasis.json"))["pad"]["at"]
-	var pad := _off(_off(oasis, east, float(at[0])), north, float(at[1]))
+	var pad := _wadoo_pad()
 	var spine := Vector3.ZERO
 	var near := INF
 	for rg: Dictionary in p.shapes.ranges:
@@ -452,6 +469,299 @@ func _wadoo_view() -> void:
 	print("wadoo   pad %.0f m off the oasis's middle (inside the kept disc: weight %.2f), nearest range spine %.1f km off, sun %.1f deg up at the pad%s" % [
 		pad.angle_to(oasis) * _planet.radius, p.keep_weight(pad), near / 1000.0, _sun_up(pad), ", relit" if relit else ""])
 	await _view("wadoo_pad_1.6m", pad, _terrain.height_at(pad) + EYE, spine, _terrain.height_at(spine) * 0.5, 30.0, relit)
+
+# --- the mountain country --------------------------------------------------------
+
+## Checkpoint 1 of the smaller WADIS spec: Wadoo's mountain from its pad and the
+## dunes the other way; a group's valley from 2 km up and its floor at eye height;
+## a pass looked through; a flank's spurs from the side; WADIS from 3 radii; and
+## Wadoo from 8 km up. Every spot comes from the plan. Where no candidate is lit
+## the view is relit (and its name says so).
+func _mountain_views() -> void:
+	var p := _terrain.plan
+	var oasis := _wadoo_dir()
+	var pad := _wadoo_pad()
+	var rg: Dictionary = p.shapes.ranges[p.mountain_range]
+	var spine: PackedVector3Array = rg.spine
+	var peak := spine[0]
+	var near := INF
+	for q in spine:
+		var m := oasis.angle_to(q) * _planet.radius
+		if m < near:
+			near = m
+			peak = q
+	var mt_h := _terrain.height_at(peak)
+	var relit := not (_lit(pad) and _lit(peak))
+	print("mount   Wadoo's range %d: nearest spine point %.1f km off, %.0f m over the radius, %.1f deg from the pad, sun %.1f deg up at the pad%s" % [
+		p.mountain_range, near / 1000.0, mt_h, rad_to_deg(pad.angle_to(peak)), _sun_up(pad), ", relit" if relit else ""])
+	await _view("wadoo_pad_mountain_1.6m", pad, _terrain.height_at(pad) + EYE, peak, mt_h * 0.5, 30.0, relit)
+	# The other way: due away from the mountain, 3 km out over the dunes.
+	var away := -_way(pad, peak)
+	var dunes := _off(pad, away, 3000.0)
+	await _view("wadoo_pad_dunes_1.6m", pad, _terrain.height_at(pad) + EYE, dunes, _terrain.height_at(dunes) + 40.0, 30.0, relit)
+	# A group's valley: the first range drawn beside another, with the lit stretch of
+	# the valley between them, else the first (relit).
+	var pick := _valley_pick()
+	if pick.is_empty():
+		_check(false, "a group with a valley between two ranges")
+	else:
+		var mid: Vector3 = pick["mid"]
+		var along: Vector3 = pick["along"]
+		var vrelit: bool = pick["relit"]
+		print("valley  group %d, range %d beside %d: the valley %.0f m wide at its pick, ground %.0f m over the radius, sun %.1f deg up%s" % [
+			pick["group"], pick["range"], pick["beside"], pick["width"], _terrain.height_at(mid), _sun_up(mid), ", relit" if vrelit else ""])
+		var cam := _off(mid, -along, 4000.0)
+		var to := _off(mid, along, 4000.0)
+		await _view("group_2km", cam, _h(cam) + 2000.0, to, _terrain.height_at(to), 40.0, vrelit)
+		await _view("valley_floor_1.6m", mid, _terrain.height_at(mid) + EYE, to, _terrain.height_at(to) + 200.0, 30.0, vrelit)
+	await _pass_view()
+	await _spur_view()
+	await _orbit()
+	var lo := _off(oasis, Vector3.ZERO, 0.0)
+	await _view("wadoo_low_orbit", lo, _terrain.height_at(lo) + 8000.0, peak, mt_h * 0.5, 8000.0, relit)
+
+## The valley between a range and the range of its group it was drawn beside: for
+## each such range, spine points every few, the valley's middle being the midpoint
+## of the spine point and the nearest point of the other spine. Returns {} if no
+## range has a neighbour; else the first lit pick (relit false), else the first.
+func _valley_pick() -> Dictionary:
+	var p := _terrain.plan
+	var first := {}
+	for n in p.shapes.ranges.size():
+		var rg: Dictionary = p.shapes.ranges[n]
+		var b: int = rg.beside
+		if b < 0:
+			continue
+		var spine: PackedVector3Array = rg.spine
+		var other: PackedVector3Array = p.shapes.ranges[b].spine
+		for i in range(2, spine.size() - 2, 3):
+			var s := spine[i]
+			var q := other[0]
+			for o in other:
+				if o.angle_to(s) < q.angle_to(s):
+					q = o
+			var mid := (s + q).normalized()
+			var along := _way(spine[i - 1], spine[i + 1])
+			var cand := {"range": n, "beside": b, "group": rg.group, "mid": mid, "along": along,
+				"width": s.angle_to(q) * _planet.radius, "relit": true}
+			if first.is_empty():
+				first = cand
+			if _lit(mid) and _lit(_off(mid, -along, 4000.0)) and _lit(_off(mid, along, 4000.0)):
+				cand["relit"] = false
+				return cand
+	return first
+
+## A pass looked through: 2 km over the ground 4 km to one side of the first pass
+## found with daylight on it, looking at the pass's low across the range.
+func _pass_view() -> void:
+	var p := _terrain.plan
+	var first := []
+	for n in p.shapes.ranges.size():
+		var rg: Dictionary = p.shapes.ranges[n]
+		var spine: PackedVector3Array = rg.spine
+		for i: int in rg.passes:
+			if i < 1 or i >= spine.size() - 1:
+				continue
+			var s := spine[i]
+			var side := s.cross(_way(spine[i - 1], spine[i + 1])).normalized()
+			var side_t := (side - s * side.dot(s)).normalized()
+			for sg: float in [1.0, -1.0]:
+				var w := side_t * sg
+				var cam := _off(s, -w, 4000.0)
+				var cand := [n, i, s, cam, w]
+				if first.is_empty():
+					first = cand
+				if _lit(s) and _lit(cam):
+					first = cand
+					first.append(false)
+					break
+			if first.size() > 5:
+				break
+		if first.size() > 5:
+			break
+	if first.is_empty():
+		_check(false, "a range with a pass")
+		return
+	var relit := first.size() < 6
+	var s: Vector3 = first[2]
+	var cam: Vector3 = first[3]
+	print("pass    range %d, spine point %d: the low %.0f m over the radius (the spine %.0f m), sun %.1f deg up%s" % [
+		first[0], first[1], _terrain.height_at(s), float(p.shapes.ranges[first[0]].height[first[1]]), _sun_up(s), ", relit" if relit else ""])
+	await _view("pass_2km", cam, _h(cam) + 2000.0, s, _terrain.height_at(s), 40.0, relit)
+
+## A flank's spurs from the side: the spur of the plan with the most reach that has
+## daylight on it, seen from 5 km back along its range and 1.5 km out from its
+## flank, 2 km over the ground, looking at its middle.
+func _spur_view() -> void:
+	var p := _terrain.plan
+	var best := {}
+	var best_score := -INF
+	for sp: Dictionary in p.shapes.spurs:
+		var path: PackedVector3Array = sp.path
+		var mid := path[path.size() / 2]
+		var rg: Dictionary = p.shapes.ranges[sp["range"]]
+		var spine: PackedVector3Array = rg.spine
+		var k: int = clampi(sp["from"], 1, spine.size() - 2)
+		var along := _way(spine[k - 1], spine[k + 1])
+		var cam := _off(_off(mid, -along, 5000.0), _way(mid, path[path.size() - 1]), 1500.0)
+		var lit := _lit(mid) and _lit(cam)
+		var score := float(sp["reach"]) + (100000.0 if lit else 0.0)
+		if score > best_score:
+			best_score = score
+			best = {"mid": mid, "cam": cam, "lit": lit, "sp": sp}
+	if best.is_empty():
+		_check(false, "a spur in the plan")
+		return
+	var mid: Vector3 = best["mid"]
+	var cam: Vector3 = best["cam"]
+	var relit: bool = not best["lit"]
+	var sp: Dictionary = best["sp"]
+	print("spur    of range %d, side %d, %d path points, reach %.0f m, crest %.0f m over the open ground, sun %.1f deg up%s" % [
+		sp["range"], sp["side"], (sp["path"] as PackedVector3Array).size(), float(sp["reach"]),
+		float((sp["height"] as PackedFloat32Array)[0]), _sun_up(mid), ", relit" if relit else ""])
+	await _view("spurs_2km", cam, _h(cam) + 2000.0, mid, _terrain.height_at(mid), 40.0, relit)
+
+# --- the lab's canyon (Checkpoint 2 of the smaller WADIS spec) --------------------
+
+## The walk's still every this many metres along it.
+const WALK_STILL_EVERY := 500.0
+## Each walk still looks at the walk's point this far ahead of it, m.
+const WALK_LOOK_AHEAD := 250.0
+## The walk's pace, m/s.
+const WALK_PACE := 4.0
+## The lab views stand this far out from the wall (the open floor's way), m, for the
+## view from above, and that high over the ground.
+const LAB_BACK := 450.0
+const LAB_UP := 300.0
+
+## The walk from Wadoo's kept disc's edge, on the bearing to the lab site's open
+## floor, to it (PlanReach.walk), a still every WALK_STILL_EVERY m facing along it; the
+## lab's wall from the open floor beside it and the canyon from LAB_UP m over it; and
+## the near oasis from 300 m and on foot. Every spot comes from the plan; a view with no
+## daylight on it is relit (and says so in its name).
+func _lab_views() -> void:
+	var p := _terrain.plan
+	var site := p.lab_site
+	if site == null or p.lab_canyon < 0:
+		_check(false, "lab: the plan has a lab site")
+		return
+	print("gives   %d: %s" % [p.gives.size(), " | ".join(p.gives)])
+	var wadoo := _wadoo_dir()
+	var keep: Dictionary = _planet.recipe.keeps[0]
+	var way := _way(wadoo, site.sky_centre)
+	var edge := (wadoo * cos(keep.radius / _planet.radius) + way * sin(keep.radius / _planet.radius)).normalized()
+	var route := PlanReach.walk(_terrain, edge, site.sky_centre)
+	_check(route.size() > 1, "lab: a walk from the kept disc's edge to the lab site")
+	if route.size() > 1:
+		await _walk_stills(route, edge, site)
+	await _lab_wall(site)
+	await _near_oasis_views()
+
+func _walk_stills(route: PackedVector3Array, edge: Vector3, site: PlanSite) -> void:
+	var at := PackedFloat32Array()
+	var run := 0.0
+	at.append(0.0)
+	for k in range(1, route.size()):
+		run += route[k - 1].angle_to(route[k]) * _planet.radius
+		at.append(run)
+	var straight := edge.angle_to(site.sky_centre) * _planet.radius
+	print("walk    from the disc's edge to the lab site: %.0f m for %.0f m straight (%.2f times), %.1f minutes at %.0f m/s, %d points; the site %.0f m from Wadoo's middle" % [
+		run, straight, run / straight, run / WALK_PACE / 60.0, WALK_PACE, route.size(), _wadoo_dir().angle_to(site.sky_centre) * _planet.radius])
+	# The point `m` metres along the walk, and the heading there (to the point LOOK_AHEAD on).
+	var stills: Array = []
+	var m := 0.0
+	while m <= run:
+		stills.append(m)
+		m += WALK_STILL_EVERY
+	var relit := false
+	for want: float in stills:
+		var here := _along_walk(route, at, want)
+		relit = relit or not (_lit(here) and _lit(_along_walk(route, at, minf(want + WALK_LOOK_AHEAD, run))))
+	for want: float in stills:
+		var here := _along_walk(route, at, want)
+		var ahead := _along_walk(route, at, minf(want + WALK_LOOK_AHEAD, run))
+		if want + WALK_LOOK_AHEAD > run:
+			ahead = _off(here, _way(_along_walk(route, at, maxf(run - WALK_LOOK_AHEAD, 0.0)), site.sky_centre), WALK_LOOK_AHEAD)
+		await _view("walk_%dm_1.6m" % int(want), here, _terrain.height_at(here) + EYE, ahead, _terrain.height_at(ahead) + EYE, 30.0, relit)
+
+## The route's point `m` metres along it, `at` being the metres at each point.
+func _along_walk(route: PackedVector3Array, at: PackedFloat32Array, m: float) -> Vector3:
+	for k in range(1, route.size()):
+		if at[k] >= m:
+			var t := inverse_lerp(at[k - 1], at[k], m)
+			return route[k - 1].slerp(route[k], clampf(t, 0.0, 1.0))
+	return route[-1]
+
+## The lab's wall from the open floor beside it at eye height, and the canyon from
+## LAB_UP m over the floor out from it, looking at the wall's middle.
+func _lab_wall(site: PlanSite, head_only := false) -> void:
+	var wall := site.dir
+	var floor_c := site.sky_centre
+	var out := _way(wall, floor_c)
+	var far := _off(wall, out, LAB_BACK)
+	var top := _terrain.height_at(wall) + site.wall_height * 0.5
+	var relit := not (_lit(wall) and _lit(floor_c) and _lit(far))
+	print("lab     site: wall %.0f m long, %.1f m high over the floor, floor %.0f m over the radius, open floor %.0f m from the wall's middle, sun %.1f deg up%s" % [
+		site.wall_from.angle_to(site.wall_to) * _planet.radius, site.wall_height, _terrain.height_at(wall),
+		wall.angle_to(floor_c) * _planet.radius, _sun_up(wall), ", relit" if relit else ""])
+	# The ground along the facing, from the eye out to 120 m: the plan's heights and the drawn ones.
+	var line := "lab     ground facing the wall, m out: "
+	for m in [0, 20, 35, 50, 70, 90, 120]:
+		var d := _off(floor_c, _way(floor_c, wall), float(m))
+		line += " %d: plan %.0f drawn %.0f;" % [m, _terrain.height_at(d), _surface.terrain.height_at(d)]
+	print(line)
+	# The wall is a climb, not a face: aim at where it tops out (the first ground 0.9 of its
+	# height over the floor, stepping on from its foot), not at its foot's mid-height.
+	var crest := wall
+	for m in range(0, 400, 5):
+		crest = _off(wall, -out, float(m))
+		if _terrain.height_at(crest) >= _terrain.height_at(wall) + 0.9 * site.wall_height:
+			break
+	await _view("lab_head_1.6m", floor_c, _terrain.height_at(floor_c) + EYE, crest, _terrain.height_at(crest), 30.0, relit)
+	if head_only:
+		var fwd := -_cam.global_basis.z
+		var up := _up(_cam.global_position)
+		print("lab     lab_head camera: pitch %.1f deg, the crest %.0f m off, %.2f of its facing along the wall's way, eye %.2f m over the ground" % [
+			rad_to_deg(asin(fwd.dot(up))), crest.angle_to(floor_c) * _planet.radius, fwd.dot(_way(floor_c, wall)) / maxf((fwd - up * fwd.dot(up)).length(), 0.001),
+			_gravity.altitude_at(_cam.global_position)])
+		return
+	await _view("lab_300m", far, _h(far) + LAB_UP, wall, top, 40.0, relit)
+
+## The near oasis (wild oasis 0): from 300 m, then on foot at the pool's edge.
+func _near_oasis_views() -> void:
+	var p := _terrain.plan
+	if p.wild.is_empty():
+		_check(false, "lab: a near oasis in the plan")
+		return
+	var id := StringName("wild_%s_0" % _planet.id)
+	var g := _world_place(id)
+	if g == null:
+		_check(false, "lab: the near oasis place %s" % id)
+		return
+	var o: Dictionary = p.wild[0]
+	var c := g.dir()
+	var back := _sun_way_at(c).rotated(c, deg_to_rad(SUN_ROUND))
+	var cam := _off(c, back, OASES_NEAR_UP * 2.0)
+	var relit := not (_lit(c) and _lit(cam))
+	var pool: TerrainStamp = null
+	for s: TerrainStamp in o.stamps:
+		if s.kind == TerrainStamp.Kind.BASIN:
+			pool = s
+	print("near    the near oasis %s: %.0f m from Wadoo, pool %.1f m, %d palms, sun %.1f deg up%s" % [
+		id, c.angle_to(_wadoo_dir()) * _planet.radius, pool.radius if pool != null else -1.0,
+		(o.layout.palms as Array).size(), _sun_up(c), ", RELIT" if relit else ""])
+	await _hold_at(_off(c, -back, SEAT_BACK), SEAT_OVER, back)
+	await _place_ready(id)
+	await _view("near_oasis_300m", cam, _h(cam) + OASES_NEAR_UP, c, _terrain.height_at(c), 40.0, relit)
+	var restore := _star_for(relit, c, _off(c, back, 100.0))
+	var palms: Array = o.layout.palms
+	var pm := Vector2.ZERO
+	for q: Array in palms:
+		pm += Vector2(q[0], q[1])
+	var away := -pm.normalized() if pm.length() > 1.0 else Vector2.RIGHT
+	var rim := pool.flat_radius(g.local_dir(away.x, away.y, _terrain.radius)) if pool != null else 6.0
+	await _afoot_view("near_oasis_1.6m" + _relit_tag(relit), g, away * (rim + 2.5), -away, 0.0, "at the near oasis's pool, looking across the water")
+	restore.call()
 
 # --- the haze --------------------------------------------------------------------
 
@@ -1342,10 +1652,11 @@ func _green_foot() -> void:
 ## land_sheet.png: every view taken, SHEET_COLUMNS across at half size, each
 ## with its name and the frame rate seated there, laid out and drawn by a
 ## viewport of its own.
-func _contact_sheet() -> void:
-	if _taken.is_empty():
+func _contact_sheet(names: Array[String] = [], file_name := "land_sheet.png") -> void:
+	var tiles: Array[String] = names if not names.is_empty() else _taken
+	if tiles.is_empty():
 		return
-	var rows := ceili(float(_taken.size()) / SHEET_COLUMNS)
+	var rows := ceili(float(tiles.size()) / SHEET_COLUMNS)
 	var sheet := SubViewport.new()
 	sheet.size = Vector2i(SHEET_TILE.x * SHEET_COLUMNS, SHEET_TILE.y * rows)
 	sheet.disable_3d = true
@@ -1354,8 +1665,8 @@ func _contact_sheet() -> void:
 	ground.color = Color(0.1, 0.1, 0.1)
 	ground.size = Vector2(sheet.size)
 	sheet.add_child(ground)
-	for k in _taken.size():
-		var name_k := _taken[k]
+	for k in tiles.size():
+		var name_k := tiles[k]
 		var at := Vector2(SHEET_TILE.x * (k % SHEET_COLUMNS), SHEET_TILE.y * (k / SHEET_COLUMNS))
 		var tile := TextureRect.new()
 		tile.texture = ImageTexture.create_from_image(_images[name_k])
@@ -1374,7 +1685,7 @@ func _contact_sheet() -> void:
 		sheet.add_child(label)
 	root.add_child(sheet)
 	await _frames(4)
-	var file := "%s/land_sheet.png" % _out
+	var file := "%s/%s" % [_out, file_name]
 	sheet.get_texture().get_image().save_png(file)
-	print("render  %s (%d views)" % [file, _taken.size()])
+	print("render  %s (%d views)" % [file, tiles.size()])
 	sheet.queue_free()

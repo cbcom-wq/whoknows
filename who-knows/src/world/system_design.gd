@@ -8,13 +8,14 @@ extends RefCounted
 ##
 ## {"seed": 1337, "bodies": {"p3": {"tweak": {...}, "stamps": [...], "places": [...]}}}
 ##
-## Tweak keys: name, radius, gravity, palette (a palette's name), archetype and
+## Tweak keys: name, radius (the rolled one is kept as ground_radius_m, which
+## a kept disc's ground is drawn on), gravity, palette (a palette's name), archetype and
 ## atmosphere (enum names). Stamp keys: id, kind (flatten / basin / mesa), lat +
 ## lon or place + at ([east, north] in that place's frame), radius, edge, level,
 ## raise, keep, floor, depth, height (a mesa's top over its level), ground.
 ## Place keys: id, name, lat, lon, heading, beacon.
 ## Plan keys (a desert only): the dials sea, seas, mountains, ranges, plateaus,
-## canyons, peak, oases and buttes; keep, a list of {place, radius, blend} discs that
+## canyons, peak, oases, buttes and open; keep, a list of {place, radius, blend} discs that
 ## keep today's ground; pins, a Dictionary of placement wishes for the plan.
 
 const DIR := "res://data/systems"
@@ -28,12 +29,13 @@ const BODY_KEYS: Array[String] = ["tweak", "stamps", "places", "plan"]
 ## A literal, since GDScript will not add arrays in a constant; a test holds it
 ## equal to PlanDials.NAMES + ["keep", "pins"].
 const PLAN_KEYS: Array[String] = ["sea", "seas", "mountains", "ranges", "plateaus", "canyons", "peak", "oases",
-	"buttes", "keep", "pins"]
+	"buttes", "open", "keep", "pins"]
 ## Each dial's allowed range in a file: the rolls' span, with 0 allowed for
 ## shares and counts.
-const PLAN_RANGES := {"sea": Vector2(0.0, 0.25), "seas": Vector2(0.0, 2.0), "mountains": Vector2(0.0, 0.15),
-	"ranges": Vector2(0.0, 5.0), "plateaus": Vector2(0.0, 0.30), "canyons": Vector2(0.0, 6.0),
-	"peak": Vector2(600.0, 2500.0), "oases": Vector2(0.0, 8.0), "buttes": Vector2(0.0, 6.0)}
+const PLAN_RANGES := {"sea": Vector2(0.0, 0.25), "seas": Vector2(0.0, 2.0), "mountains": Vector2(0.0, 0.40),
+	"ranges": Vector2(0.0, 8.0), "plateaus": Vector2(0.0, 0.30), "canyons": Vector2(0.0, 6.0),
+	"peak": Vector2(600.0, 3000.0), "oases": Vector2(0.0, 10.0), "buttes": Vector2(0.0, 6.0),
+	"open": Vector2(0.0, 0.5)}
 ## A stamp's kind as the file spells it.
 const KINDS := {"flatten": TerrainStamp.Kind.FLATTEN, "basin": TerrainStamp.Kind.BASIN,
 	"mesa": TerrainStamp.Kind.MESA}
@@ -111,6 +113,7 @@ func apply_to(recipe: WorldRecipe, body_id: StringName) -> void:
 	var tweak: Dictionary = _section(body_id, "tweak", {})
 	if tweak.has("name"):
 		recipe.name = str(tweak["name"])
+	recipe.ground_radius_m = recipe.radius_m
 	if tweak.has("radius"):
 		recipe.radius_m = float(tweak["radius"])
 	if tweak.has("gravity"):
@@ -124,6 +127,8 @@ func apply_to(recipe: WorldRecipe, body_id: StringName) -> void:
 	if tweak.has("atmosphere") and WorldRecipe.Atmosphere.has(str(tweak["atmosphere"])):
 		recipe.atmosphere = WorldRecipe.Atmosphere[str(tweak["atmosphere"])]
 	recipe.stamps.append_array(_stamps(body_id, recipe.radius_m, PackedStringArray()))
+	if recipe.ground_radius_m != recipe.radius_m:
+		recipe.ground_stamps.append_array(_stamps(body_id, recipe.ground_radius_m, PackedStringArray()))
 	var places := places_on(body_id)
 	for place in places:
 		recipe.pin_places[place.id] = place.dir()

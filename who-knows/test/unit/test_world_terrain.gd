@@ -694,20 +694,59 @@ static func _across_walls(t: WorldTerrain, n: int, i: int, metres: float) -> Arr
 		out.append([d, float(m)])
 	return out
 
+## The first [canyon, path point] of WADIS's canyons, canyon by canyon, whose
+## wall (out to half its run, past the floor's edge) shows both a rock riser and
+## a ground_high ledge at full detail, off any kept disc; [] if none does. The
+## ledges' look is read there, wherever on the world that is.
+static func _ledged_wall(t: WorldTerrain) -> Array:
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in range(1, path.size() - 1):
+			if t.plan.keep_weight(path[i]) > 0.0:
+				continue
+			var kinds := {}
+			for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+				if float(at[1]) > 0.0:
+					kinds[t.ground_at(at[0], 0.0)] = true
+			if kinds.has(&"rock") and kinds.has(&"ground_high"):
+				return [n, i]
+	return []
+
 func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 	# At full detail the walls climb in steps, risers twice as steep as the
 	# straight wall; averaged over a step's run (a coarse chunk's quad) they are
 	# the straight wall, never steeper than it by much (the wadis land spec §8.2;
 	# Checkpoint 1's sawtooth risers from 300 m).
 	var t := _wadis()
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := 4
-	for k in range(4, (c.path as PackedVector3Array).size() - 4):
-		if float(c.rim[k]) > float(c.rim[i]):
-			i = k
 	var q := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN
-	# Two steps out, under the rim (CANYON_DEPTH.x or more), where the walls are the ground.
-	var walk := _across_walls(t, 0, i, minf(2.0 * q, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.8))
+	# The point of any canyon with the tallest rim whose walk out (two steps,
+	# under the rim, CANYON_DEPTH.x or more, where the walls are the ground) runs
+	# straight across its wall: off a bend, where it would run along the floor
+	# (as at canyon 0's tallest rim on WADIS's land of 2026-12-01), and off any
+	# kept disc, where the kept ground, not the canyon's walls, is drawn.
+	var n := -1
+	var i := -1
+	for at in t.plan.shapes.canyons.size():
+		var path: PackedVector3Array = t.plan.shapes.canyons[at].path
+		var rims: PackedFloat32Array = t.plan.shapes.canyons[at].rim
+		for k in range(4, path.size() - 4):
+			if (n >= 0 and rims[k] <= float(t.plan.shapes.canyons[n].rim[i])) or t.plan.keep_weight(path[k]) > 0.0:
+				continue
+			var out := _across_walls(t, at, k, minf(2.0 * q, rims[k] * WorldPlan.CANYON_WALL_RUN * 0.8))
+			var straight := true
+			for e: Array in out:
+				var d: Vector3 = e[0]
+				var parts := t.plan.shapes.canyon_parts_at(d, t.plan.map.cell_number(d))
+				straight = straight and absf(parts.x - parts.y - float(e[1])) < 5.0
+			if straight:
+				n = at
+				i = k
+	assert_gt(n, -1, "a canyon point whose walk runs across its wall")
+	if n < 0:
+		return
+	var c: Dictionary = t.plan.shapes.canyons[n]
+	var walk := _across_walls(t, n, i, minf(2.0 * q, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.8))
 	var steepest := 0.0
 	var steepest_q := 0.0
 	for k in range(1, walk.size()):
@@ -715,8 +754,8 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 		var b: Vector3 = walk[k][0]
 		steepest = maxf(steepest, t.height_at(b) - t.height_at(a))
 		steepest_q = maxf(steepest_q, t.height_at(b, q) - t.height_at(a, q))
-	gut.p("canyon 0 at point %d (rim %.0f m): steepest metre %.2f m at full detail, %.2f m on quads of %.0f m" % [
-		i, float(c.rim[i]), steepest, steepest_q, q])
+	gut.p("canyon %d at point %d (rim %.0f m): steepest metre %.2f m at full detail, %.2f m on quads of %.0f m" % [
+		n, i, float(c.rim[i]), steepest, steepest_q, q])
 	var wall := 1.0 / WorldPlan.CANYON_WALL_RUN
 	assert_gt(steepest, wall * 1.8, "steps at full detail")
 	assert_lt(steepest_q, wall * 1.15, "their ramp on a coarse chunk")
@@ -724,7 +763,12 @@ func test_a_coarse_chunk_draws_a_canyon_s_stepped_walls_as_their_ramp():
 ## A sea cliff's face this tall or more, for the test below.
 const FACE_TALL := 30.0
 
-## A point on one of WADIS's plateau sea cliffs whose face is FACE_TALL or more,
+## A world whose plateau country meets the sea in cliffs (the recipe of seed 139, as
+## test_world_plan.gd's cliff tests have it): WADIS's plateaus meet no sea since
+## its design's dials (2026-12-01).
+const PLATEAU_CLIFF_SEED := 139
+
+## A point on one of `t`'s plateau sea cliffs whose face is FACE_TALL or more,
 ## and the way inland from it: [direction, inland tangent], or [] if none is
 ## found.
 func _sea_cliff(t: WorldTerrain) -> Array:
@@ -767,9 +811,9 @@ func test_a_coarse_chunk_draws_a_sheer_face_as_a_slope_a_quad_wide():
 	# On a chunk whose quads are q across it slopes over about q, never much
 	# steeper than its height over a quad, so it is never slats point-sampled
 	# from a 4 m face (Checkpoint 1's cliff coast from 1.2 km).
-	var t := _wadis()
+	var t := WorldTerrain.new(WorldRecipe.from_seed(PLATEAU_CLIFF_SEED))
 	var at := _sea_cliff(t)
-	assert_false(at.is_empty(), "a sea cliff on WADIS")
+	assert_false(at.is_empty(), "a plateau sea cliff on seed %d" % PLATEAU_CLIFF_SEED)
 	if at.is_empty():
 		return
 	var d: Vector3 = at[0]
@@ -793,6 +837,27 @@ func test_a_coarse_chunk_draws_a_sheer_face_as_a_slope_a_quad_wide():
 			face, steepest, steepest_q, q, face / q])
 		assert_gt(steepest, 4.0, "sheer at full detail")
 		assert_lt(steepest_q, face / q * 1.6, "a slope about a quad wide on quads of %.0f m" % q)
+
+## A spur's cross-section (PlanShapes.spur_rise: a ridge `over` metres over its
+## flank at its line, falling `fall` a metre either side of it) on a coarse
+## chunk is its mean over the quad across it, in closed form
+## (PlanShapes.ridge_mean), here against a mean of 4000 points; with no width
+## it is the ridge itself.
+func test_a_coarse_chunk_draws_a_spur_as_its_mean_across_a_quad():
+	for c: Array in [[0.0, 200.0, 0.6, 90.0], [150.0, 200.0, 0.6, 180.0], [300.0, 200.0, 0.6, 400.0],
+			[40.0, 80.0, 1.2, 720.0], [500.0, 100.0, 0.5, 90.0], [190.0, 100.0, 0.5, 40.0]]:
+		var x: float = c[0]
+		var over: float = c[1]
+		var fall: float = c[2]
+		var w: float = c[3]
+		var n := 4000
+		var sum := 0.0
+		for k in n:
+			var y := x - w * 0.5 + (k + 0.5) * w / n
+			sum += maxf(0.0, over - fall * absf(y))
+		assert_almost_eq(PlanShapes.ridge_mean(x, over, fall, w), sum / n, 0.002 * over, "%s" % [c])
+	assert_almost_eq(PlanShapes.ridge_mean(30.0, 200.0, 0.5, 0.0), 185.0, 1e-9, "no width: the ridge")
+	assert_eq(PlanShapes.ridge_mean(500.0, 200.0, 0.5, 0.0), 0.0, "no width: none past its foot")
 
 func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
 	# A dune's lee face (DUNE_LEE of DUNE_WAVE) is dust at full detail; on quads
@@ -819,13 +884,18 @@ func test_coarse_colours_leave_out_bands_narrower_than_their_quads_can_show():
 	assert_gt(float(dust_fine), dust_full * 0.8, "and on quads that can show them")
 	assert_eq(dust_coarse, 0, "none on quads that cannot")
 	# A canyon's walls: risers rock and ledges ground_high, each half a step's
-	# run; on quads over half that, all rock.
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := (c.path as PackedVector3Array).size() / 2
+	# run; on quads over half that, all rock. Read where a wall has a ledge.
+	var at_wall := _ledged_wall(t)
+	assert_eq(at_wall.size(), 2, "some canyon wall has a ground_high ledge at full detail")
+	if at_wall.size() != 2:
+		return
+	var n: int = at_wall[0]
+	var i: int = at_wall[1]
+	var c: Dictionary = t.plan.shapes.canyons[n]
 	var band := WorldPlan.CANYON_WALL_STEP * WorldPlan.CANYON_WALL_RUN * WorldPlan.CANYON_WALL_LEDGE
 	var kinds := {}
 	var kinds_q := {}
-	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+	for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
 		var d: Vector3 = at[0]
 		kinds[t.ground_at(d, 0.0)] = true
 		kinds_q[t.ground_at(d, 0.0, band / WorldTerrain.BAND_QUADS * 1.1)] = true
@@ -845,8 +915,36 @@ func test_a_coarse_height_keeps_within_the_ground_s_range():
 			var h := t.height_at(d, q)
 			assert_true(h >= t.lowest - 0.01 and h <= t.highest + 0.01, "%.1f m at a quad of %.0f m" % [h, q])
 
-## Green canyon floors (wadis land spec §9.1).
-const PINNED_HEIGHTS := [222.648, 275.984, 222.648, 275.563, 222.648, 275.86, 222.648, 276.102, 222.648, 275.526, 222.648, 275.981]
+## Green canyon floors (wadis land spec §9.1), pinned on WADIS's land as it
+## stands since its six ranges came to stand in groups (2026-12-01; re-pinned
+## twice that day, for the 27.5 km radius and then for the groups, each time
+## because the land moved the canyons): five picks on canyons 1 and 2, each
+## floor at its plan floor and each wall at that floor plus wall_rise of its
+## metres past the edge (40, and 40.17 at canyon 2's point 12). Re-pinned a
+## third time that day for the foothills and valleys: the five stand as they
+## were, and a sixth pick has come (its floor as low as the first's; 40 m past
+## its edge the ground stands under the wall's rise, so the point is the
+## ground's). Re-pinned 2026-12-03 for the valleys' floors drawn to their
+## width: the five stand as they were, and the sixth is gone again (its canyon
+## point no longer one of _dry_floors'). Re-pinned 2026-12-03 for Wadoo's
+## mountain (smaller WADIS spec §7), which moved the canyons: of WADIS's six dry
+## floor points (canyons 1 and 4) one is a pick, canyon 1's point 6, its floor
+## at its plan floor (86.023) and 40 m past its edge the ground's, under the
+## wall's rise (139.356). Re-pinned 2026-12-04 on six picks again, spread over
+## every third point of the green floors (_green_floors, the sea + 1 m floors
+## too) of canyons 0 to 3: each floor at its plan floor (-39.0, green), each
+## point 40 m past its edge its cut (floor plus wall_rise, rock) or the land
+## under that (-3.484, 11.219), or past canyon 2's short walls the land (-33.982).
+## Re-pinned 2026-12-04 for the lab's canyon (smaller WADIS spec §7), drawn last:
+## its two green floor points lengthen the list (112 to 114), so the picks' stride
+## moves, to [0, 3], [0, 60], [0, 117], [1, 21], [3, 6] and [3, 63], none on the lab
+## canyon; each floor at its plan floor (-39.0), 40 m past its edge the land or the
+## cut. With the lab canyon left out, the old picks give the old pins to the mm.
+## Re-pinned 2026-12-04 for the lab's site (Task 10): its canyon moved to the gap
+## beside the one facing Wadoo, hidden from the pad, and has one green floor point,
+## not two (113), so the picks are [0, 3], [0, 57], [0, 114], [1, 18], [3, 3] and
+## [3, 60], none on the lab canyon. The last pins' picks give the last pins to the mm.
+const PINNED_HEIGHTS := [-39.0, 14.259, -39.0, -3.484, -39.0, 14.874, -39.0, -4.727, -39.0, 14.333, -39.0, 14.332]
 
 ## Each path point of WADIS's canyons whose floor is wide and lies clear of the
 ## sea's damp band: [canyon, point, the point's direction].
@@ -879,7 +977,7 @@ func test_a_canyon_floor_is_green():
 			wrong += 1
 	gut.p("%d floor points on %d canyons: %d grass, %d not" % [green + wrong, seen.size(), green, wrong])
 	assert_gt(seen.size(), 1, "canyons with a dry, wide floor")
-	assert_gt(green, 20)
+	assert_gt(green, 5)
 	assert_eq(wrong, 0, "floor points not grass")
 	# Its colour is a green, not the sand's.
 	var d0: Vector3 = floors[0][2]
@@ -911,7 +1009,7 @@ func test_the_floor_meets_the_walls_in_sand():
 		sand += 1 if t.ground_at(edge, 0.0) == &"ground_low" else 0
 		middle += 1 if t.ground_at(f[2], 0.0) == WorldTerrain.CANYON_GREEN else 0
 	gut.p("%d edge points: %d sand; %d centres green" % [checked, sand, middle])
-	assert_gt(checked, 20)
+	assert_gt(checked, 5)
 	assert_eq(sand, checked, "edge points not sand")
 	assert_eq(middle, checked, "centres not green")
 	# On a coarse chunk whose band rule leaves the strip out, the floor is green to the wall's foot.
@@ -947,20 +1045,44 @@ func test_a_canyon_mouth_on_the_beach_stays_damp():
 
 func test_the_walls_keep_their_colours():
 	var t := _wadis()
-	var c: Dictionary = t.plan.shapes.canyons[0]
-	var i := (c.path as PackedVector3Array).size() / 2
+	var at_wall := _ledged_wall(t)
+	assert_eq(at_wall.size(), 2, "some canyon wall has a ground_high ledge at full detail")
+	if at_wall.size() != 2:
+		return
+	var n: int = at_wall[0]
+	var i: int = at_wall[1]
+	var c: Dictionary = t.plan.shapes.canyons[n]
 	var kinds := {}
-	for at: Array in _across_walls(t, 0, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
+	for at: Array in _across_walls(t, n, i, float(c.rim[i]) * WorldPlan.CANYON_WALL_RUN * 0.5):
 		if float(at[1]) > 0.0:
 			kinds[t.ground_at(at[0], 0.0)] = true
 	gut.p("canyon wall colours: %s" % [kinds.keys()])
 	assert_true(kinds.has(&"rock") and kinds.has(&"ground_high"))
 	assert_false(kinds.has(WorldTerrain.CANYON_GREEN), "no green on the walls")
 
+## Each path point of WADIS's canyons whose floor is wide and green (over the
+## sea's damp band, DAMP_BAND.y, by 0.3 m more): [canyon, point, the point's
+## direction]. A floor 1 m over the sea, as a canyon that heads on low ground
+## has its whole length, is one.
+func _green_floors(t: WorldTerrain) -> Array:
+	var out := []
+	for n in t.plan.shapes.canyons.size():
+		var c: Dictionary = t.plan.shapes.canyons[n]
+		var path: PackedVector3Array = c.path
+		for i in range(3, path.size() - 2, 3):
+			if float(c.half_floor[i]) > WorldTerrain.CANYON_FLOOR_SAND * 3.0 					and float(c.floor[i]) - t.plan.sea_level > WorldTerrain.DAMP_BAND.y + 0.3:
+				out.append([n, i, path[i]])
+	return out
+
 func test_heights_are_unchanged():
 	var t := _wadis()
 	var got := []
-	for f: Array in _dry_floors(t).filter(func(f): return f[1] % 3 == 0).slice(0, 6):
+	var floors := _green_floors(t)
+	var picks := []
+	for k in mini(6, floors.size()):
+		picks.append(floors[k * floors.size() / mini(6, floors.size())])
+	gut.p("PICKS %s" % [picks.map(func(f): return [f[0], f[1]])])
+	for f: Array in picks:
 		got.append(snappedf(t.height_at(f[2]), 0.001))
 		got.append(snappedf(t.height_at(_across(t, f[0], f[1], float(t.plan.shapes.canyons[f[0]].half_floor[f[1]]) + 40.0)), 0.001))
 	gut.p("PIN %s" % [got])

@@ -73,6 +73,31 @@ func test_groves_keep_out_of_the_wild_oases():
 			for o: Dictionary in t.plan.wild:
 				assert_gt(d.angle_to((o.place as PlaceDesign).dir()) * t.radius, 50.0)
 
+## The lab's canyon (smaller WADIS spec §7) ends in a dry basin, no beach: its floor
+## is green as every canyon's, and its groves stand on it, the same every time.
+func test_the_lab_canyon_with_no_beach_grows_groves_on_its_floor():
+	var t := WorldTerrain.new(_wadis())
+	var p := t.plan
+	assert_gt(p.lab_canyon, -1, "WADIS has the lab's canyon")
+	if p.lab_canyon < 0:
+		return
+	assert_eq(p.shapes.canyons[p.lab_canyon].mouth, &"basin")
+	var made := CanyonGrove.make(p, p.lab_canyon, _wadis().seed, t)
+	var again := CanyonGrove.make(p, p.lab_canyon, _wadis().seed, t)
+	assert_eq(made.size(), again.size())
+	assert_eq(made.map(func(g): return g.layout), again.map(func(g): return g.layout))
+	assert_eq(made.size(), p.groves.filter(func(g): return g.canyon == p.lab_canyon).size(), "the plan's groves")
+	gut.p("%d groves on the lab canyon" % made.size())
+	assert_gt(made.size(), 0, "groves on its green floor")
+	for g: Dictionary in made:
+		var place: PlaceDesign = g.place
+		for palm: Array in g.layout.palms:
+			var d := place.local_dir(float(palm[0]), float(palm[1]), t.radius)
+			var parts := p.shapes.canyon_parts_at(d, p.map.cell_number(d))
+			assert_lt(parts.x, parts.y, "%s's palm on the floor" % place.id)
+			var ground := t.ground_at(d, 0.0)
+			assert_true(ground == WorldTerrain.CANYON_GREEN or ground == &"ground_low", "%s's palm reads %s" % [place.id, ground])
+
 func test_groves_add_no_terrain_stamps():
 	var p := _wadis().plan()
 	assert_eq(p.stamps.size(), p.wild.size() * 4)

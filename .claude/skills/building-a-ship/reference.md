@@ -1056,7 +1056,7 @@ thrust over weight here (INF outside a well); under 1.0 the HUD says `TOO HEAVY 
 | What | Value | Where |
 |---|---|---|
 | States | FLYING, TOUCHING, LANDED | `LandingMonitor.State` |
-| Hard landing | closing speed over 4 m/s is a toast and a thud, with **no damage** | `HARD_LANDING` |
+| Hard landing | closing speed over 4 m/s is a toast and a thud, with **no damage**. The closing speed is the larger of the last two ticks' (the solver may take it off a step before the contact is reported) | `HARD_LANDING`, static `closing_speed(last, before, up)` |
 | Settling | LANDED after `SETTLE_TIME` 1 s under `SETTLE_SPEED` 0.5 m/s and `SETTLE_SPIN` 0.1 rad/s; touching at more than `MAX_TILT` 25° reads `Uneven ground` and does not settle | constants |
 | Contact lost | `LIFT_GRACE` 0.25 s of grace before TOUCHING falls back to FLYING | `LIFT_GRACE` |
 | LANDED | the hull is frozen `FREEZE_MODE_STATIC`. You leave it only by translating (Ruling 2): a frozen hull may report no contacts | `_set_state` |

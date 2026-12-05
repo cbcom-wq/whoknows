@@ -49,11 +49,23 @@ func _init(p_fields: int) -> void:
 	var shared := {}
 	for face in CubeSphere.FACES:
 		var axes: Array = CubeSphere.AXES[face]
+		var a0: Vector3 = axes[0]
+		var a1: Vector3 = axes[1]
+		var a2: Vector3 = axes[2]
 		for j in SIDE:
 			var v := -1.0 + j * 2.0 / CELLS
 			for i in SIDE:
 				var k := (face * SIDE + j) * SIDE + i
-				_dirs[k] = CubeSphere.direction(face, -1.0 + i * 2.0 / CELLS, v)
+				# CubeSphere.direction(face, u, v), written out: it runs for
+				# every corner of every plan.
+				var q := a0 + a1 * (-1.0 + i * 2.0 / CELLS) + a2 * v
+				var x2 := q.x * q.x
+				var y2 := q.y * q.y
+				var z2 := q.z * q.z
+				_dirs[k] = Vector3(
+					q.x * sqrt(maxf(0.0, 1.0 - y2 * 0.5 - z2 * 0.5 + y2 * z2 / 3.0)),
+					q.y * sqrt(maxf(0.0, 1.0 - z2 * 0.5 - x2 * 0.5 + z2 * x2 / 3.0)),
+					q.z * sqrt(maxf(0.0, 1.0 - x2 * 0.5 - y2 * 0.5 + x2 * y2 / 3.0)))
 				if i == 0 or j == 0 or i == CELLS or j == CELLS:
 					var p := Vector3i(axes[0] * CELLS + axes[1] * (2 * i - CELLS) + axes[2] * (2 * j - CELLS))
 					if not shared.has(p):
@@ -78,6 +90,43 @@ func set_corner(field: int, face: int, i: int, j: int, value: float) -> void:
 			_values[c * fields + field] = value
 	else:
 		_values[k * fields + field] = value
+
+## Sets `field` at each corner k of `which`, from values[k], and at every copy
+## of it, as set_corner would one corner at a time; or with `add`, adds values[k]
+## to what is there (the k's own, on a face's edge). Each k in `which` stands for
+## its copies (one of them, never two).
+func set_at(field: int, which: PackedInt32Array, values: PackedFloat32Array, add := false) -> void:
+	for k in which:
+		var i := k % SIDE
+		var j := (k / SIDE) % SIDE
+		var at := k * fields + field
+		var value: float = _values[at] + values[k] if add else values[k]
+		if i == 0 or j == 0 or i == CELLS or j == CELLS:
+			for c: int in _copies[k]:
+				_values[c * fields + field] = value
+		else:
+			_values[at] = value
+
+## Sets `field` at every corner from `values` (by k), as set_corner would one
+## corner at a time in k's order: a corner on a face's edge takes, at every
+## copy, the value of its last copy's k. In one go, for a field worked out at
+## every corner.
+func set_field(field: int, values: PackedFloat32Array) -> void:
+	var k := 0
+	for face in CubeSphere.FACES:
+		for j in SIDE:
+			var row_edge := j == 0 or j == CELLS
+			for i in SIDE:
+				if row_edge or i == 0 or i == CELLS:
+					for c: int in _copies[k]:
+						_values[c * fields + field] = values[k]
+				else:
+					_values[k * fields + field] = values[k]
+				k += 1
+
+## Every corner's direction (corner_dir), by k: a copy.
+func corner_dirs() -> PackedVector3Array:
+	return _dirs.duplicate()
 
 func corner(field: int, face: int, i: int, j: int) -> float:
 	return _values[((face * SIDE + j) * SIDE + i) * fields + field]
@@ -126,10 +175,11 @@ func held(field: int, over: int, dir: Vector3) -> float:
 	return sum / weight if weight > 0.0 else NAN
 
 ## Every field at `dir` into `out` (fields long), each as at() gives it, to the
-## bit, or only the first `count` of them, and gives back the number of the
-## cell it falls in (as cell_number does). Where it falls (_locate) and the
-## blend are written out here, since this runs per height.
-func sample(dir: Vector3, out: PackedFloat64Array, count := -1) -> int:
+## bit, or only the first `count` of them and field `also` too if given, and
+## gives back the number of the cell it falls in (as cell_number does). Where it
+## falls (_locate) and the blend are written out here, since this runs per
+## height.
+func sample(dir: Vector3, out: PackedFloat64Array, count := -1, also := -1) -> int:
 	# _locate(dir), written out.
 	var d := dir.normalized()
 	var ax := absf(d.x)
@@ -186,6 +236,17 @@ func sample(dir: Vector3, out: PackedFloat64Array, count := -1) -> int:
 			var s := a * w00 + e * w10 + g * w01 + h * w11
 			out[f] = s if s == s else INF   # as in at()
 		k += 1
+	if also >= 0:
+		k = ((face * SIDE + iy) * SIDE + ix) * stride + also
+		var a := values[k]
+		var e := values[k + stride]
+		var g := values[k + up]
+		var h := values[k + over]
+		if a == e and a == g and a == h:
+			out[also] = a
+		else:
+			var s := a * w00 + e * w10 + g * w01 + h * w11
+			out[also] = s if s == s else INF
 	return (face * CELLS + iy) * CELLS + ix
 
 ## The number of the cell `dir` falls in, (face * CELLS + j) * CELLS + i: as
@@ -198,6 +259,23 @@ func cell_number(dir: Vector3) -> int:
 ## The cell `dir` falls in: the quadtree's node at PLAN_DEPTH.
 func cell_of(dir: Vector3) -> Vector4i:
 	return CubeSphere.key_for(dir, PLAN_DEPTH)
+
+## How far inside its cell's edges, in cells, a direction lies for cell_number's
+## closed form to give cell_of's cell for certain: the two place a direction
+## within 1e-5 of a cell of each other (8.3e-6 at worst over 400,000 directions,
+## 2026-12-03), so this is a hundred times that.
+const CELL_CLEAR := 1e-3
+
+## The number of the cell `dir` falls in, cell_of's to the bit (as
+## PlanShapes.cell_index numbers it), at about cell_number's cost: its closed form
+## where `dir` lies CELL_CLEAR or more inside its cell's edges, else cell_of's
+## own. For what must stay as cell_of left it and is asked often (CanyonGrove's
+## palms).
+func cell_of_number(dir: Vector3) -> int:
+	var at := _locate(dir)
+	if at.y >= CELL_CLEAR and at.y <= 1.0 - CELL_CLEAR and at.z >= CELL_CLEAR and at.z <= 1.0 - CELL_CLEAR:
+		return _number(int(at.x))
+	return PlanShapes.cell_index(cell_of(dir))
 
 ## The four cells that share an edge with `cell`, across a face's edge too.
 func neighbours(cell: Vector4i) -> Array[Vector4i]:
@@ -252,6 +330,10 @@ func set_bounds(low: PackedFloat32Array, high: PackedFloat32Array) -> void:
 					_high[at] = maxf(maxf(_high[a], _high[a + 1]), maxf(_high[b], _high[b + 1]))
 					at += 1
 
+## True once set_bounds has run.
+func has_bounds() -> bool:
+	return not _low.is_empty()
+
 ## Vector2(least, most) height under the quadtree node `key`: its cell's at
 ## PLAN_DEPTH or deeper, else over all the cells under it. After set_bounds.
 func bounds_of(key: Vector4i) -> Vector2:
@@ -292,6 +374,28 @@ func cell_range(field: int, low: PackedFloat32Array, high: PackedFloat32Array, p
 					corner += 1
 				low[cell] = minf(minf(a, b), minf(c, e)) - by
 				high[cell] = maxf(maxf(a, b), maxf(c, e)) + by
+				k += fields
+				cell += 1
+
+## Fills `out`, one per cell in set_bounds' order, with the least (`most`
+## false) or the most of `field` over each cell's four corners: one side of
+## cell_range, for a caller that needs only that.
+func cell_side(field: int, out: PackedFloat32Array, most: bool) -> void:
+	out.resize(CubeSphere.FACES * CELLS * CELLS)
+	var up := SIDE * fields
+	var cell := 0
+	for face in CubeSphere.FACES:
+		for j in CELLS:
+			var k := ((face * SIDE + j) * SIDE) * fields + field
+			for i in CELLS:
+				var a := _values[k]
+				var b := _values[k + fields]
+				var c := _values[k + up]
+				var e := _values[k + up + fields]
+				if most:
+					out[cell] = maxf(maxf(a, b), maxf(c, e))
+				else:
+					out[cell] = minf(minf(a, b), minf(c, e))
 				k += fields
 				cell += 1
 

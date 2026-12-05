@@ -11,18 +11,21 @@ var plan: WorldPlan
 func _init(p_plan: WorldPlan) -> void:
 	plan = p_plan
 
-## The map's base, shore, dunes, mountain and plateau fields by corner (by k),
-## indexed by field; the others are empty.
+## The map's base, shore, dunes, mountain, plateau, foothill and lift fields by
+## corner (by k), indexed by field; the others are empty.
 static func corner_values(map: PlanMap) -> Array[PackedFloat32Array]:
 	var out: Array[PackedFloat32Array] = []
 	out.resize(WorldPlan.S_SIZE)
-	for field in [WorldPlan.S_BASE, WorldPlan.S_SHORE, WorldPlan.S_DUNES, WorldPlan.S_MOUNTAIN, WorldPlan.S_PLATEAU]:
+	for field in [WorldPlan.S_BASE, WorldPlan.S_SHORE, WorldPlan.S_DUNES, WorldPlan.S_MOUNTAIN, WorldPlan.S_PLATEAU,
+			WorldPlan.S_FOOTHILL, WorldPlan.S_LIFT]:
 		out[field] = map.values_of(field)
 	return out
 
 ## Sets the map's bounds (§5.4 step 8, §8.3): by cell, the base's corners' least
 ## less, and most plus, the most DETAIL_REACH of every land a corner's fields
-## allow (a sea corner, or a mountain's, counts the open ground too); under it,
+## allow (a sea corner, or a mountain's, counts the open ground too); over it,
+## the most any spur listed near the cell stands over its flank, and the most
+## foothills may stand at any of its corners (S_FOOTHILL); under it,
 ## the lowest floor of any canyon listed near the cell; up to a plateau's top
 ## and its DETAIL_REACH in every cell with plateau country; up to a butte's top
 ## and the most DETAIL_REACH of the land at the cell's corners in every cell the
@@ -57,14 +60,29 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 	var high := PackedFloat32Array()
 	plan.map.cell_range(WorldPlan.S_BASE, low, high, reach)
 	plan.shapes.lower_by_canyons(low)
-	# A plateau stands at its top to the water's edge, whose corners stay at sea
+	# A spur stands on its flank's ground, at most its crest's most over it.
+	var spur_top := PackedFloat32Array()
+	spur_top.resize(high.size())
+	spur_top.fill(0.0)
+	for s: Dictionary in plan.shapes.spurs:
+		var most: float = Array(s.over).max()
+		for c: int in s.cells:
+			spur_top[c] = maxf(spur_top[c], most)
+	for s: Dictionary in plan.shapes.spurs:
+		for c: int in s.cells:
+			high[c] += spur_top[c]
+			spur_top[c] = 0.0
+	# Foothills stand on the ground under them, at most S_FOOTHILL over it. A
+	# plateau stands at its top to the water's edge, whose corners stay at sea
 	# level (the cliff's foot): up to the top in every cell with plateau country.
-	var least := PackedFloat32Array()
 	var tops := PackedFloat32Array()
-	plan.map.cell_range(WorldPlan.S_PLATEAU_TOP, least, tops)
+	plan.map.cell_side(WorldPlan.S_PLATEAU_TOP, tops, true)
 	var weights := PackedFloat32Array()
-	plan.map.cell_range(WorldPlan.S_PLATEAU, least, weights)
+	plan.map.cell_side(WorldPlan.S_PLATEAU, weights, true)
+	var hills := PackedFloat32Array()
+	plan.map.cell_side(WorldPlan.S_FOOTHILL, hills, true)
 	for c in high.size():
+		high[c] += hills[c]
 		if weights[c] >= WorldPlan.PLATEAU_FROM:
 			high[c] = maxf(high[c], tops[c] + plateau_reach)
 	var up := PlanMap.SIDE
@@ -74,8 +92,7 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 			high[c] = maxf(high[c], b.top + maxf(maxf(reach[k], reach[k + 1]), maxf(reach[k + up], reach[k + up + 1])))
 	if plan.sea_level > -INF:
 		var wet := PackedFloat32Array()
-		var spare := PackedFloat32Array()
-		plan.map.cell_range(WorldPlan.S_SHORE, wet, spare)
+		plan.map.cell_side(WorldPlan.S_SHORE, wet, false)
 		var bay := WorldTerrain.bay_depth(recipe.radius_m)
 		for c in wet.size():
 			if wet[c] < 0.0:
@@ -90,7 +107,8 @@ func set_bounds(recipe: WorldRecipe, dirs: PackedVector3Array, cv: Array[PackedF
 
 ## Widens the bounds of every cell within `keep`'s radius and blend (those
 ## _clear_of_keeps says are not clear), found by a flood from its place, to
-## KEPT_LOW and KEPT_HIGH.
+## KEPT_LOW and KEPT_HIGH. The edge it reaches by is meant in cells: a cell's
+## reach from its middle.
 func _widen_to_kept(keep: Dictionary, dirs: PackedVector3Array, low: PackedFloat32Array,
 		high: PackedFloat32Array) -> void:
 	var radius := plan.shapes.radius_m

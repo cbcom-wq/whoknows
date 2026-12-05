@@ -19,7 +19,8 @@ extends RefCounted
 ## big stones in a cluster's heart and the small round it (Task 7b, the
 ## owner's word at Checkpoint B: fewer, in clusters); on a desert most on the
 ## talus below the mesas and towers (WorldTerrain.in_talus), in larger,
-## closer clusters, and few on the dunes. The grass is a shade of the
+## closer clusters, and few on the dunes; none within WorldPlan.LAB_CLEAR of
+## the lab's site (the smaller WADIS spec §7). The grass is a shade of the
 ## palette's `grass`, on sand (`ground_low` and `dust`) and, in OasisPalette's green,
 ## on a canyon's green floor (`canyon_green`), linearised as the oasis kit's are.
 ##
@@ -185,6 +186,12 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 	var base: Color = terrain.palette[&"boulder"]
 	var noise := _cluster_noise(terrain)
 	var stamped := not terrain.stamps.is_empty()
+	# Off the lab's site by WorldPlan.LAB_CLEAR (the smaller WADIS spec §7),
+	# the biggest stone's width and all: none nearer its middle than lab_cos.
+	var lab := terrain.plan.lab_site if terrain.plan != null else null
+	var lab_cos := 2.0
+	if lab != null:
+		lab_cos = cos((lab.radius + WorldPlan.LAB_CLEAR + BOULDER_SIZE.y) / terrain.radius)
 	for n in _count(rng, area * most / 100.0):
 		# Every roll is made, kept or not, so one stone never moves the next.
 		var u := rng.randf()
@@ -201,6 +208,8 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 		# On a stamp's flat part (and its margin) nothing lies; every roll is
 		# already made, so the stones elsewhere are the same as ever.
 		if stamped and terrain.stamp_clear(dir):
+			continue
+		if lab != null and dir.dot(lab.dir) > lab_cos:
 			continue
 		var talus := desert and terrain.in_talus(dir)
 		var heart := (BOULDER_TALUS if talus else DESERT_BOULDERS) if desert else BOULDERS_PER_100M2

@@ -25,6 +25,20 @@ func test_a_gentle_touchdown_is_not_hard():
 	var s := LandingMonitor.step(_s(LandingMonitor.State.FLYING), _i({closing = 4.0}), 0.016)
 	assert_eq(s.hard, 0.0)
 
+## The closing speed a touchdown is judged by is the larger of the last two
+## ticks' (closing_speed): the solver may take the speed off over two steps,
+## the first before the contact is reported (a 6.2 m/s drop on p7, 2026-12-03:
+## 6.2, then 3.6, then 1.2 m/s, touching only at the last).
+func test_the_closing_speed_is_the_larger_of_the_last_two_ticks():
+	var up := Vector3.UP
+	assert_almost_eq(LandingMonitor.closing_speed(Vector3(0, -3.6, 0), Vector3(0, -6.2, 0), up), 6.2, 1e-5, "taken off over two steps")
+	assert_almost_eq(LandingMonitor.closing_speed(Vector3(0, -5.0, 0), Vector3(0, -1.0, 0), up), 5.0, 1e-5, "the last tick's")
+	assert_almost_eq(LandingMonitor.closing_speed(Vector3(0, 2.0, 0), Vector3(0, 1.0, 0), up), -1.0, 1e-5,
+		"rising both ticks: the slower rise")
+	var s := LandingMonitor.step(_s(LandingMonitor.State.FLYING),
+		_i({closing = LandingMonitor.closing_speed(Vector3(0, -3.6, 0), Vector3(0, -6.2, 0), up)}), 0.016)
+	assert_gt(s.hard, LandingMonitor.HARD_LANDING, "a hard touchdown")
+
 func test_no_contact_keeps_flying():
 	var s := LandingMonitor.step(_s(LandingMonitor.State.FLYING), _i({touching = false}), 0.016)
 	assert_eq(s.state, LandingMonitor.State.FLYING)

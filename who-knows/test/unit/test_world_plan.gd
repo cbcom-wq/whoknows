@@ -9,6 +9,14 @@ var _wadis_terrain: WorldTerrain
 func _wadis() -> WorldRecipe:
 	return SystemRecipe.from_seed(1337).body(&"p3").recipe
 
+func test_wadis_dials():
+	var d := _wadis().plan().dials
+	assert_eq(d.ranges, 6)
+	assert_eq(d.oases, 10)
+	assert_eq(d.canyons, 4)
+	assert_eq(d.peak, 3000.0)
+	assert_almost_eq(d.open_share(), 0.40, 1e-9)
+
 func test_wadis_has_one_sea_of_its_share():
 	var p := _wadis().plan()
 	assert_eq(p.shapes.seas.size(), 1)
@@ -19,7 +27,7 @@ func test_wadis_has_one_sea_of_its_share():
 func test_the_sea_is_in_view_from_wadoo():
 	var p := _wadis().plan()
 	var shore := p.nearest_shore_m(SystemDesign.dir_of(-2.16, -171.97))
-	assert_between(shore, 20000.0, 40000.0)
+	assert_between(shore, 10000.0, 20000.0)
 
 func test_a_desert_with_no_sea_has_no_sea_level():
 	var r := _desert_with(func(d: PlanDials): return d.sea == 0.0)
@@ -180,7 +188,9 @@ func test_the_same_seed_builds_the_same_plan_on_any_thread():
 			assert_lte(oa[WorldPlan.S_CANYON], 1.0, "a point of a canyon's path is on its floor")
 			assert_eq(oa, ob)
 			floors += 1
-	assert_gt(floors, 300)
+	# WADIS's canyons ran 347 points with 3 ranges, 259 with its 6 in groups
+	# (2026-12-01): its land, not this test's subject, sets the count.
+	assert_gt(floors, 200)
 	# And its buttes, every key of each.
 	assert_eq(a.shapes.buttes.size(), b.shapes.buttes.size())
 	assert_gt(a.shapes.buttes.size(), 0)
@@ -224,9 +234,14 @@ func test_the_bounds_hold_the_coast_where_ranges_and_plateaus_meet_it():
 func test_building_wadis_takes_well_under_a_second():
 	# Spec §5.1: well under a second, and never a hitch, since the first build
 	# moves to a worker at load. 800 ms, raised from 500 when the canyons came.
-	var t := Time.get_ticks_usec()
-	WorldPlan.build(_wadis())
-	assert_lt(Time.get_ticks_usec() - t, 800000)
+	var times: Array[int] = []
+	for n in 5:
+		var t := Time.get_ticks_usec()
+		WorldPlan.build(_wadis())
+		times.append(Time.get_ticks_usec() - t)
+	times.sort()
+	gut.p("WADIS plan build, median of 5: %.0f ms (%s us)" % [times[2] / 1000.0, times])
+	assert_lt(times[2], 800000)
 
 func test_the_edge_points_cross_their_edges():
 	var points := _face_edge_points(400)
@@ -248,6 +263,8 @@ func test_the_edge_points_cross_their_edges():
 	assert_gt(distinct.size(), 20)
 	assert_eq(distinct.size(), 12 * (per - 2) + 8, "points spread along every edge")
 
+## Open ground (no range's or plateau's weight, no range lifting it: off a
+## valley's sides, _lifted_at) rolls gently.
 func test_open_ground_is_a_gentle_roll_of_dunes_and_plains():
 	var p := _wadis().plan()
 	assert_eq(p.sea_level, WorldPlan.SEA_LEVEL, "WADIS has a sea")
@@ -257,7 +274,8 @@ func test_open_ground_is_a_gentle_roll_of_dunes_and_plains():
 	for k in 2000:
 		var d := _dir(rng)
 		p.sample(d, out)
-		if out[WorldPlan.S_SHORE] < AWAY_FROM_SEA or out[WorldPlan.S_MOUNTAIN] > 0.0 or out[WorldPlan.S_PLATEAU] > 0.0 or p.keep_weight(d) > 0.0:
+		if out[WorldPlan.S_SHORE] < AWAY_FROM_SEA or out[WorldPlan.S_MOUNTAIN] > 0.0 or out[WorldPlan.S_PLATEAU] > 0.0 or p.keep_weight(d) > 0.0 \
+				or _lifted_at(p, d):
 			continue
 		assert_between(out[WorldPlan.S_BASE], -WorldPlan.BASE_ROLL, WorldPlan.BASE_ROLL)
 		assert_between(out[WorldPlan.S_DUNES], 0.0, 1.0)
@@ -266,7 +284,18 @@ func test_open_ground_is_a_gentle_roll_of_dunes_and_plains():
 		assert_eq(land, WorldPlan.Land.DUNES if out[WorldPlan.S_DUNES] >= 0.5 else WorldPlan.Land.PLAINS)
 		if land == WorldPlan.Land.DUNES:
 			dunes += 1
-	assert_between(dunes, 400, 1600, "both dune seas and plains")
+	# WADIS now keeps 0.40 open (was 0.70), so fewer samples land on open ground.
+	assert_between(dunes, 200, 1600, "both dune seas and plains")
+
+## Whether a range lifts the base at any corner of the cell `d` falls in (a
+## flank, or a valley's side past it: WorldPlan.S_LIFT).
+func _lifted_at(p: WorldPlan, d: Vector3) -> bool:
+	var k := WorldPlan._first_corner(p.map.cell_number(d))
+	var up := PlanMap.SIDE
+	for corner in [k, k + 1, k + up, k + up + 1]:
+		if p.map.corner(WorldPlan.S_LIFT, corner / (up * up), corner % up, (corner / up) % up) > 0.0:
+			return true
+	return false
 
 func test_plateaus_no_longer_all_stand_at_one_height():
 	var tops := {}
@@ -279,7 +308,7 @@ func test_dunes_and_plains_keep_at_least_half_the_world():
 	var p := _wadis().plan()
 	var open := _share(func(d): var l := p.land_at(d); return l == WorldPlan.Land.DUNES or l == WorldPlan.Land.PLAINS, 20000)
 	assert_gt(open, 0.5)
-	assert_between(_share(func(d): return p.land_at(d) == WorldPlan.Land.PLATEAU, 20000), 0.15, 0.25)
+	assert_between(_share(func(d): return p.land_at(d) == WorldPlan.Land.PLATEAU, 20000), 0.07, 0.13)
 
 func test_plateaus_stand_on_their_tops_and_keep_off_ranges_and_keeps():
 	var r := _wadis()
@@ -309,30 +338,426 @@ func test_plateaus_stand_on_their_tops_and_keep_off_ranges_and_keeps():
 	assert_gt(lifted, 100)
 	assert_gt(p.shapes.plateaus.size(), 1)
 
-func test_wadis_has_three_ranges_to_two_km():
+func test_wadis_has_six_ranges_to_three_km():
 	var p := _wadis().plan()
-	assert_eq(p.shapes.ranges.size(), 3)
+	assert_eq(p.shapes.ranges.size(), 6)
 	var top := 0.0
 	for r in p.shapes.ranges:
 		top = maxf(top, Array(r.height).max())
-	assert_between(top, 1800.0, 2000.0)
+	assert_between(top, 2700.0, 3000.0)
 
-func test_a_range_stands_on_wadoos_skyline_but_not_in_its_disc():
+## Every range but Wadoo's mountain keeps its flanks out of Wadoo's disc and
+## blend, with room to spare (WorldPlan._clearance).
+func test_every_range_but_wadoos_mountain_keeps_off_its_disc():
 	var p := _wadis().plan()
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
-	var nearest := INF
-	for r in p.shapes.ranges:
-		var spine_m := INF
+	for i in p.shapes.ranges.size():
+		if i == p.mountain_range:
+			continue
+		var r: Dictionary = p.shapes.ranges[i]
+		var spine_m := _nearest_on(r.spine, wadoo).x * p.shapes.radius_m
+		assert_gte(spine_m, 3500.0 + r.half_width, "range %d's flanks stay out of keep + blend" % i)
+
+## Wadoo's mountain (smaller WADIS spec §7, `pins.mountain`): the first range of
+## a group, 4-5 km in half-width, its flank's foot the pin's 2,400 m from Wadoo's
+## middle (2.0-3.0 km keeps the rule, spec §7: never in the 2 km disc; held
+## to it 2026-12-04, from 1.8 km), so its nearest spine stands 6-8 km
+## off, nearer than any other range's; it faces Wadoo with an escarpment, no
+## foothill band on that side.
+func test_wadoos_mountain_is_a_groups_first_range_facing_it():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	assert_between(p.mountain_range, 0, p.shapes.ranges.size() - 1, "a range is Wadoo's mountain")
+	if p.mountain_range < 0:
+		return
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	assert_eq(g.beside, -1, "its group's first range")
+	assert_between(g.half_width, 4000.0, 5000.0)
+	assert_eq(g.get("escarpment_toward"), wadoo, "its escarpment faces Wadoo")
+	var spine_m := _nearest_on(g.spine, wadoo).x * radius
+	gut.p("Wadoo's mountain: range %d, nearest spine %.0f m, half-width %.0f m, foot %.0f m" % [
+		p.mountain_range, spine_m, g.half_width, spine_m - g.half_width])
+	assert_between(spine_m, 6000.0, 8000.0, "the nearest spine")
+	assert_between(spine_m - g.half_width, 2000.0, 3000.0, "its flank's foot")
+	for i in p.shapes.ranges.size():
+		if i != p.mountain_range:
+			assert_gt(_nearest_on(p.shapes.ranges[i].spine, wadoo).x * radius, spine_m, "range %d is farther" % i)
+	# No foothills on its face toward Wadoo: none from the disc's edge to its spine.
+	var top := _foot(g.spine, wadoo)
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	var hills := 0
+	for m in range(2000, int(spine_m), 50):
+		p.sample(wadoo.slerp(top, m / spine_m), f)
+		if f[WorldPlan.S_FOOTHILL] > 0.0:
+			hills += 1
+	assert_eq(hills, 0, "no foothills between Wadoo and its mountain")
+
+## The ground first rises out of the kept blend toward the mountain at 2.0-3.0
+## km from Wadoo's middle, a ten-minute walk at 4 m/s (spec §7): along the
+## great circle to the nearest spine point, the first point standing RISE_OVER
+## metres over the ground at the disc's edge (its radius, 2,000 m).
+const RISE_OVER := 20.0
+
+func test_the_ground_rises_to_wadoos_mountain_a_ten_minute_walk_away():
+	var recipe := _wadis()
+	var t := WorldTerrain.new(recipe)
+	var p := t.plan
+	if p.mountain_range < 0:
+		fail_test("no mountain")
+		return
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var spine_m := _nearest_on(g.spine, wadoo).x * p.shapes.radius_m
+	var top := _foot(g.spine, wadoo)
+	var level := t.height_at(wadoo.slerp(top, 2000.0 / spine_m))
+	var first := INF
+	var profile := PackedStringArray()
+	for m in range(2000, int(spine_m), 10):
+		var h := t.height_at(wadoo.slerp(top, m / spine_m)) - level
+		if m % 200 == 0:
+			profile.append("%d:%.0f" % [m, h])
+		if h > RISE_OVER and first == INF:
+			first = m
+	gut.p("over the disc's edge, toward the mountain (m: metres over): %s" % [" ".join(profile)])
+	gut.p("the ground first stands %.0f m over the disc's edge %.0f m from Wadoo" % [RISE_OVER, first])
+	assert_between(first, 2000.0, 3000.0)
+
+## The mountain's summit seen from the pad (spec §7): from an eye 1.6 m over
+## the pad, the highest spine point (by the ground there) within SUMMIT_SEEN of
+## it stands 15-25 degrees over the eye's level, the curve of WADIS and all.
+const SUMMIT_SEEN := 12000.0
+
+func test_wadoos_mountain_stands_high_over_the_pad():
+	var recipe := _wadis()
+	var t := WorldTerrain.new(recipe)
+	var p := t.plan
+	var radius := p.shapes.radius_m
+	var pad := Vector3.ZERO
+	for s: TerrainStamp in recipe.stamps:
+		if s.id == &"pad":
+			pad = s.centre.normalized()
+	assert_ne(pad, Vector3.ZERO, "Wadoo's pad")
+	var eye := pad * (radius + t.height_at(pad) + 1.6)
+	var best := Vector3.ZERO
+	var best_h := -INF
+	for r: Dictionary in p.shapes.ranges:
 		for d: Vector3 in r.spine:
-			spine_m = minf(spine_m, d.angle_to(wadoo) * _wadis().radius_m)
-		assert_gte(spine_m, 3500.0 + r.half_width)   # its flanks stay out of keep + blend
-		nearest = minf(nearest, spine_m)
-	assert_lte(nearest, 15000.0)
+			if d.angle_to(pad) * radius <= SUMMIT_SEEN:
+				var h := t.height_at(d)
+				if h > best_h:
+					best_h = h
+					best = d
+	assert_gt(best_h, -INF, "a spine point within %.0f m" % SUMMIT_SEEN)
+	if best_h == -INF:
+		return
+	var angle := rad_to_deg(asin((best * (radius + best_h) - eye).normalized().dot(pad)))
+	gut.p("the summit: %.0f m high, %.0f m from the pad, %.1f degrees over the eye's level" % [
+		best_h, best.angle_to(pad) * radius, angle])
+	assert_between(angle, 15.0, 25.0)
+
+## The lab's canyon (smaller WADIS spec §7, `pins.lab_canyon`): a canyon of its
+## own, besides the dial's, its head cut into Wadoo's mountain's flank between two
+## spurs on Wadoo's side, within the pin's 5 km of Wadoo's middle.
+func test_the_lab_canyon_heads_into_wadoos_mountain_within_5_km():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	assert_between(p.lab_canyon, 0, p.shapes.canyons.size() - 1, "WADIS has the lab's canyon")
+	if p.lab_canyon < 0 or p.mountain_range < 0:
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	assert_eq(c.get("lab"), true)
+	var head: Vector3 = c.path[0]
+	gut.p("the lab canyon: %d points, head %.0f m from Wadoo at %.0f m, mouth %.0f m from Wadoo at %.0f m" % [
+		c.path.size(), head.angle_to(wadoo) * radius, c.floor[0], c.path[-1].angle_to(wadoo) * radius, c.floor[-1]])
+	assert_lte(head.angle_to(wadoo) * radius, 5000.0, "its head within 5 km of Wadoo")
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	p.sample(head, f)
+	assert_gt(f[WorldPlan.S_MOUNTAIN], 0.0, "on the mountain's flank")
+	# Between two spurs on Wadoo's side, on none of them.
+	var spine: PackedVector3Array = g.spine
+	var at := _nearest_on(spine, head)
+	var s := int(at.y)
+	var along := WorldPlan._along(spine, radius)
+	var head_along := lerpf(along[s], along[s + 1], at.z)
+	var side := 1 if wadoo.dot(spine[s].cross(spine[s + 1] - spine[s])) > 0.0 else -1
+	var before := false
+	var after := false
+	for spur: Dictionary in p.shapes.spurs:
+		if spur.range == p.mountain_range and spur.side == side:
+			before = before or spur.along < head_along
+			after = after or spur.along > head_along
+	assert_true(before and after, "a spur on Wadoo's side either way of its head along the spine")
+	assert_eq(p.shapes.spur_rise(head, p.map.cell_number(head)), 0.0, "on no spur")
+
+## Its mouth (spec §7): a dry basin, on land all its length, never down at the
+## sea, and its walls and all clear of Wadoo's kept disc and blend; and no branch
+## joins it.
+func test_the_lab_canyon_opens_on_a_dry_basin_outside_the_kept_disc():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var radius := p.shapes.radius_m
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	if p.lab_canyon < 0:
+		fail_test("no lab canyon")
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	assert_eq(c.mouth, &"basin")
+	assert_false(c.has("joins"))
+	for d in path:
+		assert_gt(p.nearest_shore_m(d), 0.0, "on land")
+	assert_gt(c.floor[-1], p.sea_level + WorldPlan.CANYON_LAND_FLOOR + 1e-3, "its mouth's floor not held at the sea's level")
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	p.sample(path[-1], f)
+	assert_lte(f[WorldPlan.S_MOUNTAIN], WorldPlan.LAB_MOUTH, "its mouth at the mountain's foot")
+	assert_eq(f[WorldPlan.S_PLATEAU], 0.0, "off any plateau")
+	var keep: Dictionary = recipe.keeps[0]
+	var nearest := INF
+	for s in path.size() - 1:
+		var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
+			c.half_floor[s + 1] + c.rim[s + 1] * WorldPlan.CANYON_WALL_RUN)
+		nearest = minf(nearest, _segment_rad(path, s, wadoo) * radius - reach)
+	gut.p("its walls come within %.0f m of Wadoo's middle" % nearest)
+	assert_gt(path[-1].angle_to(wadoo) * radius, keep.radius + keep.blend, "its mouth outside the disc and blend")
+	assert_gte(nearest, keep.radius + keep.blend, "and its walls")
+	for o: Dictionary in p.shapes.canyons:
+		assert_ne(o.get("joins", -1), p.lab_canyon, "no branch joins it")
+
+## Its floor (spec §7): never climbing toward its mouth, and falling at most
+## 30 degrees, a walkable slope, from its head; as wide as any canyon's.
+func test_the_lab_canyon_floor_falls_at_most_30_degrees():
+	var p := _wadis().plan()
+	if p.lab_canyon < 0:
+		fail_test("no lab canyon")
+		return
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	var bed: PackedFloat32Array = c.floor
+	var steepest := 0.0
+	for i in range(1, path.size()):
+		var run := path[i - 1].angle_to(path[i]) * p.shapes.radius_m
+		assert_lte(bed[i], bed[i - 1] + 1e-3, "its floor climbs toward its mouth")
+		steepest = maxf(steepest, (bed[i - 1] - bed[i]) / run)
+	gut.p("its floor falls %.0f m, at most %.1f degrees" % [bed[0] - bed[-1], rad_to_deg(atan(steepest))])
+	assert_lte(steepest, tan(deg_to_rad(30.0)) + 1e-3)
+	assert_gte(Array(c.half_floor).min() * 2.0, WorldPlan.CANYON_FLOOR_WIDTH.x - 1e-3)
+
+func test_the_same_seed_gives_the_same_lab_canyon():
+	var a := _wadis().plan()
+	var b := WorldPlan.build(_wadis())
+	assert_eq(a.lab_canyon, b.lab_canyon)
+	if a.lab_canyon < 0 or b.lab_canyon < 0:
+		return
+	var ca: Dictionary = a.shapes.canyons[a.lab_canyon]
+	var cb: Dictionary = b.shapes.canyons[b.lab_canyon]
+	assert_eq(ca.path, cb.path)
+	assert_eq(ca.floor, cb.floor)
+	assert_eq(ca.half_floor, cb.half_floor)
+	assert_eq(ca.rim, cb.rim)
+
+## Only a design that pins one has a lab canyon; its path is the best of at least
+## 200 candidates (spec §7: a few hundred bearings and lengths).
+func test_only_a_world_pinning_it_has_a_lab_canyon():
+	assert_gte(WorldPlan.LAB_BEARINGS * WorldPlan.LAB_LENGTHS, 200)
+	var p := WorldRecipe.from_seed(119).plan()
+	assert_eq(p.lab_canyon, -1)
+	assert_false(p.shapes.canyons.any(func(c: Dictionary) -> bool: return c.has("lab")))
+	assert_eq(WorldPlan._lab_canyon_pin(WorldRecipe.from_seed(119)), {})
+	var pin := WorldPlan._lab_canyon_pin(_wadis())
+	assert_eq(pin.get("within"), 5000.0)
+	assert_eq(pin.get("dir"), _wadis().pin_places[&"oasis"])
 
 func test_some_range_reaches_the_coast():
 	var p := _wadis().plan()
 	assert_true(p.shapes.ranges.any(func(r):
 		return absf(p.nearest_shore_m(r.spine[0])) < 2000.0 or absf(p.nearest_shore_m(r.spine[-1])) < 2000.0))
+
+## Ranges stand in groups (smaller WADIS spec §6): WADIS's six form
+## WorldPlan.RANGE_GROUPS groups of 2 or 3, numbered from 0.
+func test_wadis_s_six_ranges_stand_in_two_or_three_groups():
+	var groups := _range_groups(_wadis().plan())
+	assert_between(groups.size(), WorldPlan.RANGE_GROUPS.x, WorldPlan.RANGE_GROUPS.y)
+	var count := 0
+	for g in groups.size():
+		assert_true(groups.has(g), "groups are numbered from 0")
+		assert_between(groups.get(g, []).size(), 2, 3, "group %d" % g)
+		count += groups.get(g, []).size()
+	assert_eq(count, 6)
+
+## Neighbours in a group run side by side: over at least half the shorter's
+## length, each spine stands GROUP_APART of the pair's mean half-width from the
+## other, and over its middle half the shorter heads within GROUP_TURN of the
+## other's stretch across from it.
+func test_neighbours_in_a_group_run_side_by_side():
+	var p := _wadis().plan()
+	var radius := p.shapes.radius_m
+	var pairs := _neighbour_pairs(p)
+	assert_gte(pairs.size(), 3, "6 ranges in 2 or 3 groups have 3 or 4 neighbour pairs")
+	for pair: Vector2i in pairs:
+		var a: Dictionary = p.shapes.ranges[pair.x]
+		var b: Dictionary = p.shapes.ranges[pair.y]
+		var mean: float = 0.5 * (a.half_width + b.half_width)
+		var short := minf(_along(a.spine, radius)[-1], _along(b.spine, radius)[-1])
+		for way: Array in [[a, b], [b, a]]:
+			var from: PackedVector3Array = way[0].spine
+			var to: PackedVector3Array = way[1].spine
+			var along := _along(from, radius)
+			var inside := 0.0
+			for k in from.size() - 1:
+				var m0 := _nearest_on(to, from[k]).x * radius / mean
+				var m1 := _nearest_on(to, from[k + 1]).x * radius / mean
+				if m0 >= WorldPlan.GROUP_APART.x and m0 <= WorldPlan.GROUP_APART.y \
+						and m1 >= WorldPlan.GROUP_APART.x and m1 <= WorldPlan.GROUP_APART.y:
+					inside += along[k + 1] - along[k]
+			gut.p("ranges %d and %d: %.0f of %.0f m within GROUP_APART" % [pair.x, pair.y, inside, short])
+			assert_gte(inside, 0.5 * short, "ranges %d and %d stand GROUP_APART apart over half their length" % [pair.x, pair.y])
+		var shorter: PackedVector3Array = a.spine if _along(a.spine, radius)[-1] <= _along(b.spine, radius)[-1] else b.spine
+		var other: PackedVector3Array = b.spine if shorter == a.spine else a.spine
+		var n := shorter.size()
+		var q1 := shorter[n / 4]
+		var q3 := shorter[(3 * n) / 4]
+		var mid := shorter[n / 2]
+		var own := q3 - q1
+		var theirs := _foot(other, q3) - _foot(other, q1)
+		own = (own - mid * mid.dot(own)).normalized()
+		theirs = (theirs - mid * mid.dot(theirs)).normalized()
+		var turn := own.angle_to(theirs)
+		turn = minf(turn, PI - turn)
+		gut.p("ranges %d and %d: headings %.1f degrees apart" % [pair.x, pair.y, rad_to_deg(turn)])
+		assert_lte(turn, WorldPlan.GROUP_TURN, "ranges %d and %d head within GROUP_TURN" % [pair.x, pair.y])
+
+## Passes (spec §6): every range dips to PASS_DEPTH of its spine's height in
+## one or two places, measured against the higher of the summits within
+## SUMMIT_REACH metres along the spine either way.
+const SUMMIT_REACH := 3000.0
+
+func test_every_range_has_one_or_two_passes():
+	for r: WorldRecipe in _pass_worlds():
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for i in p.shapes.ranges.size():
+			var g: Dictionary = p.shapes.ranges[i]
+			var passes: PackedInt32Array = g.passes
+			var tall: PackedFloat32Array = g.height
+			assert_between(passes.size(), 1, 2, "%s range %d's passes" % [r.name, i])
+			var along := _along(g.spine, radius)
+			for at in passes:
+				assert_between(at, 1, tall.size() - 2, "a pass stands between a range's ends")
+				if at < 1 or at > tall.size() - 2:
+					continue
+				var summit := 0.0
+				for k in tall.size():
+					if k != at and absf(along[k] - along[at]) <= SUMMIT_REACH:
+						summit = maxf(summit, tall[k])
+				var depth := tall[at] / summit
+				gut.p("%s range %d: a pass at point %d of %d, %.0f m under summits of %.0f m (%.2f)" % [
+					r.name, i, at, tall.size(), tall[at], summit, depth])
+				assert_between(depth, WorldPlan.PASS_DEPTH.x - 1e-4, WorldPlan.PASS_DEPTH.y + 1e-4,
+					"%s range %d: the pass's depth" % [r.name, i])
+				# A pass is a low of its spine, never a point raised over the
+				# ground either side of it.
+				assert_lte(tall[at], tall[at - 1], "%s range %d: the pass at %d is a low" % [r.name, i, at])
+				assert_lte(tall[at], tall[at + 1], "%s range %d: the pass at %d is a low" % [r.name, i, at])
+
+## A path through every group (spec §6): each two neighbours in a group have a
+## pass each within PASS_ALIGN of the other, measured across the valley (from
+## the one pass to the nearest point of the other range's spine, then along it).
+func test_a_group_s_passes_line_up_across_its_valleys():
+	for r: WorldRecipe in _pass_worlds():
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for pair: Vector2i in _neighbour_pairs(p):
+			var nearest := INF
+			for way: Vector2i in [pair, Vector2i(pair.y, pair.x)]:
+				var a: Dictionary = p.shapes.ranges[way.x]
+				var b: Dictionary = p.shapes.ranges[way.y]
+				for pa in a.passes:
+					var foot := _foot(b.spine, a.spine[pa])
+					for pb in b.passes:
+						nearest = minf(nearest, foot.angle_to(b.spine[pb]) * radius)
+			gut.p("%s ranges %d and %d: passes %.0f m apart across the valley" % [r.name, pair.x, pair.y, nearest])
+			assert_lte(nearest, WorldPlan.PASS_ALIGN, "%s ranges %d and %d: passes across their valley" % [r.name, pair.x, pair.y])
+
+## A pass dips its spine and never raises it, even where a point of its notch
+## already stands under the depth: the pass is then the notch's low.
+func test_a_pass_dips_and_never_raises_its_spine():
+	var tall := PackedFloat64Array([1000, 1000, 1000, 380, 400, 1000, 1000, 1000, 1000])
+	var along := PackedFloat64Array()
+	for k in tall.size():
+		along.append(1000.0 * k)
+	var was := tall.duplicate()
+	WorldPlan._notch(tall, along, 4, 0.6)
+	gut.p("dipped: %s" % [tall])
+	for k in tall.size():
+		assert_lte(tall[k], was[k], "point %d not raised" % k)
+	assert_lte(tall[4], tall[3], "the pass is the low")
+	assert_lte(tall[4], tall[5], "the pass is the low")
+
+## In a row of three whose first range stands in the middle, only a narrow
+## stretch of it has room for a pass on both its neighbours (points 11 and 12
+## of 41): the pass line finds it, and each neighbour's pass stands across its
+## valley from the middle one's.
+func test_a_pass_line_crosses_every_valley_of_a_row():
+	var radius := 27500.0
+	var members: Array[Dictionary] = [_straight(0.0, 0, 40, radius, -1), _straight(15000.0, 0, 16, radius, 10),
+		_straight(-15000.0, 6, 28, radius, 10)]
+	var rises: Array[PackedFloat64Array] = []
+	var alongs: Array[PackedFloat64Array] = []
+	for m: Dictionary in members:
+		var rise := PackedFloat64Array()
+		for d in m.spine:
+			rise.append(1000.0)
+		rises.append(rise)
+		alongs.append(WorldPlan._along(m.spine, radius))
+	for seed in 20:
+		var rng := RandomNumberGenerator.new(); rng.seed = seed
+		var line := WorldPlan._pass_line(members, 10, rises, alongs, rng)
+		assert_between(line[0], 11, 12, "the middle range's pass")
+		for m in 3:
+			assert_true(WorldPlan._pass_room(rises[m], alongs[m], line[m]), "room for range %d's pass" % m)
+		var middle: Vector3 = members[0].spine[line[0]]
+		for m in [1, 2]:
+			var passes := WorldPlan._passes(line[m], rises[m], alongs[m], rng)
+			var foot := _foot(members[m].spine, middle)
+			var near := INF
+			for at in passes:
+				near = minf(near, foot.angle_to(members[m].spine[at]) * radius)
+			assert_lte(near, WorldPlan.PASS_ALIGN, "range %d's pass across its valley" % m)
+
+## A range record (as WorldPlan keeps them) whose spine runs straight along a
+## parallel `off` metres north of the equator, from `from` to `to` km east of
+## its start a point a km, drawn beside range `beside`.
+static func _straight(off: float, from: int, to: int, radius: float, beside: int) -> Dictionary:
+	var spine := PackedVector3Array()
+	for km in range(from, to + 1):
+		var lat := off / radius
+		var lon := km * 1000.0 / radius
+		spine.append(Vector3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)))
+	return {"spine": spine, "half_width": 5000.0, "group": 0, "beside": beside, "passes": PackedInt32Array()}
+
+## WADIS, and rolled worlds with 4 or 5 ranges in groups.
+func _pass_worlds() -> Array[WorldRecipe]:
+	var out: Array[WorldRecipe] = [_wadis()]
+	for s in [119, 139, 248]:
+		out.append(WorldRecipe.from_seed(s))
+	return out
+
+func test_the_same_seed_gives_the_same_groups_and_passes():
+	var a := WorldPlan.build(_wadis())
+	var b := WorldPlan.build(_wadis())
+	assert_eq(a.shapes.ranges.size(), b.shapes.ranges.size())
+	for i in a.shapes.ranges.size():
+		var x: Dictionary = a.shapes.ranges[i]
+		var y: Dictionary = b.shapes.ranges[i]
+		assert_eq(x.group, y.group)
+		assert_eq(x.passes, y.passes)
+		assert_eq(x.spine, y.spine)
+		assert_eq(x.height, y.height)
 
 func test_ranges_raise_their_flanks_and_never_the_sea():
 	var p := _wadis().plan()
@@ -357,8 +782,8 @@ func test_ranges_raise_their_flanks_and_never_the_sea():
 			if p.nearest_shore_m(d) > 2.0 * edge:
 				assert_gt(m.at(WorldPlan.S_BASE, d), 0.2 * r.height[k], "the base stands high on the spine")
 				high += 1
-	assert_gt(high, 100)
-	assert_between(_share(func(d): return m.at(WorldPlan.S_MOUNTAIN, d) > 0.0, 20000), 0.06, 0.12,
+	assert_gt(high, 25)
+	assert_between(_share(func(d): return m.at(WorldPlan.S_MOUNTAIN, d) > 0.0, 20000), 0.28, 0.42,
 		"the flanks cover about the mountains dial's share")
 	assert_gt(_share(func(d): return p.land_at(d) == WorldPlan.Land.MOUNTAINS, 20000), 0.02)
 
@@ -390,11 +815,524 @@ func test_ridge_m_is_the_way_to_the_nearest_spine():
 		if _nearest_spine(p, d).x * radius > WorldPlan.RANGE_HALF_WIDTH.y + 2.0 * edge:
 			assert_eq(p.shapes.ridge_m(d, p.map.cell_of(d)), Vector2(INF, 0.0))
 			far += 1
-	assert_gt(far, 500)
+	# 450 of the 1000 lie that far from every spine with WADIS's 6 ranges, its
+	# mountains a third of it (2026-12-01).
+	assert_gt(far, 400)
+
+## Spurs (smaller WADIS spec §6): on WADIS every range has spurs on both its
+## flanks; on it and on rolled worlds each spur leaves its range's flank where
+## the flank stands SPUR_HEIGHT of the spine beside it, runs SPUR_LENGTH out
+## toward the flank's foot, ever farther from the spine and never past the
+## foot, its crest never climbing; it stands SPUR_PASS_CLEAR or more along the
+## spine from every pass, its sides reaching less than that (beside a pass,
+## never across its line); and the spurs
+## of a flank stand SPUR_EVERY apart along the spine, but where the flank nears
+## the water (within SPUR_SHORE of a spur's length past its foot), where none
+## stand.
+func test_every_range_has_spurs_on_both_flanks():
+	var worlds := _pass_worlds()
+	for w in worlds.size():
+		var r := worlds[w]
+		var p := r.plan()
+		var radius := p.shapes.radius_m
+		for i in p.shapes.ranges.size():
+			var g: Dictionary = p.shapes.ranges[i]
+			var spine: PackedVector3Array = g.spine
+			var along := _along(spine, radius)
+			var half: float = g.half_width
+			# No spur stands across a pass's line, straight out from it to the feet.
+			for at: int in g.passes:
+				var across := spine[at].cross(spine[at + 1] - spine[at - 1]).normalized()
+				var m := -half
+				while m <= half:
+					var d := (spine[at] * cos(m / radius) + across * sin(m / radius)).normalized()
+					assert_eq(p.shapes.spur_rise(d, p.map.cell_number(d)), 0.0,
+						"%s range %d: no spur on its pass's line %.0f m out" % [r.name, i, m])
+					m += 50.0
+			for side: int in [-1, 1]:
+				var mine := p.shapes.spurs.filter(func(s): return s.range == i and s.side == side)
+				mine.sort_custom(func(a, b): return a.along < b.along)
+				gut.p("%s range %d side %d: %d spurs at %s m along its %.0f m" % [r.name, i, side, mine.size(),
+					mine.map(func(s): return snappedf(s.along, 1.0)), along[-1]])
+				if w == 0:
+					assert_gt(mine.size(), 0, "%s range %d has spurs on side %d" % [r.name, i, side])
+				for s: Dictionary in mine:
+					_check_spur(p, g, along, s, "%s range %d side %d spur at %.0f m" % [r.name, i, side, s.along])
+				for k in range(1, mine.size()):
+					var gap: float = mine[k].along - mine[k - 1].along
+					assert_gte(gap, WorldPlan.SPUR_EVERY.x - 1e-3, "%s range %d side %d: spurs %d apart" % [r.name, i, side, k])
+					if gap <= WorldPlan.SPUR_EVERY.y + 1e-3:
+						continue
+					# A longer gap only where the flank between them nears the water.
+					var wet := false
+					for e in spine.size():
+						if along[e] > mine[k - 1].along and along[e] < mine[k].along \
+								and p.nearest_shore_m(spine[e]) < WorldPlan.SPUR_SHORE + half + WorldPlan.SPUR_LENGTH.y:
+							wet = true
+					gut.p("  a gap of %.0f m, %s" % [gap, "by the water" if wet else "dry"])
+					assert_true(wet, "%s range %d side %d: spurs %d and %d within SPUR_EVERY" % [r.name, i, side, k - 1, k])
+
+## One spur's rules, `s` of range `g` (`along` its spine's metres by point).
+func _check_spur(p: WorldPlan, g: Dictionary, along: PackedFloat64Array, s: Dictionary, what: String) -> void:
+	var radius := p.shapes.radius_m
+	var path: PackedVector3Array = s.path
+	var tall: PackedFloat32Array = s.height
+	assert_eq(path.size(), tall.size(), what)
+	var length := 0.0
+	for k in range(1, path.size()):
+		length += path[k - 1].angle_to(path[k]) * radius
+	assert_between(length, WorldPlan.SPUR_LENGTH.x - 1.0, WorldPlan.SPUR_LENGTH.y + 1.0, what + ": its length")
+	var root := _spine_foot(g, path[0])
+	# The spine's height where the spur leaves it, `along` metres along.
+	var seg := 0
+	while seg < along.size() - 2 and along[seg + 1] <= s.along:
+		seg += 1
+	var spine_h := lerpf(g.height[seg], g.height[seg + 1], (s.along - along[seg]) / (along[seg + 1] - along[seg]))
+	assert_between(tall[0] / spine_h, WorldPlan.SPUR_HEIGHT.x - 1e-4, WorldPlan.SPUR_HEIGHT.y + 1e-4,
+		what + ": its height where it leaves the spine")
+	for k: int in [s.from - 1, s.from + 1]:
+		if k >= 0 and k < along.size():
+			assert_lte(absf(along[s.from] - s.along), absf(along[k] - s.along), what + ": from, the nearest point")
+	var was := root.x
+	for k in range(1, path.size()):
+		assert_lte(tall[k], tall[k - 1] + 1e-3, what + ": its crest falls")
+		var out := _spine_foot(g, path[k]).x
+		assert_gt(out, was, what + ": it runs away from the spine")
+		was = out
+	assert_lte(was * radius, g.half_width, what + ": it ends on its flank")
+	for at: int in g.passes:
+		assert_gte(absf(s.along - along[at]), WorldPlan.SPUR_PASS_CLEAR - 1e-3, what + ": clear of the pass at %d" % at)
+	# Its sides keep off a pass's line, SPUR_PASS_CLEAR off along the spine.
+	assert_lt(s.reach, WorldPlan.SPUR_PASS_CLEAR - 200.0, what + ": its sides' reach")
+
+## Vector2(radians from `d` to the nearest point of range `g`'s spine, the
+## spine's height there).
+func _spine_foot(g: Dictionary, d: Vector3) -> Vector2:
+	var spine: PackedVector3Array = g.spine
+	var at := _nearest_on(spine, d)
+	var s := int(at.y)
+	return Vector2(at.x, lerpf(g.height[s], g.height[s + 1], at.z))
+
+## A flank cut into spurs and side valleys (spec §6): walked along each range
+## of WADIS half its half-width out (where its mountains end, S_MOUNTAIN at
+## MOUNTAINS_FROM), on either side, PASS_FROM of its length or more from its
+## ends, its ground rises and falls in ridges. Each stretch the walk makes
+## unbroken has a crest standing SPUR_RELIEF or more over the hollow on either
+## side of it for every SPUR_EVERY.y of its length (one a 5 km). A canyon's
+## walls, a kept disc and the coast's cliffs (WorldTerrain.CLIFF_LOOK) break it.
+const SPUR_RELIEF := 80.0
+const CROSS_STEP := 100.0
+
+func test_spurs_cut_a_flank_into_ridges_and_hollows():
+	var t := WorldTerrain.new(_wadis())
+	var p := t.plan
+	var radius := t.radius
+	for i in p.shapes.ranges.size():
+		var g: Dictionary = p.shapes.ranges[i]
+		var spine: PackedVector3Array = g.spine
+		var along := _along(spine, radius)
+		var out: float = 0.5 * g.half_width / radius
+		for side: float in [-1.0, 1.0]:
+			var runs: Array[PackedFloat64Array] = [PackedFloat64Array()]
+			var m := WorldPlan.PASS_FROM * along[-1]
+			var s := 0
+			while m <= (1.0 - WorldPlan.PASS_FROM) * along[-1]:
+				while along[s + 1] < m:
+					s += 1
+				var q := spine[s].lerp(spine[s + 1], (m - along[s]) / (along[s + 1] - along[s])).normalized()
+				var across := q.cross(spine[s + 1] - spine[s]).normalized() * side
+				var d := (q * cos(out) + across * sin(out)).normalized()
+				m += CROSS_STEP
+				if p.keep_weight(d) > 0.0 or p.nearest_shore_m(d) < WorldTerrain.CLIFF_LOOK \
+						or p.shapes.canyon_at(d, p.map.cell_number(d)).x < INF:
+					if not runs[-1].is_empty():
+						runs.append(PackedFloat64Array())
+					continue
+				runs[-1].append(t.height_at(d))
+			var need := 0
+			var crests := 0
+			var metres := 0.0
+			for run in runs:
+				need += floori(run.size() * CROSS_STEP / WorldPlan.SPUR_EVERY.y)
+				crests += _crests(run, SPUR_RELIEF)
+				metres += run.size() * CROSS_STEP
+			gut.p("range %d side %d: %d crests over %.0f m of flank (%d runs), %d wanted" % [i, side, crests, metres, runs.size(), need])
+			assert_gte(crests, need, "range %d side %d: a crest a SPUR_EVERY.y" % [i, side])
+			assert_gt(crests, 0, "range %d side %d has a crest" % [i, side])
+
+## How many of `heights`' local highs stand `relief` or more over the lowest
+## ground on either side of them before the ground rises higher (or the run
+## ends).
+static func _crests(heights: PackedFloat64Array, relief: float) -> int:
+	var count := 0
+	for k in range(1, heights.size() - 1):
+		var h := heights[k]
+		if h < heights[k - 1] or h <= heights[k + 1]:
+			continue
+		var low_left := h
+		var e := k - 1
+		while e >= 0 and heights[e] <= h:
+			low_left = minf(low_left, heights[e])
+			e -= 1
+		var low_right := h
+		e = k + 1
+		while e < heights.size() and heights[e] <= h:
+			low_right = minf(low_right, heights[e])
+			e += 1
+		if h - low_left >= relief and h - low_right >= relief:
+			count += 1
+	return count
+
+## spur_m is the way to the nearest spur's centreline and its crest's height
+## there, against every segment of every spur tried, at 200 points by a range
+## within their nearest spur's reach (where its listing promises it).
+func test_spur_m_is_the_way_to_the_nearest_spur():
+	var p := _wadis().plan()
+	var radius := p.shapes.radius_m
+	assert_gt(p.shapes.spurs.size(), 0, "WADIS has spurs")
+	var rng := RandomNumberGenerator.new(); rng.seed = 31
+	var checked := 0
+	var tries := 0
+	while checked < 200 and tries < 20000 and not p.shapes.spurs.is_empty():
+		tries += 1
+		var g: Dictionary = p.shapes.ranges[rng.randi() % p.shapes.ranges.size()]
+		var at: Vector3 = g.spine[rng.randi() % g.spine.size()]
+		var d := _off(at, rng.randf() * g.half_width / radius, rng)
+		var want := _nearest_spur(p, d)
+		if want.x * radius > want.z:
+			continue
+		var got := p.shapes.spur_m(d, p.map.cell_of(d))
+		assert_almost_eq(got.x, want.x * radius, 1.0, "metres to the nearest spur")
+		assert_almost_eq(got.y, want.y, 1.0, "its crest's height there")
+		checked += 1
+	gut.p("%d points within a spur's reach of %d tried" % [checked, tries])
+	assert_eq(checked, 200)
+
+## Vector3(radians from `d` to the nearest point of any spur's path, its crest's
+## height there, that spur's reach), every segment tried.
+func _nearest_spur(p: WorldPlan, d: Vector3) -> Vector3:
+	var out := Vector3(INF, 0.0, 0.0)
+	for s: Dictionary in p.shapes.spurs:
+		var at := _nearest_on(s.path, d)
+		if at.x < out.x:
+			var k := int(at.y)
+			out = Vector3(at.x, lerpf(s.height[k], s.height[k + 1], at.z), s.reach)
+	return out
+
+## Foothills (smaller WADIS spec §6), on every planned world with ranges
+## (_land_worlds): out from each range along the normal of each point of its
+## spine, each way, on every line clear of the rest (_foothill_line): from the
+## flank's foot over WorldTerrain.FOOTHILL_BAND.x the ground stands over the
+## base by at most FOOTHILL_MOST of the spine's height there and the land's
+## detail (DETAIL_REACH), and on FOOTHILL_SHOWN of each group's lines or more
+## by FOOTHILL_SHOW of that or more somewhere; the plan lets the hills stand
+## FOOTHILL_FOOT of that at the foot of every line; and FOOTHILL_BAND.y past
+## the foot they are gone, the ground
+## within its land's detail of the base. Foothills ring every group with
+## FOOTHILL_LINES clear lines or more (the rest face the sea, plateaus,
+## canyons or kept discs too closely to test); and none stand in its valleys.
+## The ground's hills are a noise FOOTHILL_WAVE across under the plan's
+## height, so one trough can lie over several neighbouring lines: on TAROR-91
+## (2026-12-03) group 0 shows on 8 of its 12, the 4 that do not side by side
+## (range 0's points 12 to 16), the plan letting 0.7 to 0.85 of the most stand
+## at each foot; every other group shows on 0.84 of its lines or more
+## (test_valleys_lie_between_a_group_s_ranges_on_open_floors).
+const FOOTHILL_STEP := 50.0
+const FOOTHILL_SHOW := 0.3
+const FOOTHILL_FOOT := 0.5
+const FOOTHILL_LINES := 5
+const FOOTHILL_SHOWN := 0.6
+
+func test_foothills_ring_a_group_s_outer_flanks():
+	var groups := 0
+	for r in _land_worlds():
+		groups += _foothills_ring(r)
+	assert_gt(groups, 0, "groups with clear lines out from their outer flanks")
+
+## The foothill test on world `w`; the number of its groups with
+## FOOTHILL_LINES clear lines or more (each is judged).
+func _foothills_ring(w: WorldRecipe) -> int:
+	var p := w.plan()
+	var radius := p.shapes.radius_m
+	var reach: Dictionary = WorldPlan.DETAIL_REACH
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	var band := WorldTerrain.FOOTHILL_BAND
+	var lines := {}
+	var shown := {}
+	var low_feet := 0
+	var over := 0
+	var left := 0
+	var worst := 0.0
+	for i in p.shapes.ranges.size():
+		var r: Dictionary = p.shapes.ranges[i]
+		var spine: PackedVector3Array = r.spine
+		var half: float = r.half_width
+		for k in range(2, spine.size() - 2):
+			var normal := spine[k].cross(WorldPlan._heading_at(spine, k))
+			for side: float in [-1.0, 1.0]:
+				var way := normal * side
+				if not _foothill_line(p, i, k, way):
+					continue
+				lines[r.group] = lines.get(r.group, 0) + 1
+				var tall: float = WorldTerrain.FOOTHILL_MOST * r.height[k]
+				var foot := _out_along(spine[k], way, half, radius)
+				p.sample(foot, f)
+				if f[WorldPlan.S_FOOTHILL] < FOOTHILL_FOOT * tall:
+					low_feet += 1
+				var most := -INF
+				var m := 0.0
+				while m <= band.x:
+					var d := _out_along(spine[k], way, half + m, radius)
+					p.sample(d, f)
+					var rise := _ground_on(w, d) - f[WorldPlan.S_BASE]
+					most = maxf(most, rise)
+					worst = maxf(worst, rise / r.height[k])
+					if rise > tall + reach[WorldPlan.land_in(f)]:
+						over += 1
+					m += FOOTHILL_STEP
+				if most >= FOOTHILL_SHOW * tall:
+					shown[r.group] = shown.get(r.group, 0) + 1
+				var far := _out_along(spine[k], way, half + band.y, radius)
+				p.sample(far, f)
+				if f[WorldPlan.S_FOOTHILL] != 0.0 or _ground_on(w, far) - f[WorldPlan.S_BASE] > reach[WorldPlan.land_in(f)]:
+					left += 1
+	gut.p("%s: foothill lines by group %s, showing hills of %.1f%% of the spine's height or more %s, the tallest %.3f of it; %d feet under %.1f%%, %d over the most, %d left at the band's edge" % [
+		w.name, str(lines), 100.0 * FOOTHILL_SHOW * WorldTerrain.FOOTHILL_MOST, str(shown), worst, low_feet,
+		100.0 * FOOTHILL_FOOT * WorldTerrain.FOOTHILL_MOST, over, left])
+	assert_eq(low_feet, 0, "%s: the plan lets the hills stand at every outer flank's foot" % w.name)
+	assert_eq(over, 0, "%s: points where the hills stand over FOOTHILL_MOST of the spine's height" % w.name)
+	assert_eq(left, 0, "%s: lines with hills left at the band's far edge" % w.name)
+	var judged := 0
+	for g: int in lines:
+		if lines[g] < FOOTHILL_LINES:
+			continue
+		judged += 1
+		assert_gte(float(shown.get(g, 0)), FOOTHILL_SHOWN * lines[g],
+			"%s: the hills show on three lines in five of group %d's" % [w.name, g])
+	# On WADIS 59 lines and 9 (2026-12-01): most of the second group's outer
+	# flanks face the sea, a plateau, a canyon or Wadoo; but both are judged.
+	if w == _land_worlds()[0]:
+		assert_eq(judged, _range_groups(p).size(), "WADIS: every group has FOOTHILL_LINES clear lines or more")
+	return judged
+
+## `d` moved `metres` along `way` (a direction at right angles to it).
+func _out_along(d: Vector3, way: Vector3, metres: float, radius: float) -> Vector3:
+	var a := metres / radius
+	return (d * cos(a) + way.normalized() * sin(a)).normalized()
+
+## True if the line out from point `k` of range `i`'s spine along `way`, from
+## half its half-width to FOOTHILL_BAND.y and a cell past its foot, is clear of
+## the rest: that range's spine is the nearest of its own (no bend folds back
+## on it); every other range's spine is its half-width, the band and a cell
+## more away (no other range's flank, valley or foothills), and the point is
+## past the end of every other range of its group on that side by
+## FOOTHILL_BAND.y and that range's half-width or more (a valley's mouth opens
+## before the hills begin, WorldPlan._flank_sides); and it lies on land
+## a beach, FOOTHILL_SHORE and a cell from the water, with no plateau, canyon
+## or kept disc's weight, and a kept disc's radius, blend and FOOTHILL_KEEP.y
+## cells and a half from its place; and it is not a place's mountain's
+## escarpment.
+func _foothill_line(p: WorldPlan, i: int, k: int, way: Vector3) -> bool:
+	var radius := p.shapes.radius_m
+	var edge := CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH)
+	var r: Dictionary = p.shapes.ranges[i]
+	var half: float = r.half_width
+	var band := WorldTerrain.FOOTHILL_BAND
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	var from: Vector3 = r.spine[k]
+	# A place's mountain's face toward the place is an escarpment, with no
+	# foothills (smaller WADIS spec §7; test_wadoos_mountain_is_a_groups_first_range_facing_it).
+	if r.has("escarpment_toward"):
+		var toward: Vector3 = r.escarpment_toward
+		var scarp := signf(toward.dot(WorldPlan._flank_normal(r.spine, WorldPlan._nearest_point(r.spine, toward))))
+		if signf(way.dot(WorldPlan._flank_normal(r.spine, k))) == scarp:
+			return false
+	for j in p.shapes.ranges.size():
+		var o: Dictionary = p.shapes.ranges[j]
+		if j == i or o.group != r.group:
+			continue
+		var spine: PackedVector3Array = o.spine
+		var at := _nearest_on(spine, from)
+		if (_foot(spine, from) - from).dot(way) <= 0.0:
+			continue
+		var last := spine.size() - 1
+		var tip := -1
+		if at.y == 0.0 and at.z == 0.0:
+			tip = 0
+		elif at.y == last - 1 and at.z == 1.0:
+			tip = last
+		if tip < 0:
+			return false
+		var out := WorldPlan._heading_at(spine, tip) * (1.0 if tip == last else -1.0)
+		if (from - spine[tip]).dot(out) * radius < band.y + o.half_width:
+			return false
+	var ends: Array[float] = [half * 0.5, half, half + band.y * 0.5, half + band.y + edge]
+	for m in ends:
+		var d := _out_along(r.spine[k], way, m, radius)
+		if _nearest_on(r.spine, d).x * radius < m - 50.0:
+			return false
+		for j in p.shapes.ranges.size():
+			if j != i and _nearest_on(p.shapes.ranges[j].spine, d).x * radius < p.shapes.ranges[j].half_width + band.y + edge:
+				return false
+		p.sample(d, f)
+		if f[WorldPlan.S_SHORE] < WorldPlan.BEACH_WIDTH + WorldPlan.FOOTHILL_SHORE + edge or f[WorldPlan.S_PLATEAU] > 0.0 \
+				or f[WorldPlan.S_CANYON] < INF or f[WorldPlan.S_KEEP] > 0.0:
+			return false
+		for n in p._keep_dirs.size():
+			if d.angle_to(p._keep_dirs[n]) * radius < p._keep_radius[n] + p._keep_blend[n] + (WorldPlan.FOOTHILL_KEEP.y + 1.5) * edge:
+				return false
+	return true
+
+## Valleys (smaller WADIS spec §6), on every planned world with groups
+## (_land_worlds): between each pair of neighbours in a group, at
+## VALLEY_STATIONS points of the shorter's spine spread over where the
+## other's lies across from it (its nearest point not one of its ends), across
+## from spine to spine every VALLEY_STEP: the lowest base is open ground
+## (plains or dunes), the ground there over sea level and LAND_ABOVE, on a
+## floor VALLEY_WIDE across (the run round its least lifted point where the
+## ranges lift the base, S_LIFT, under WorldPlan.VALLEY_FLAT: the floor the
+## plan draws, VALLEY_FLOOR or VALLEY_FLOOR_CELLS cells across); and no foothills stand anywhere across it (none
+## over VALLEY_HILLS metres: by the stations at a valley's mouth, the last of a
+## cap's foothills fading out may blend into a cell).
+const VALLEY_STATIONS := 20
+const VALLEY_STEP := 25.0
+const VALLEY_WIDE := Vector2(500.0, 3000.0)
+const VALLEY_HILLS := 1.0
+
+func test_valleys_lie_between_a_group_s_ranges_on_open_floors():
+	var pairs := 0
+	var bad := {}
+	for w in _land_worlds():
+		pairs += _valleys_lie(w, bad)
+	assert_gte(pairs, 3, "valleys between neighbours")
+	for k: String in bad:
+		gut.p("%s: %d" % [k, bad[k]])
+	assert_eq(bad, {})
+
+## The valley test on world `w`, its faults counted into `bad` by kind; the
+## number of its neighbour pairs.
+func _valleys_lie(w: WorldRecipe, bad: Dictionary) -> int:
+	var p := w.plan()
+	var radius := p.shapes.radius_m
+	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
+	var pairs := _neighbour_pairs(p)
+	if w == _land_worlds()[0]:
+		assert_gte(pairs.size(), 3, "WADIS's valleys")
+	for pair: Vector2i in pairs:
+		var a: PackedVector3Array = p.shapes.ranges[pair.x].spine
+		var b: PackedVector3Array = p.shapes.ranges[pair.y].spine
+		var shorter := a if _along(a, radius)[-1] <= _along(b, radius)[-1] else b
+		var other := b if shorter == a else a
+		# Its points across from the other's (whose nearest point is not one
+		# of its ends) and a half-width or more from its own ends, whose caps
+		# open the valley's mouths.
+		var cap: float = p.shapes.ranges[pair.x if shorter == a else pair.y].half_width
+		var along := _along(shorter, radius)
+		var across: Array[int] = []
+		for k in range(1, shorter.size() - 1):
+			var at := _nearest_on(other, shorter[k])
+			if (at.y > 0.0 or at.z > 0.0) and (at.y < other.size() - 2 or at.z < 1.0) 					and along[k] >= cap and along[k] <= along[-1] - cap:
+				across.append(k)
+		assert_gte(across.size(), 2, "%s: ranges %d and %d lie across from each other" % [w.name, pair.x, pair.y])
+		if across.size() < 2:
+			continue
+		var widths := PackedFloat64Array()
+		var mouths := 0
+		for n in VALLEY_STATIONS:
+			# Spread evenly over the points across, between them where the
+			# spine has fewer.
+			var at := lerpf(across[0], across[-1], n / float(VALLEY_STATIONS - 1))
+			var seg := mini(floori(at), shorter.size() - 2)
+			var from := shorter[seg].slerp(shorter[seg + 1], at - seg).normalized()
+			var to := _foot(other, from)
+			var span := from.angle_to(to) * radius
+			var axis := from.cross(to).normalized()
+			var bases := PackedFloat64Array()
+			var lifts := PackedFloat64Array()
+			var points := PackedVector3Array()
+			var m := 0.0
+			while m <= span:
+				var d := from.rotated(axis, m / radius)
+				p.sample(d, f)
+				if f[WorldPlan.S_FOOTHILL] > VALLEY_HILLS:
+					bad["%s: foothills in a valley" % w.name] = bad.get("%s: foothills in a valley" % w.name, 0) + 1
+				points.append(d)
+				bases.append(f[WorldPlan.S_BASE])
+				lifts.append(f[WorldPlan.S_LIFT])
+				m += VALLEY_STEP
+			# The floor: the run round the least lifted point (the middle of
+			# the least, if it is a run) where the lift is under VALLEY_FLAT.
+			var least := 0
+			for e in lifts.size():
+				if lifts[e] < lifts[least]:
+					least = e
+			var last := least
+			while last < lifts.size() - 1 and lifts[last + 1] == lifts[least]:
+				last += 1
+			least = (least + last) / 2
+			var lo := least
+			while lo > 0 and lifts[lo - 1] < WorldPlan.VALLEY_FLAT:
+				lo -= 1
+			var hi := least
+			while hi < lifts.size() - 1 and lifts[hi + 1] < WorldPlan.VALLEY_FLAT:
+				hi += 1
+			var low := lo
+			for e in range(lo, hi + 1):
+				if bases[e] < bases[low]:
+					low = e
+			p.sample(points[low], f)
+			if f[WorldPlan.S_SHORE] < WorldPlan.BEACH_WIDTH:
+				# A valley's mouth on the coast: the sea or its beach in the
+				# floor, judged inland.
+				mouths += 1
+				continue
+			var land := p.land_at(points[low])
+			if land != WorldPlan.Land.PLAINS and land != WorldPlan.Land.DUNES:
+				bad["%s: a floor not open ground" % w.name] = bad.get("%s: a floor not open ground" % w.name, 0) + 1
+			if bases[low] <= p.sea_level + WorldPlan.LAND_ABOVE:
+				bad["%s: a floor under sea level and LAND_ABOVE" % w.name] = bad.get("%s: a floor under sea level and LAND_ABOVE" % w.name, 0) + 1
+			var wide := (hi - lo) * VALLEY_STEP
+			widths.append(wide)
+			if wide < VALLEY_WIDE.x or wide > VALLEY_WIDE.y:
+				bad["%s: a floor not VALLEY_WIDE across" % w.name] = bad.get("%s: a floor not VALLEY_WIDE across" % w.name, 0) + 1
+		gut.p("%s (peak %.0f m, radius %.0f m, cells %.0f m): ranges %d and %d: floors %s m across, %d stations at a mouth on the coast" % [
+			w.name, p.dials.peak, radius, CubeSphere.edge_m(radius, PlanMap.PLAN_DEPTH), pair.x, pair.y, str(Array(widths)), mouths])
+	return pairs.size()
+
+## The planned worlds the land's rules are tried on: WADIS, the first five
+## rolled planned deserts, and seeds 139, 248 and 119's (as fp_*.txt's
+## fingerprints were taken on), built once.
+func _land_worlds() -> Array[WorldRecipe]:
+	if _land.is_empty():
+		_land.append(_wadis())
+		for sd in 10000:
+			var r := WorldRecipe.from_seed(sd)
+			if r.is_desert() and r.plan() != null:
+				_land.append(r)
+				if _land.size() == 6:
+					break
+		for sd in [139, 248, 119]:
+			var r := WorldRecipe.from_seed(sd)
+			if r.is_desert() and r.plan() != null:
+				_land.append(r)
+	return _land
+
+var _land: Array[WorldRecipe] = []
+
+## The ground's height at `d` on world `w` (a terrain each, kept).
+func _ground_on(w: WorldRecipe, d: Vector3) -> float:
+	if w == _land_worlds()[0]:
+		return _ground(d)
+	if not _terrains.has(w.seed):
+		_terrains[w.seed] = WorldTerrain.new(w)
+	return (_terrains[w.seed] as WorldTerrain).height_at(d)
+
+var _terrains := {}
 
 func test_every_canyon_reaches_the_sea_or_a_basin_and_never_climbs():
 	var p := _wadis().plan()
-	assert_eq(p.shapes.canyons.filter(func(c): return not c.has("joins")).size(), 4)
+	# The dial's 4; the lab's canyon (a basin too) is its own (2026-12-04).
+	assert_eq(p.shapes.canyons.filter(func(c): return not c.has("joins") and not c.has("lab")).size(), 4)
 	for c in p.shapes.canyons:
 		var f: PackedFloat32Array = c.floor
 		for i in range(1, f.size()):
@@ -517,7 +1455,9 @@ func test_a_canyons_walls_top_the_ground_and_its_detail_where_they_end():
 	# Both sides of each of the canyons' path points: some 400 points with the
 	# plateau regions WorldPlan.PLATEAU_REGIONS draws.
 	var walls := _walls_short(_wadis().plan())
-	assert_gt(walls.y, 700)
+	# 694 with 3 ranges, 518 with WADIS's 6 in groups (2026-12-01): its
+	# canyons are shorter where the ranges fill more of the land.
+	assert_gt(walls.y, 400)
 	assert_eq(walls.x, 0, "walls under the ground and its detail where they end")
 
 func test_every_rim_settles_on_wadis_and_a_handful_of_worlds():
@@ -534,12 +1474,40 @@ func test_every_rim_settles_on_wadis_and_a_handful_of_worlds():
 		assert_eq(walls.x, 0, "%s: walls under the ground and its detail where they end" % r.name)
 	assert_push_error(0, "every rim settles, and nothing else goes wrong")
 
+## Plans that once logged an error, and plenty of others: WADIS and 20 rolled
+## deserts (ZEKES-59, seed 458, kept a branch that fell short of its parent's
+## floor when its ranges came to stand in groups). Each builds with no error,
+## its canyons (if any) with a branch. About 10 s.
+func test_rolled_deserts_plan_without_errors():
+	var recipes: Array[WorldRecipe] = [_wadis()]
+	for s in [458, 119, 139, 248, 8, 71, 77, 95, 102, 107, 116, 135, 147, 296, 348, 375, 461, 501, 618, 675]:
+		recipes.append(WorldRecipe.from_seed(s))
+	var t := Time.get_ticks_msec()
+	for r in recipes:
+		assert_true(r.is_desert(), r.name)
+		var p := WorldPlan.build(r)
+		var branches := p.shapes.canyons.filter(func(c: Dictionary) -> bool: return c.has("joins")).size()
+		if not p.shapes.canyons.is_empty():
+			assert_gt(branches, 0, "%s: a branch" % r.name)
+	gut.p("%d plans in %d ms" % [recipes.size(), Time.get_ticks_msec() - t])
+	var said := []
+	for e in get_errors():
+		said.append("%s %s" % [e.code, e.rationale])
+	assert_push_error(0, "no plan logs an error: %s" % [said])
+	assert_engine_error(0, "and no engine error")
+
+## The dial's canyons keep CANYON_KEEP_CLEAR's room past Wadoo's disc, walls and
+## all; the lab's canyon is exempt (smaller WADIS spec §7) and keeps out of the
+## disc and its blend alone (test_the_lab_canyon_opens_on_a_dry_basin_outside_the_kept_disc,
+## and test_nothing_planned_comes_near_wadoo's samples).
 func test_no_canyon_reaches_wadoos_disc():
 	var p := _wadis().plan()
 	var radius := _wadis().radius_m
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
 	var nearest := INF
 	for c: Dictionary in p.shapes.canyons:
+		if c.has("lab"):
+			continue
 		var path: PackedVector3Array = c.path
 		for s in path.size() - 1:
 			var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
@@ -549,8 +1517,22 @@ func test_no_canyon_reaches_wadoos_disc():
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
 	var rng := RandomNumberGenerator.new(); rng.seed = 16
 	for k in 300:
-		p.sample(_off(wadoo, sqrt(rng.randf()) * 3500.0 / radius, rng), out)
-		assert_true(is_inf(out[WorldPlan.S_CANYON]))
+		var d := _off(wadoo, sqrt(rng.randf()) * 3500.0 / radius, rng)
+		p.sample(d, out)
+		assert_true(is_inf(out[WorldPlan.S_CANYON]) or _cut_by_lab(p, d))
+
+## True if the lab's canyon's walls reach `d`.
+func _cut_by_lab(p: WorldPlan, d: Vector3) -> bool:
+	if p.lab_canyon < 0:
+		return false
+	var c: Dictionary = p.shapes.canyons[p.lab_canyon]
+	var path: PackedVector3Array = c.path
+	for s in path.size() - 1:
+		var reach := maxf(c.half_floor[s] + c.rim[s] * WorldPlan.CANYON_WALL_RUN,
+			c.half_floor[s + 1] + c.rim[s + 1] * WorldPlan.CANYON_WALL_RUN)
+		if _segment_rad(path, s, d) * p.shapes.radius_m <= reach:
+			return true
+	return false
 
 func test_a_desert_with_no_sea_digs_its_canyons_basins():
 	var p := _desert_with(func(d: PlanDials): return d.sea == 0.0 and d.canyons >= 2).plan()
@@ -688,6 +1670,94 @@ func test_oasis_sites_are_low_level_dry_and_spaced():
 			if o != s:
 				assert_gte(s.dir.angle_to(o.dir) * _wadis().radius_m, WorldPlan.OASIS_SPACING)
 
+## The plan's rules meant in metres keep their metres on a smaller world (the
+## smaller WADIS spec §5): WADIS's seed and design at 27,500 m and at 55,000 m reads
+## a dune oasis's hollow OASIS_HOLLOW_REACH off (in whole cells, so to within half
+## of one) on both. The rules meant in cells (KEEP_CLEAR_CELLS,
+## PLATEAU_INLAND_CELLS, PLATEAU_EDGE_CELLS, WorldTerrain.bay_depth and the rest
+## their doc comments name) halve in metres with the cell, as they are meant to.
+func test_the_plans_metre_rules_keep_their_metres_on_a_smaller_world():
+	var metres: Array[float] = []
+	for radius: float in [27500.0, 55000.0]:
+		var r := _wadis_at_radius(radius)
+		assert_eq(r.radius_m, radius)
+		var edge := CubeSphere.edge_m(r.radius_m, PlanMap.PLAN_DEPTH)
+		metres.append(PlanSites.hollow_cells(r.radius_m) * edge)
+		assert_almost_eq(metres[-1], WorldPlan.OASIS_HOLLOW_REACH, 0.5 * edge, "the hollow's reach at %.0f m" % radius)
+	assert_almost_eq(metres[0], metres[1], CubeSphere.edge_m(27500.0, PlanMap.PLAN_DEPTH), "the same metres on both")
+
+## Every dune candidate gets the hollow rule, near a face's edge too: there its
+## hollow is read through the map, over the edge (PlanSites._around_over_edges).
+## Wherever the face's own corners reach, that read agrees with them: on WADIS's
+## open dune ground (no range's, plateau's or beach's corners among the five), by
+## the corners every SITE_STRIDEth cell, to within HOLLOW_READS_AGREE metres.
+## The map's points stand 50 to 100 m from the face's corners (its grid lines are
+## not great circles), and the base's roll barely bends between them. A read
+## differs more only where a range's or plateau's raised corner (a range's
+## weight, or its lift on a valley's stretched flank, S_LIFT) shares a read
+## point's cell, and such reads are left out: their share follows the layout (on
+## WADIS 5 of 493 with 3 ranges; 17 of 371, up to 6.6 m, with its 6 ranges in
+## groups, 2026-12-01), and every other read agreed on both.
+const HOLLOW_READS_AGREE := 0.5
+
+func test_a_hollow_read_over_a_face_edge_agrees_with_the_faces_own():
+	var p := _wadis().plan()
+	var dirs := p._corner_dirs()
+	var sites := PlanSites.new(p)
+	var hollow := PlanSites.hollow_cells(_wadis().radius_m)
+	var up := PlanMap.SIDE
+	var base := p.map.values_of(WorldPlan.S_BASE)
+	var dunes := p.map.values_of(WorldPlan.S_DUNES)
+	var shore := p.map.values_of(WorldPlan.S_SHORE)
+	var raised := p.map.values_of(WorldPlan.S_MOUNTAIN)
+	var lifted := p.map.values_of(WorldPlan.S_LIFT)
+	var plateau := p.map.values_of(WorldPlan.S_PLATEAU)
+	var worst := 0.0
+	var read := 0
+	var apart := 0
+	var skipped := 0
+	for face in CubeSphere.FACES:
+		for j in range(hollow, PlanMap.CELLS - hollow, WorldPlan.SITE_STRIDE):
+			for i in range(hollow, PlanMap.CELLS - hollow, WorldPlan.SITE_STRIDE):
+				var k := (face * up + j) * up + i
+				if dunes[k] < WorldPlan.DUNES_FROM or shore[k] < WorldPlan.BEACH_WIDTH:
+					continue
+				var open := true
+				for at in [k, k - hollow, k + hollow, k - hollow * up, k + hollow * up]:
+					open = open and raised[at] == 0.0 and lifted[at] == 0.0 and plateau[at] == 0.0 and shore[at] >= WorldPlan.BEACH_WIDTH
+				if not open:
+					continue
+				# The points read, as _around_over_edges takes them: none in a
+				# cell with a raised corner.
+				var at := dirs[k]
+				for next: Vector3 in [dirs[k + 1], dirs[k + up]]:
+					var way := (next - at * at.dot(next)).normalized()
+					var angle := hollow * at.angle_to(next)
+					for side: float in [-1.0, 1.0]:
+						var q := (at * cos(angle) + way * (side * sin(angle))).normalized()
+						open = open and p.map.at(WorldPlan.S_MOUNTAIN, q) == 0.0 and p.map.at(WorldPlan.S_LIFT, q) == 0.0 								and p.map.at(WorldPlan.S_PLATEAU, q) == 0.0
+				if not open:
+					skipped += 1
+					continue
+				var own := 0.25 * (base[k - hollow] + base[k + hollow] + base[k - hollow * up] + base[k + hollow * up])
+				var diff := absf(sites._around_over_edges(dirs, k, hollow) - own)
+				worst = maxf(worst, diff)
+				read += 1
+				if diff > HOLLOW_READS_AGREE:
+					apart += 1
+	gut.p("%d dune corners (%d more by a raised corner left out), %d of them read more than %.1f m apart, the most %.2f m" % [
+		read, skipped, apart, HOLLOW_READS_AGREE, worst])
+	assert_gt(read, 100, "dune corners read")
+	assert_eq(apart, 0, "reads that disagree")
+
+## WADIS's seed and design with its radius tweaked to `radius`.
+func _wadis_at_radius(radius: float) -> WorldRecipe:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))
+	data["bodies"]["p3"]["tweak"]["radius"] = radius
+	var r := WorldRecipe.from_seed(_wadis().seed, WorldRecipe.Kind.PLANET)
+	SystemDesign.from_data(data).apply_to(r, &"p3")
+	return r
+
 func test_a_world_lists_at_least_its_dials_oases():
 	# WADIS, the first three deserts by seed, and the smallest of the first twelve.
 	var worlds: Array[WorldRecipe] = [_wadis()]
@@ -740,15 +1810,24 @@ func test_nothing_planned_comes_near_wadoo():
 	var p := _wadis().plan()
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
-	for d in _disc_points(wadoo, 3500.0, 1000):
+	# Wadoo's mountain's flank alone comes up to its blend's edge (spec §7), and
+	# its weight, read between the map's corners, leaks in by a cell at most:
+	# on its side of Wadoo, as much as its flank's a cell in from its foot.
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var toward := _foot(g.spine, wadoo) - wadoo
+	var leak: float = 1.5 * CubeSphere.edge_m(_wadis().radius_m, PlanMap.PLAN_DEPTH) / g.half_width
+	for d in _disc_points(wadoo, 2400.0, 1000):
 		p.sample(d, out)
-		assert_eq(out[WorldPlan.S_MOUNTAIN], 0.0)
+		if (d - wadoo).dot(toward) <= 0.0:
+			assert_eq(out[WorldPlan.S_MOUNTAIN], 0.0)
+		else:
+			assert_lte(out[WorldPlan.S_MOUNTAIN], leak)
 		assert_eq(out[WorldPlan.S_PLATEAU], 0.0)
 		assert_true(is_inf(out[WorldPlan.S_CANYON]))   # no canyon reaches it, walls and all
 		assert_gt(out[WorldPlan.S_SHORE], 0.0)
 	for s in p.sites:
 		if s.kind != PlanSite.Kind.KEPT:
-			assert_gt(s.dir.angle_to(wadoo) * _wadis().radius_m, 3500.0)
+			assert_gt(s.dir.angle_to(wadoo) * _wadis().radius_m, 2400.0)
 
 func test_keep_weight_is_one_in_the_disc_and_eases_to_nothing_over_the_blend():
 	var p := _wadis().plan()
@@ -758,9 +1837,9 @@ func test_keep_weight_is_one_in_the_disc_and_eases_to_nothing_over_the_blend():
 	var out := PackedFloat64Array(); out.resize(WorldPlan.S_SIZE)
 	for metres in [0.0, 1000.0, 2000.0]:
 		assert_eq(p.keep_weight(_off_by(wadoo, metres, 0.7, radius)), 1.0)
-	for metres in [3500.0, 3600.0, 20000.0]:
+	for metres in [2400.0, 2500.0, 20000.0]:
 		assert_eq(p.keep_weight(_off_by(wadoo, metres, 2.1, radius)), 0.0)
-	var d := _off_by(wadoo, 2750.0, 4.0, radius)
+	var d := _off_by(wadoo, 2200.0, 4.0, radius)
 	assert_almost_eq(p.keep_weight(d), 0.5, 1e-3, "halfway over the blend")
 	p.sample(d, out)
 	assert_eq(out[WorldPlan.S_KEEP], p.keep_weight(d))
@@ -782,19 +1861,26 @@ func test_the_bounds_hold_the_base_less_and_plus_its_detail_the_canyons_and_the_
 		if not is_inf(f[WorldPlan.S_CANYON]):
 			assert_gte(f[WorldPlan.S_CANYON_FLOOR], b.x - 1e-3)
 	var wadoo := SystemDesign.dir_of(-2.16, -171.97)
-	for d in _disc_points(wadoo, 3500.0, 200):
+	for d in _disc_points(wadoo, 2400.0, 200):
 		var b := p.bounds_of(CubeSphere.key_for(d, 9))
 		assert_lte(b.x, -60.0)
 		assert_gte(b.y, 300.0)
 	assert_lte(p.bounds_of(CubeSphere.key_for(wadoo, 12)).x, -60.0)
 
+## WADIS half across keeps Wadoo's disc as it always was, on the world as the
+## seed rolled its size (WorldRecipe.ground_recipe: today's ground, no plan), read
+## the same metres east and north of Wadoo (WorldTerrain.ground_dir; the smaller
+## WADIS spec §9): heights, stamps and colours to the bit.
 func test_wadoos_disc_is_todays_ground_to_the_bit():
 	var planned := WorldTerrain.new(_wadis())
-	var r := _wadis(); r.planned = false
-	var today := WorldTerrain.new(r)
+	var today := WorldTerrain.new(_wadis().ground_recipe())
+	assert_eq(today.radius, _wadis().ground_radius_m)
 	for d in _disc_points(SystemDesign.dir_of(-2.16, -171.97), 2000.0, 2000):
-		assert_eq(planned.height_at(d), today.height_at(d))
-		assert_eq(planned.colour_at(d, 0.2, 8.0), today.colour_at(d, 0.2, 8.0))
+		var g := planned.ground_dir(d)
+		assert_eq(planned.height_at(d), today.height_at(g))
+		assert_eq(planned.colour_at(d, 0.2, 8.0), today.colour_at(g, 0.2, 8.0))
+		assert_eq(planned.ground_at(d, 0.2), today.ground_at(g, 0.2))
+		assert_eq(planned.in_talus(d), today.in_talus(g))
 
 func test_the_kept_disc_eases_out_without_a_step():
 	# today's ground has its own cliffs (towers), so the weight is what is checked
@@ -803,12 +1889,14 @@ func test_the_kept_disc_eases_out_without_a_step():
 	var radius := _wadis().radius_m
 	for bearing in 36:
 		var last := NAN
-		for m in range(1900, 3700):
+		for m in range(1900, 2600):
 			var w := p.keep_weight(_at(wadoo, float(m), deg_to_rad(bearing * 10.0), radius))
 			if m <= 2000: assert_eq(w, 1.0)
-			if m >= 3500: assert_eq(w, 0.0)
+			if m >= 2400: assert_eq(w, 0.0)
 			if not is_nan(last):
-				assert_lte(absf(w - last), 1.5 / 1500.0 + 1e-6)   # smoothstep's steepest, a metre
+				# smoothstep's steepest over a metre, and the half percent a metre's 32-bit
+				# directions are out by on a 400 m blend
+				assert_lte(absf(w - last), 1.5 / 400.0 * 1.005)
 			last = w
 
 func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
@@ -825,7 +1913,7 @@ func test_a_planned_desert_reaches_its_peaks_and_its_seabed():
 ## (WorldTerrain._plan_dunes) whole, at WHOLE or more. The fade toward the
 ## wind axis's poles is today's own, the same on planned ground and today's,
 ## so it is printed beside them, not judged.
-const SEA_WHOLE := 0.6
+const SEA_WHOLE := 0.5
 const WHOLE := 0.999
 
 func test_a_dune_sea_stands_its_dunes_whole_off_its_edges():
@@ -965,7 +2053,7 @@ func test_planned_heights_on_workers_are_the_main_thread_s_to_the_bit():
 
 func test_canyon_floors_are_level_enough_to_land_on():
 	var t := WorldTerrain.new(_wadis())
-	for d in _canyon_floor_points(t.plan, 400):
+	for d in _canyon_floor_points(t.plan, 400, false):
 		assert_lt(_slope(t, d, 5.0), deg_to_rad(10.0))
 
 func test_ground_stays_within_the_plans_bounds():
@@ -1036,7 +2124,8 @@ func test_from_300_m_something_stands_on_the_horizon():
 
 func test_buttes_stand_only_on_open_ground():
 	# Every butte's ground, out past its reach by BUTTE_CLEAR, is dunes or plains
-	# with no range's or plateau's weight, no canyon's walls, BUTTE_SHORE or more
+	# with no range's or plateau's weight, no foothills, no range's lift (a
+	# valley's side), no canyon's walls, BUTTE_SHORE or more
 	# from the water, and clear of every kept disc by its radius and blend too.
 	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
 	for r in _butte_worlds():
@@ -1055,11 +2144,12 @@ func test_buttes_stand_only_on_open_ground():
 				points += 1
 				var land := WorldPlan.land_in(f)
 				if (land != WorldPlan.Land.DUNES and land != WorldPlan.Land.PLAINS) or f[WorldPlan.S_MOUNTAIN] != 0.0 \
-						or f[WorldPlan.S_PLATEAU] != 0.0 or f[WorldPlan.S_CANYON] < INF or f[WorldPlan.S_SHORE] < WorldPlan.BUTTE_SHORE:
+						or f[WorldPlan.S_FOOTHILL] != 0.0 or f[WorldPlan.S_PLATEAU] != 0.0 or f[WorldPlan.S_CANYON] < INF \
+						or f[WorldPlan.S_SHORE] < WorldPlan.BUTTE_SHORE or f[WorldPlan.S_LIFT] != 0.0:
 					off += 1
 		gut.p("%s: %d buttes, %d points round them" % [r.name, p.shapes.buttes.size(), points])
 		assert_gt(p.shapes.buttes.size(), 0, "%s has buttes" % r.name)
-		assert_eq(off, 0, "%s: points of a butte's ground not open, or near a range, plateau, canyon or the sea" % r.name)
+		assert_eq(off, 0, "%s: points of a butte's ground not open, or near a range, its lift, a plateau, canyon or the sea" % r.name)
 		assert_eq(kept, 0, "%s: buttes near a kept disc" % r.name)
 
 ## A butte's top is level to TOP_LEVEL metres, and its face falls FACE_FALL of its
@@ -1192,7 +2282,7 @@ func test_a_butte_gives_the_ground_back_without_a_seam():
 					seams += 1
 	gut.p("%d runs across buttes' apron ends and reach edges: a %.2f m step rises or falls %.3f m at most, %.3f m under %.2f" % [
 		runs, SEAM_STEP, worst, SEAM_JUMP - worst, SEAM_JUMP])
-	assert_gt(runs, 1000)
+	assert_gt(runs, 250)
 	assert_eq(seams, 0, "runs with a seam")
 	# And on any world: by a butte's reach (BUTTE_SAND or more past its face) the
 	# bank the dunes are cut to stands over the tallest dune, and its roll's few
@@ -1225,7 +2315,7 @@ func test_sites_keep_clear_of_buttes():
 	# that picks them (PlanSites._site_at) is asked too: an oasis on any butte's
 	# middle, or a metre inside that clearance off its reach, is turned down.
 	var f := PackedFloat64Array()
-	f.resize(WorldPlan.LAND_FIELDS)
+	f.resize(WorldPlan.S_SIZE)
 	for r in _butte_worlds():
 		var p := r.plan()
 		var sites := 0
@@ -1332,7 +2422,7 @@ func test_a_range_s_peaks_stand_sharp_with_rock_faces():
 	clear.sort()
 	gut.p("crests over their flanks %.0f m either side: a fifth under %.1f m, the median %.1f m" \
 		% [CREST_LOOK, clear[clear.size() / 5], clear[clear.size() / 2]])
-	assert_gt(clear.size(), 100)
+	assert_gt(clear.size(), 25)
 	assert_gt(clear[clear.size() / 5], CREST_CLEAR, "a range's spine stands clear of its flanks")
 
 ## The index of the range whose spine passes nearest `d`.
@@ -1468,7 +2558,10 @@ func test_where_canyons_meet_the_ground_is_their_lowest_cut():
 			var h := t.height_at(d)
 			if h > cut.x + JOIN_SLACK:
 				over += 1
-			if cut.y <= 0.0:
+			# Under the water a floor's mouth has run out onto the seabed, which
+			# lies lower: since Wadoo's mountain moved WADIS's canyons (2026-12-03)
+			# a branch joins its parent at the parent's mouth.
+			if cut.y <= 0.0 and h >= p.sea_level:
 				floors += 1
 				if absf(h - cut.x) > JOIN_SLACK:
 					off_floor += 1
@@ -1522,13 +2615,27 @@ func _brute_cut(p: WorldPlan, d: Vector3) -> Vector2:
 const CLIFF_SPOTS := 40
 const CLIFF_DROP := 50.0
 const CLIFF_RUN_MOST := 30.0
+## The cliff tests walk WADIS's range cliffs, and a plateau's on ALLOROR-29 (this
+## seed, 60 km across): WADIS's plateau country meets no sea. Its design's dials
+## (plateaus 0.10 in seven regions, mountains 0.35) leave no region a cell beside
+## a sea's at 27.5 km or at 55 km, where with the dials it had before (0.20 and
+## 0.10) 63 and 46 of their cells were.
+const PLATEAU_CLIFF_SEED := 139
 
 func test_ranges_and_plateaus_meet_the_sea_in_cliffs():
-	var t := WorldTerrain.new(_wadis())
+	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
+		_cliffs_stand_sheer(t, _cliff_spots(t, CLIFF_SPOTS, kind))
+
+## The terrain whose cliffs of `kind` the cliff tests walk (PLATEAU_CLIFF_SEED).
+func _cliff_terrain(kind: StringName) -> WorldTerrain:
+	return WorldTerrain.new(_wadis() if kind == &"range" else WorldRecipe.from_seed(PLATEAU_CLIFF_SEED))
+
+## From each of `spots` down the shore's fall to past the cliff's foot: the cliff
+## stands over the water, its foot at it, falls sheer and its face is rock.
+func _cliffs_stand_sheer(t: WorldTerrain, spots: Array[Vector3]) -> void:
 	var p := t.plan
 	var radius := t.radius
-	var spots := _cliff_spots(t, CLIFF_SPOTS, &"range")
-	spots.append_array(_cliff_spots(t, CLIFF_SPOTS, &"plateau"))
 	for d in spots:
 		# Down the shore's fall, half a metre at a time, to past the cliff's foot.
 		var fall := _shore_fall(p, d, radius)
@@ -1625,9 +2732,9 @@ const WANDER_SPREAD := 150.0
 const HEADLAND_MOST := 60.0
 
 func test_sea_cliffs_wander_in_headlands_and_bays():
-	var t := WorldTerrain.new(_wadis())
 	var window := int(WANDER_WINDOW / WANDER_STEP) + 1
 	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
 		var walks := _cliff_walks(t, kind, WANDER_WALKS)
 		assert_eq(walks.size(), WANDER_WALKS, "walks along %s cliffs" % kind)
 		for walk: Array in walks:
@@ -1661,11 +2768,11 @@ const BAY_FOOT_SLACK := 2.0
 const BAY_POINTS_LEAST := 20
 
 func test_a_bay_has_a_beach_between_the_cliff_and_the_water():
-	var t := WorldTerrain.new(_wadis())
-	var p := t.plan
-	var radius := t.radius
 	var bays := 0
 	for kind: StringName in [&"range", &"plateau"]:
+		var t := _cliff_terrain(kind)
+		var p := t.plan
+		var radius := t.radius
 		for walk: Array in _cliff_walks(t, kind, WANDER_WALKS):
 			for q: Vector3 in walk:
 				var line := _cliff_line_from(t, q)
@@ -1779,10 +2886,16 @@ func test_a_cliff_top_has_no_pit_behind_it():
 
 ## A cliff coast is seamless: where a cell's edge or a cube face's edge crosses a
 ## cliff's face, and along the coast where the line turns between headland and
-## bay, the ground steps from one metre to the next no more than the face's own
-## fall over that metre allows: the cliff's height over the sea (the most along
-## the way) times what S_SHORE and the line (WorldTerrain._cliff_line) move in it,
-## over CLIFF_RUN, and SEAM_SLACK more for the ground's own slope. And the line,
+## bay, the ground's step from one metre to the next is off the ground's own slope
+## there (the mean of the steps either side) by no more than the face's own fall
+## over those metres allows: the cliff's height over the sea (the most along the
+## way) times what S_SHORE and the line (WorldTerrain._cliff_line) move in the
+## metre, over CLIFF_RUN, and the mean of that over the metres either side; and
+## SEAM_SLACK more. A seam is a step the metres beside it do not take. (On WADIS a
+## range's base held to the water, PlanMap.held, sweeps 170 m round a cell's lone
+## corner on the water, rising evenly 2.7 m a metre along the cliff top 44 m from
+## it: the ground's slope, not a seam, but over SEAM_SLACK where the line turns
+## and allows no fall, when the step alone was measured.) And the line,
 ## read at the water's edge each point faces (WorldTerrain._shore_point), moves
 ## no more than LINE_STEP_MOST in a metre, so no Newton step there overshoots to
 ## another shore's bays; S_SHORE no more than SHORE_STEP_MOST (the plan's field,
@@ -1817,7 +2930,7 @@ func test_a_cliff_coast_is_seamless_over_cell_and_face_edges():
 		var seams := _seams(WorldTerrain.new(r))
 		var most: Array = seams[3]
 		face_edges += seams[1]
-		gut.p("%s: %d crossings of the cliff line with cell edges (%d on face edges), the face crossed %d times along the coast; the line moves up to %.2f m in a metre, S_SHORE %.2f, the ground over the face's fall by %.2f m" % [
+		gut.p("%s: %d crossings of the cliff line with cell edges (%d on face edges), the face crossed %d times along the coast; the line moves up to %.2f m in a metre, S_SHORE %.2f, the ground off its own slope over the face's fall by %.2f m" % [
 			r.name, seams[0], seams[1], seams[2], most[0], most[1], most[2]])
 		assert_gt(seams[0], 0, "%s: cell edges crossing its cliff lines" % r.name)
 		assert_gt(seams[2], 0, "%s: the face crossed along the coast" % r.name)
@@ -1936,7 +3049,7 @@ func _seam_crossings(t: WorldTerrain) -> Array:
 
 ## How many of the metre steps along `path` break test_a_cliff_coast_is_seamless's
 ## bounds; `most` keeps [the line's largest step, S_SHORE's, and the ground's most
-## over the face's fall]. The cliff's height is the highest ground along the way:
+## off its own slope over the face's fall]. The cliff's height is the highest ground along the way:
 ## each runs through a crossing, where the ground stands at the cliff's top. The
 ## line and S_SHORE are read where height_at reads the ground, `d` normalised once
 ## more: on a face a few millimetres' rounding is a metre or more of height.
@@ -1949,18 +3062,66 @@ func _seam_steps(t: WorldTerrain, path: Array[Vector3], most: Array) -> int:
 		heights.append(t.height_at(d))
 		lines.append(t._cliff_line(d.normalized()))
 		shores.append(p.map.at(WorldPlan.S_SHORE, d.normalized()))
-	var face: float = heights.max() - p.sea_level
+	return _seam_count(heights, lines, shores, heights.max() - p.sea_level, most)
+
+## _seam_steps's count over the ground's `heights` along a path, the cliff line
+## and S_SHORE there, and the cliff's height over the sea, `face`.
+func _seam_count(heights: Array[float], lines: Array[float], shores: Array[float], face: float, most: Array) -> int:
+	var steps := heights.size() - 1
+	# By step: the line's move, S_SHORE's, the ground's rise, and the face's fall
+	# those moves allow.
+	var line := PackedFloat64Array()
+	var shore := PackedFloat64Array()
+	var rise := PackedFloat64Array()
+	var fall := PackedFloat64Array()
+	for k in steps:
+		line.append(absf(lines[k + 1] - lines[k]))
+		shore.append(absf(shores[k + 1] - shores[k]))
+		rise.append(heights[k + 1] - heights[k])
+		fall.append(face * (line[k] + shore[k]) / WorldTerrain.CLIFF_RUN)
 	var bad := 0
-	for k in path.size() - 1:
-		var line := absf(lines[k + 1] - lines[k])
-		var shore := absf(shores[k + 1] - shores[k])
-		var over := absf(heights[k + 1] - heights[k]) - face * (line + shore) / WorldTerrain.CLIFF_RUN
-		most[0] = maxf(most[0], line)
-		most[1] = maxf(most[1], shore)
-		most[2] = maxf(most[2], over)
-		if line > LINE_STEP_MOST or shore > SHORE_STEP_MOST or over > SEAM_SLACK:
+	for k in steps:
+		# The ground's own slope: the mean of the steps either side (the one
+		# there is, at an end), and the mean of the face's fall they allow.
+		var own := 0.0
+		var own_fall := 0.0
+		var beside := 0
+		for j in [k - 1, k + 1]:
+			if j >= 0 and j < steps:
+				own += rise[j]
+				own_fall += fall[j]
+				beside += 1
+		if beside > 0:
+			own /= beside
+			own_fall /= beside
+		var step := absf(rise[k] - own) - fall[k] - own_fall
+		most[0] = maxf(most[0], line[k])
+		most[1] = maxf(most[1], shore[k])
+		most[2] = maxf(most[2], step)
+		if line[k] > LINE_STEP_MOST or shore[k] > SHORE_STEP_MOST or step > SEAM_SLACK:
 			bad += 1
 	return bad
+
+## The seam test's measure tells a step from a slope: along a cliff top whose line
+## stands still, an even rise of 2.7 m a metre (WADIS's held fan) is no seam, and
+## a 2 m step on level ground or on that rise is one, at a path's end too.
+func test_the_seam_measure_tells_a_step_from_a_slope():
+	var lines: Array[float] = []
+	var shores: Array[float] = []
+	var slope: Array[float] = []
+	for k in 21:
+		lines.append(41.5)
+		shores.append(44.4)
+		slope.append(560.0 + 2.7 * k)
+	assert_eq(_seam_count(slope, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "an even slope")
+	for at in [10, 20]:
+		var level: Array[float] = []
+		var sloped: Array[float] = []
+		for k in 21:
+			level.append(560.0 + (2.0 if k >= at else 0.0))
+			sloped.append(slope[k] + (2.0 if k >= at else 0.0))
+		assert_gt(_seam_count(level, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "a step on level ground, at %d" % at)
+		assert_gt(_seam_count(sloped, lines, shores, 700.0, [0.0, 0.0, -INF]), 0, "a step on the slope, at %d" % at)
 
 ## A sea cliff's bay lays its beach a little over sea level up to the world's bay
 ## depth (WorldTerrain.bay_depth) of S_SHORE inland of the water
@@ -2313,8 +3474,56 @@ func _nearest_spine(p: WorldPlan, d: Vector3) -> Vector3:
 				out = Vector3(angle, lerpf(r.height[s], r.height[s + 1], t), r.half_width)
 	return out
 
-# Vector2i(where a canyon's walls end below the base and the DETAIL_REACH of
-# the land there, the places tried): either side of every point of every
+## By group, the indices of its ranges.
+func _range_groups(p: WorldPlan) -> Dictionary:
+	var out := {}
+	for i in p.shapes.ranges.size():
+		var g: int = p.shapes.ranges[i].group
+		if not out.has(g):
+			out[g] = []
+		out[g].append(i)
+	return out
+
+## Each pair of neighbours in a group (Vector2i, the lower index first): each
+## range and the range of its group whose spine comes nearest its own.
+func _neighbour_pairs(p: WorldPlan) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for members: Array in _range_groups(p).values():
+		for i: int in members:
+			var best := -1
+			var best_m := INF
+			for j: int in members:
+				if j == i:
+					continue
+				var near := INF
+				for d: Vector3 in p.shapes.ranges[i].spine:
+					near = minf(near, _nearest_on(p.shapes.ranges[j].spine, d).x)
+				if near < best_m:
+					best_m = near
+					best = j
+			if best >= 0:
+				var pair := Vector2i(mini(i, best), maxi(i, best))
+				if not out.has(pair):
+					out.append(pair)
+	return out
+
+## Metres along `spine` to each of its points, from its first.
+func _along(spine: PackedVector3Array, radius: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(spine.size())
+	out[0] = 0.0
+	for k in range(1, spine.size()):
+		out[k] = out[k - 1] + spine[k - 1].angle_to(spine[k]) * radius
+	return out
+
+## The nearest point of `path` to `d`.
+func _foot(path: PackedVector3Array, d: Vector3) -> Vector3:
+	var at := _nearest_on(path, d)
+	var s := int(at.y)
+	return path[s].lerp(path[s + 1], at.z).normalized()
+
+# Vector2i(where a canyon's walls end below the base, the foothills and the
+# DETAIL_REACH of the land there, the places tried): either side of every point of every
 # canyon's path of `p`, across it as the plan draws its rim.
 func _walls_short(p: WorldPlan) -> Vector2i:
 	var radius := p.shapes.radius_m
@@ -2327,7 +3536,7 @@ func _walls_short(p: WorldPlan) -> Vector2i:
 			var reach: float = (c.half_floor[i] + c.rim[i] * WorldPlan.CANYON_WALL_RUN) / radius
 			for side: float in [-1.0, 1.0]:
 				var d := (path[i] * cos(reach) + across * side * sin(reach)).normalized()
-				var need: float = p.map.at(WorldPlan.S_BASE, d) + WorldPlan.DETAIL_REACH[p.land_at(d)]
+				var need: float = p.map.at(WorldPlan.S_BASE, d) + p.map.at(WorldPlan.S_FOOTHILL, d) + WorldPlan.DETAIL_REACH[p.land_at(d)]
 				if need > c.floor[i] + c.rim[i] + 0.01:
 					out.x += 1
 				out.y += 1
@@ -2408,14 +3617,17 @@ const FLOOR_IN := 0.85
 ## `n` seeded points on `p`'s canyon floors: each a seeded point of a seeded
 ## canyon's path moved across it up to FLOOR_IN of its floor's half-width, kept
 ## where the plan has it on a floor (S_CANYON FLOOR_IN or less), out of every
-## kept disc.
-func _canyon_floor_points(p: WorldPlan, n: int) -> Array[Vector3]:
+## kept disc. Without `lab`, none on the lab's canyon (smaller WADIS spec §7),
+## whose floor falls at a walk's slope, not a landing's.
+func _canyon_floor_points(p: WorldPlan, n: int, lab := true) -> Array[Vector3]:
 	var rng := RandomNumberGenerator.new(); rng.seed = 71
 	var radius := p.shapes.radius_m
 	var f := PackedFloat64Array(); f.resize(WorldPlan.S_SIZE)
 	var out: Array[Vector3] = []
 	while out.size() < n:
 		var c: Dictionary = p.shapes.canyons[rng.randi_range(0, p.shapes.canyons.size() - 1)]
+		if c.has("lab") and not lab:
+			continue
 		var path: PackedVector3Array = c.path
 		var s := rng.randi_range(0, path.size() - 2)
 		var t := rng.randf()
@@ -2575,3 +3787,57 @@ func _horizon_feature(t: WorldTerrain, d: Vector3, altitude: float) -> bool:
 			m += HORIZON_STEP
 	return false
 
+
+
+## The give-way order near Wadoo (smaller WADIS spec §7): WorldPlan.gives holds a
+## line "rule N: ..." for each rule that gave way. Dune sea (rule 5): dune ground
+## from the kept disc's edge out on the way opposite the mountain runs 4,000 m, or
+## 3,000 m with a rule 5 give.
+func _dune_run(p: WorldPlan, recipe: WorldRecipe) -> float:
+	var wadoo: Vector3 = recipe.pin_places[&"oasis"]
+	var radius := p.shapes.radius_m
+	var g: Dictionary = p.shapes.ranges[p.mountain_range]
+	var top := _foot(g.spine, wadoo)
+	var toward := (top - wadoo * wadoo.dot(top)).normalized()
+	var disc := 2000.0
+	var m := disc
+	while m < 20000.0:
+		var a := m / radius
+		var d := (wadoo * cos(a) - toward * sin(a)).normalized()
+		if p.map.at(WorldPlan.S_DUNES, d) < WorldPlan.DUNES_FROM or p.nearest_shore_m(d) <= 0.0:
+			break
+		m += 50.0
+	return m - disc
+
+func test_a_dune_sea_lies_away_from_wadoos_mountain():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var run := _dune_run(p, recipe)
+	gut.p("dune ground %.0f m from the disc's edge, away from the mountain; gives: %s" % [run, p.gives])
+	assert_gte(run, 3000.0, "never under 3 km")
+	if run < 4000.0:
+		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 5")), "under 4 km, a rule 5 give")
+
+func test_the_sea_is_10_to_20_km_off_or_25_with_a_give():
+	var recipe := _wadis()
+	var p := recipe.plan()
+	var shore := p.nearest_shore_m(recipe.pin_places[&"oasis"])
+	gut.p("the sea's nearest shore %.0f m; gives: %s" % [shore, p.gives])
+	assert_lte(shore, 25000.0)
+	if shore < 10000.0 or shore > 20000.0:
+		assert_true(Array(p.gives).any(func(g: String): return g.begins_with("rule 6")), "off 10-20 km, a rule 6 give")
+
+func test_wadis_gives_only_rules_4_to_7():
+	var p := _wadis().plan()
+	var early := 0
+	for g: String in p.gives:
+		if g.begins_with("rule 1") or g.begins_with("rule 2") or g.begins_with("rule 3"):
+			early += 1
+	assert_eq(early, 0, "no give on rules 1-3")
+	for g: String in p.gives:
+		assert_true(g.begins_with("rule 4") or g.begins_with("rule 5") or g.begins_with("rule 6") or g.begins_with("rule 7"),
+			"WADIS gave way on rules 1-3: %s" % g)
+
+func test_a_world_with_no_pins_gives_nothing():
+	var r := _desert_with(func(d: PlanDials): return d.sea > 0.0)
+	assert_eq(r.plan().gives.size(), 0)

@@ -88,9 +88,13 @@ var _in_contact := false
 ## Whether the hull rests on water and on no ground this tick: what refusal()
 ## says "On water" for.
 var _on_water := false
-## The hull's velocity at the previous tick: the contact is reported after the
-## step that took the speed off, so the closing speed is read from before it.
+## The hull's velocity at the previous tick and the one before: the contact is
+## reported after the step that took the speed off, so the closing speed is
+## read from before it, and from the tick before that too, since the solver may
+## take the speed off over two steps, the first before any contact is reported
+## (closing_speed).
 var _last_velocity := Vector3.ZERO
+var _before_last := Vector3.ZERO
 ## Restored landed and not yet checked against the ground (RESTORE_SLACK),
 ## for how many ticks it has waited for solid ground (RESTORE_WAIT), and
 ## whether the ground under its footprint has been seen solid (the check runs
@@ -198,6 +202,7 @@ func _physics_process(delta: float) -> void:
 		if _set_down_again(up):
 			# Its contacts are from where it was: read them next tick.
 			_last_velocity = Vector3.ZERO
+			_before_last = Vector3.ZERO
 			_publish()
 			return
 	var velocity := hull.linear_velocity
@@ -206,12 +211,13 @@ func _physics_process(delta: float) -> void:
 	_on_water = not _in_contact and _touching_water()
 	var inputs := {
 		touching = _in_contact,
-		closing = -_last_velocity.dot(up),
+		closing = closing_speed(_last_velocity, _before_last, up),
 		speed = velocity.length(),
 		spin = hull.angular_velocity.length(),
 		tilt = _tilt,
 		translating = translating(flight, up),
 	}
+	_before_last = _last_velocity
 	_last_velocity = velocity
 	var result := step(_s, inputs, delta)
 	if _dropping:
@@ -224,6 +230,15 @@ func _physics_process(delta: float) -> void:
 	_publish()
 	if result.hard > 0.0:
 		hard_landing.emit(result.hard)
+
+## The closing speed a touchdown is judged by, m/s into the ground (`up` the
+## local up): the larger of the hull's at the last tick (`last`) and the one
+## before (`before`). The solver may take a touchdown's speed off over two
+## steps, the first before the contact is reported: a 6 m/s drop on a level
+## spot of p7 read 6.2, then 3.6, then 1.2 m/s, touching only at the last
+## (2026-12-03), and from the last tick alone was gentle. Pure.
+static func closing_speed(last: Vector3, before: Vector3, up: Vector3) -> float:
+	return maxf(-last.dot(up), -before.dot(up))
 
 ## Whether `fc` is asked to move the hull, with `up` the local up: the pilot's
 ## translation, or a velocity hold climbing over HOLD_LIFTS (the AI pilot's, a

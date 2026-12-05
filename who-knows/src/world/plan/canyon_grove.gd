@@ -6,10 +6,10 @@ extends RefCounted
 ## palms (OasisLooks' palms, PlaceField's `palms` key) a few hundred metres apart
 ## down the canyon's path, thicker where the floor is wider, none where the floor
 ## is too narrow to stand a cluster clear of its walls, and none in the sea, a wild
-## oasis or a kept disc. Each cluster is a generated place with no beacon. They add
-## no terrain stamps: a palm stands on the ground's own height. Pure: every roll is
-## the canyon's own, so it is the same every visit and on every thread, and it reads
-## the plan only (shapes.canyon_parts_at is safe from any thread).
+## oasis, a kept disc or near the lab's site. Each cluster is a generated place with
+## no beacon. They add no terrain stamps: a palm stands on the ground's own height.
+## Pure: every roll is the canyon's own, so it is the same every visit and on every
+## thread, and it reads the plan only (shapes.canyon_parts_at is safe from any thread).
 ##
 ## There are no reed pieces yet: PlaceField has no reed key, and the green under the
 ## palms is the floor's own grass (CoverField).
@@ -89,11 +89,15 @@ static func _dry(plan: WorldPlan, floor_h: float) -> bool:
 	return plan.sea_level == -INF or floor_h >= plan.sea_level + GROVE_DRY
 
 ## Whether a floor at `d`, `floor_h` metres over the radius, is dry and clear of the
-## wild oases' floors and the kept discs.
+## wild oases' floors, the kept discs and, by WorldPlan.LAB_GROVE_CLEAR, the lab's
+## site (its ground stays bare rock and sand: the smaller WADIS spec §7).
 static func _open(plan: WorldPlan, d: Vector3, floor_h: float, reach := 0.0) -> bool:
 	if not _dry(plan, floor_h):
 		return false
 	var radius := plan.shapes.radius_m
+	var lab := plan.lab_site
+	if lab != null and d.angle_to(lab.dir) * radius < lab.radius + WorldPlan.LAB_GROVE_CLEAR + reach:
+		return false
 	for o: Dictionary in plan.wild:
 		var stamps: Array[TerrainStamp] = o["stamps"]
 		var near: float = stamps[0].radius + WildOasis.FLOOR_EDGE + GROVE_CLEAR + reach
@@ -137,12 +141,18 @@ static func _cluster(plan: WorldPlan, terrain: WorldTerrain, rng: RandomNumberGe
 			var offset := tangent * along + across_dir * across
 			var east := offset.dot(frame.x)
 			var north := -offset.dot(frame.z)
-			if palms.any(func(p: Array) -> bool: return Vector2(east, north).distance_to(Vector2(p[0], p[1])) < GROVE_APART):
+			var spot := Vector2(east, north)
+			var crowded := false
+			for p: Array in palms:
+				if spot.distance_to(Vector2(p[0], p[1])) < GROVE_APART:
+					crowded = true
+					break
+			if crowded:
 				continue
 			var offset_m := frame * Vector3(east, 0.0, -north)
 			var angle := offset_m.length() / radius
 			var d := (at * cos(angle) + offset_m.normalized() * sin(angle)).normalized()
-			var parts := plan.shapes.canyon_parts_at(d, PlanShapes.cell_index(plan.map.cell_of(d)))
+			var parts := plan.shapes.canyon_parts_at(d, plan.map.cell_of_number(d))
 			if parts.x == INF or parts.x > parts.y - GROVE_WALL or not _dry(plan, parts.z):
 				continue
 			if terrain != null and parts.z < plan.sea_level + GROVE_LOOK and not _stands(terrain, d):

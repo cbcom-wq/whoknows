@@ -251,6 +251,10 @@ func test_no_design_no_change() -> void:
 			if field == "name" and b.id == &"p3":
 				assert_eq(other.recipe.name, "WADIS", "the owner named p3")
 				continue
+			if field == "radius_m" and b.id == &"p3":
+				assert_eq(other.recipe.radius_m, 27500.0, "the owner halved p3")
+				assert_eq(other.recipe.ground_radius_m, b.recipe.radius_m, "p3 keeps the radius it rolled")
+				continue
 			assert_eq(other.recipe.get(field), b.recipe.get(field), "%s's %s" % [b.id, field])
 		assert_eq(other.recipe.seed, b.recipe.seed)
 		assert_eq(other.recipe.kind, b.recipe.kind)
@@ -307,14 +311,57 @@ func test_a_moons_own_name_tweak_wins() -> void:
 	assert_eq(changed.body(moons[1].id).name, moons[1].name, "a sibling keeps its derived name")
 	assert_eq(changed.body(planet.id).name, planet.name)
 
+func test_a_radius_tweak_keeps_the_rolled_radius_for_the_ground():
+	var plain := SystemRecipe.from_seed(1337, false).body(&"p3").recipe
+	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
+	assert_eq(r.ground_radius_m, plain.radius_m)
+	assert_eq(r.ground_stamps.size(), r.stamps.size())
+	var place: Vector3 = r.pin_places[&"oasis"]
+	for i in r.stamps.size():
+		# The same stamp the same metres from Wadoo on the rolled world as on WADIS.
+		assert_almost_eq(r.ground_stamps[i].metres_from(place, r.ground_radius_m),
+			r.stamps[i].metres_from(place, r.radius_m), 0.05, String(r.stamps[i].id))
+	var p2 := SystemRecipe.from_seed(1337).body(&"p2").recipe
+	assert_eq(p2.ground_radius_m, p2.radius_m, "no tweak, the radius it rolled")
+	assert_eq(p2.ground_stamps.size(), 0)
+
+## WADIS as the seed rolled it, with the rest of its design: no radius tweak, so
+## radius_m is ground_radius_m.
+func _untweaked_wadis() -> WorldRecipe:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/systems/kesdra.json"))
+	data["bodies"]["p3"]["tweak"].erase("radius")
+	var u := WorldRecipe.from_seed(SystemRecipe.from_seed(1337).body(&"p3").recipe.seed, WorldRecipe.Kind.PLANET)
+	SystemDesign.from_data(data).apply_to(u, &"p3")
+	return u
+
+## Half across, WADIS keeps its air, its well and its moons as they were (the
+## smaller WADIS spec §5: gravity, air and orbit stay as they are).
+func test_wadis_half_across_keeps_its_air_well_and_moons():
+	var designed := SystemRecipe.from_seed(1337)
+	var plain := SystemRecipe.from_seed(1337, false)
+	var r := designed.body(&"p3").recipe
+	var u := _untweaked_wadis()
+	assert_eq(u.radius_m, u.ground_radius_m)
+	assert_ne(r.radius_m, u.radius_m)
+	assert_eq(r.air_top(), u.air_top())
+	assert_eq(r.well_radius(), u.well_radius())
+	for altitude in [0.0, 500.0, 3000.0, 8000.0]:
+		assert_eq(r.air_at(altitude), u.air_at(altitude))
+	assert_not_null(designed.body(&"p3.m1"))
+	assert_not_null(designed.body(&"p3.m2"), "WADIS keeps its second moon")
+	assert_eq(designed.body(&"p3").well_radius, plain.body(&"p3").well_radius)
+	assert_eq(designed.body(&"p3").warp_limit, plain.body(&"p3").warp_limit)
+	for id: StringName in [&"p3.m1", &"p3.m2"]:
+		assert_true(designed.body(id).point.minus(plain.body(id).point).length() < 1.0, "%s's orbit" % id)
+
 func test_wadis_pins_its_plan():
 	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
 	var d := r.plan().dials
 	assert_eq([d.sea, d.seas, d.mountains, d.ranges, d.peak, d.plateaus, d.canyons, d.oases, d.buttes],
-		[0.15, 1, 0.10, 3, 2000.0, 0.20, 4, 6, 5.0])
+		[0.15, 1, 0.35, 3, 3000.0, 0.10, 4, 10, 5.0])
 	assert_eq(r.keeps.size(), 1)
 	assert_eq(r.keeps[0].radius, 2000.0)
-	assert_eq(r.keeps[0].blend, 1500.0)
+	assert_eq(r.keeps[0].blend, 400.0)
 
 func test_the_validator_knows_the_plan_key():
 	var bad := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": {"plan": {"sea": 0.6, "lakes": 2,

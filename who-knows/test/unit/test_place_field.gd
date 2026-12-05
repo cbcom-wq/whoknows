@@ -40,14 +40,16 @@ func _oasis() -> Node3D:
 func test_the_oasis_loads_near_and_frees_far():
 	await _hold_over(0, 0, 60.0)
 	assert_not_null(_oasis(), "loaded at the place")
-	assert_eq(_root.places.get_child_count(), 1, "one place")
+	# Other places may load in range too (a wild oasis about 5 km off, the smaller
+	# WADIS spec §8): this one is Wadoo's, under the field.
 	assert_eq(_oasis().name, &"Place_oasis")
+	assert_eq(_oasis().get_parent(), _root.places, "Wadoo's place in the field")
 	await _hold_over(7000, 0, 200.0)
 	assert_not_null(_oasis(), "still there 7 km off")
 	await _hold_over(11000, 0, 200.0)
 	assert_null(_oasis(), "freed at 11 km")
 	await wait_physics_frames(2)
-	assert_eq(_root.places.get_child_count(), 0, "and gone from the tree")
+	assert_null(_root.places.get_node_or_null(^"Place_oasis"), "and gone from the tree")
 	await _hold_over(0, 0, 60.0)
 	assert_not_null(_oasis(), "back when you are")
 

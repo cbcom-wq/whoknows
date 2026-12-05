@@ -8,15 +8,17 @@ extends RefCounted
 ## world's seed, one sub-seed per dial so a dial added later never reshuffles the
 ## rest; a system design may pin any of them. Shares are of the sphere's surface.
 
-## A dial added later goes on the end (`buttes`, at Checkpoint 1).
+## A dial added later goes on the end (`buttes`, at Checkpoint 1; `open`, in the
+## smaller WADIS).
 const NAMES: Array[String] = ["sea", "seas", "mountains", "ranges", "plateaus", "canyons", "peak", "oases",
-	"buttes"]
-## Open desert is never less than this share of the world: sea, mountains and
-## plateaus are scaled together to leave it.
+	"buttes", "open"]
+## Open desert is never less than this share of the world unless a design pins
+## `open` lower: sea, mountains and plateaus are scaled together to leave it.
 const OPEN_LEAST := 0.5
 ## A world with no sea at all, one roll in this many.
 const NO_SEA_CHANCE := 1.0 / 3.0
-## The highest peak may reach this share of the radius.
+## The highest peak a roll may reach is this share of the radius. A pinned peak
+## is kept as written.
 const PEAK_RADIUS_SHARE := 0.04
 
 var sea := 0.0
@@ -31,6 +33,9 @@ var oases := 2
 ## Lone buttes and small mesas per 1,000 km² of open desert (open_share() of the
 ## sphere): PlanButtes stands them (§6, Checkpoint 1).
 var buttes := 1.0
+## The least share of the sphere left as open desert: sea, mountains and plateaus
+## make room for it. A design may pin it lower than OPEN_LEAST.
+var open := OPEN_LEAST
 
 static func roll(world_seed: int, radius_m: float) -> PlanDials:
 	var plan_seed := WorldSeed.sub(world_seed, &"plan")
@@ -72,11 +77,11 @@ func open_share() -> float:
 	return 1.0 - sea - mountains - plateaus
 
 ## Scales sea, mountains and plateaus by one factor until open_share() is
-## OPEN_LEAST. The dials in `held` (pinned by a design) are left as written
+## `open`. The dials in `held` (pinned by a design) are left as written
 ## while the others can make room; only when they alone take too much are
 ## they scaled too.
 func _normalise(held: Array[String] = []) -> void:
-	var limit := 1.0 - OPEN_LEAST
+	var limit := 1.0 - open
 	if sea + mountains + plateaus <= limit:
 		return
 	var shares: Array[String] = ["sea", "mountains", "plateaus"]
