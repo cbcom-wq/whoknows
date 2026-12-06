@@ -274,13 +274,23 @@ func test_a_snow_world_caps_the_suns_warmth():
 	var mood: AirMood = m[0]
 	mood.snap()
 	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], SpacePalette.STARS[maxi(SystemRecipe.from_seed(1).star.star_palette, 0)],
-		0.0, AirMood.WARM_CAP)
+		0.0, AirMood.WARM_CAP, true)
 	assert_true((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "capped on snow")
 	assert_true(mood.last_mood[&"filmic"], "and lit like the concept")
 	(where.get(&"body") as SystemBody).recipe.archetype = WorldRecipe.Archetype.ROLLING
 	mood.snap()
 	assert_false((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "not elsewhere")
 	assert_false(mood.last_mood[&"filmic"], "nor lit so")
+
+## Task 11b: Kindl's light is turned toward cream, so its snow is cream and not tan; nowhere else.
+func test_kindls_light_is_cream_not_amber():
+	var plain := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP)
+	var lit := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true)
+	var snow_sun: Color = SpacePalette.SNOW_SUN
+	var plain_c: Color = plain.sun_colour
+	var lit_c: Color = lit.sun_colour
+	assert_gt(lit_c.b - lit_c.r, plain_c.b - plain_c.r, "less amber")
+	assert_lt(absf(lit_c.b - snow_sun.b), absf(plain_c.b - snow_sun.b), "toward the cream")
 
 func test_kindls_air_takes_the_middle_look():
 	var full := AirMood.mood(1.0, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)

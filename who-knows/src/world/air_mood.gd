@@ -74,6 +74,9 @@ const SUN_IN_AIR := 0.9
 ## the day stays golden however high it climbs (the snow moon spec). Only its
 ## colour is held; the day, the dusk, the sky and the haze follow the true sun.
 const WARM_CAP := 0.5
+## And the star's light itself is turned this far toward SpacePalette.SNOW_SUN there, so
+## the snow reads cream in the sun and not tan, from orbit as on the ground.
+const SNOW_SUN_SHARE := 0.55
 
 ## Day comes in over sun_up from DAY_FROM to DAY_TO; dusk is the band round the
 ## horizon, warming the horizon by DUSK_WARMTH.
@@ -184,6 +187,8 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 	var t := smoothstep(0.0, TOP_FULL_AT, air)
 	var horizon: Color = SpacePalette.SPACE_SKY_HORIZON.lerp(low, h)
 	var sun_light: Color = star[&"light"]
+	if lit:
+		sun_light = sun_light.lerp(SpacePalette.SNOW_SUN, SNOW_SUN_SHARE)
 	return {
 		&"sky_top": SpacePalette.SPACE_SKY_TOP.lerp(high, t),
 		&"sky_horizon": horizon,

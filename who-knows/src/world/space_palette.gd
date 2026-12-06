@@ -127,10 +127,10 @@ const WORLDS: Array[Dictionary] = [
 		&"boulder": Color("63301a"), &"grass": Color("8f6420"), &"streak": Color("e6be90"),
 			&"pad": Color("a0642c"), &"damp": Color("7a5a3c"),
 			&"sea_shallow": Color("2a7a66"), &"sea_deep": Color("163f5c")},
-	{&"name": &"snow", &"ground_low": Color("b8ab98"), &"dust": Color("7f8aa6"), &"ground_high": Color("a7a4a2"),
-		&"rock": Color("3e3631"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
-		&"sky": Color("d9c3a8"), &"sky_low": Color("d9c3a8"), &"sky_high": Color("7a8fb0"),
-		&"boulder": Color("4a423c"), &"grass": Color("9fc0c8"), &"streak": Color("e8e4dc"),
+	{&"name": &"snow", &"ground_low": Color("c8c3bb"), &"dust": Color("8c97b4"), &"ground_high": Color("b6b5b8"),
+		&"rock": Color("4a4a4e"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
+		&"sky": Color("c4cbdc"), &"sky_low": Color("d6cdc4"), &"sky_high": Color("7a93bc"),
+		&"boulder": Color("4e4c50"), &"grass": Color("9fc0c8"), &"streak": Color("e8e4dc"),
 		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),
 		&"forest": Color("3a4640")},
 ]
@@ -145,6 +145,9 @@ const SPACE_GROUND_BOTTOM := Color(0.01, 0.01, 0.02)
 const NIGHT_SKY := Color("0b1020")
 const DUSK := Color("e89a5c")
 const SUN_LOW := Color("ffd08a")
+## What the star's light is turned toward on a snow world (Kindl), so its snow reads cream and
+## not tan under an amber sun: a pale warm white, held to the style guide's warm and dim.
+const SNOW_SUN := Color("fff2e2")
 
 ## The stars' palettes (the system skeleton spec §7.1): the body you see, the
 ## light it throws and how strong. The one bright thing outside; its glow is

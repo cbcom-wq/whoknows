@@ -190,8 +190,12 @@ const SNOW_HUMMOCK_OCTAVES := 2
 ## Drifts on the low ground: soft rounded swells SNOW_DRIFT_WAVE metres apart,
 ## up to SNOW_DRIFT_HEIGHT high, laid across the dunes' wind (_phase), never a
 ## crest; fading up the ranges and on the flood plains.
-const SNOW_DRIFT_WAVE := 80.0
-const SNOW_DRIFT_HEIGHT := 6.0
+const SNOW_DRIFT_WAVE := 60.0
+const SNOW_DRIFT_HEIGHT := 9.0
+## The dust of the drifts' lee faces is left out of a coarse chunk whose SNOW_BAND_QUADS quads
+## are wider than a lee face (BAND_QUADS is 2): bands two or three quads wide drew as ragged
+## fans of stripes on lit slopes at the coarse chunks' detail (Task 11b).
+const SNOW_BAND_QUADS := 6.0
 ## Streams: the zero line of an fBm noise SNOW_STREAM_WAVE metres across, its
 ## domain warped SNOW_STREAM_WARP metres by a noise SNOW_STREAM_WARP_WAVE across
 ## so they meander. Only on the valley floors (fading out as the mask rises over
@@ -1428,7 +1432,7 @@ func _snow_ground(d: Vector3, slope: float, q := 0.0) -> StringName:
 			var ridge := _snow_ridge(d, q)
 			if stands * (0.5 + 0.5 * ridge * ridge) > SNOW_PACKED:
 				return &"ground_high"
-	if q > 0.0 and SNOW_DRIFT_WAVE * 0.5 < BAND_QUADS * q:
+	if q > 0.0 and SNOW_DRIFT_WAVE * 0.5 < SNOW_BAND_QUADS * q:
 		return &"ground_low"
 	if (1.0 - m) * _stream_plain >= DUST_STAND \
 			and fposmod(_phase(d, d.dot(wind_axis)) * (DUNE_WAVE / SNOW_DRIFT_WAVE), 1.0) > 0.5:

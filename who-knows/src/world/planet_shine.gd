@@ -21,7 +21,10 @@ extends DirectionalLight3D
 ## remembers no engine position, only a direction, worked out afresh each tick.
 
 ## Its strength at most, of the star's energy, with the planet's face all lit.
-const SHINE := 0.5
+const SHINE := 0.8
+## How much of the planet's own ground saturation its light keeps, so WADIS's rust reads as
+## dim moonlight, not a red lamp.
+const SHINE_TINT := 0.2
 ## It comes in as the planet rises over its first SHINE_RISE_DEG degrees.
 const SHINE_RISE_DEG := 10.0
 
@@ -86,6 +89,7 @@ func tick() -> void:
 		return
 	var star_look: Dictionary = SpacePalette.STARS[maxi(star.star_palette, 0)]
 	var ground: Color = SpacePalette.WORLDS[planet.recipe.palette][&"ground_low"]
+	ground.s *= SHINE_TINT
 	light_color = ground * (star_look[&"light"] as Color)
 	light_energy = s * float(star_look[&"energy"])
 	StarSystem.aim_sun(self, planet.point, focus)

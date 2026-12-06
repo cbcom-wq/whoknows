@@ -41,6 +41,8 @@ extends "res://test/probes/desert_render.gd"
 #   stream_2km / stream_300m [fps seated]   over a frozen stream in a valley in the
 #                    afternoon light (Task 7b), looking along it 20 deg down
 #   stream_eye       at eye height on its bank, looking along it; stream_seated [fps]
+#   landing_water / landing_wall   at eye height on the landing (Task 9b), toward the nearest ice and toward
+#                    the highest wall within 1.5 km (Task 11b)
 #   lake_eye         at eye height on a seeded lake's shore, across the ice
 #   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
 #                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
@@ -339,7 +341,7 @@ func _from_kindl_orbit() -> void:
 ## 300 m along a range, then drifts, a mountain face, the lake, and a wind pole at eye height.
 func _from_kindl_land() -> void:
 	var views := ["landing_2km", "valley_300m", "range_300m", "drifts_eye", "drifts_low", "mountain_face", "lake_eye", "lake_seated",
-		"wind_pole_high", "wind_pole_eye"]
+		"wind_pole_high", "wind_pole_eye", "landing_water", "landing_wall"]
 	if not views.any(func(v: String) -> bool: return _wanted(v)):
 		return
 	if not await _to_kindl_world():
@@ -378,6 +380,26 @@ func _from_kindl_land() -> void:
 		print("face    foot at %.0f m from the landing, ground %.0f m; face %.0f m over it" % [
 			foot.angle_to(land) * _kindl.radius, _terrain.height_at(foot), _terrain.height_at(_step(foot, wall, 400.0)) - _terrain.height_at(foot)])
 		await _eye_view("mountain_face", foot, toward, 22.0, 80.0)
+	# The landing by its frozen stream (Task 9b), at eye height: toward the nearest ice and toward the highest wall.
+	if _wanted("landing_water"):
+		var best := way
+		var near := INF
+		var t1 := _tangents(land)[0]
+		var t2 := land.cross(t1)
+		for b in 72:
+			var ang := deg_to_rad(b * 5.0)
+			var w := t1 * cos(ang) + t2 * sin(ang)
+			for i in range(1, 121):
+				var m := float(i) * 5.0
+				if _terrain.ground_at(_step(land, w, m), 0.0) == &"ice":
+					if m < near:
+						near = m
+						best = w
+					break
+		print("landing ice %.0f m off, bearing %.0f deg from the sun's way" % [near, rad_to_deg(way.angle_to(best))])
+		await _eye_view("landing_water", land, best, 2.0, 80.0)
+	if _wanted("landing_wall"):
+		await _eye_view("landing_wall", land, _wall_bearing(land, 1500.0), 6.0, 80.0)
 	if _wanted("lake_eye") or _wanted("lake_seated"):
 		var lake := _place_dir(&"lake")
 		if _wanted("lake_eye"):
