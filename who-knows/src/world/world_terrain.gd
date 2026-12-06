@@ -1170,12 +1170,15 @@ func _forest_far(d: Vector3, slope: float, q: float) -> float:
 	# Under even the lowest threshold's ramp: no forest, whatever the land.
 	if n <= FOREST_BAND - FOREST_EDGE * 0.5 or not _forest_clear(d):
 		return 0.0
-	var m := _snow_mask(d)
+	var foot := smoothstep(FOREST_BAND_FOOT.x, FOREST_BAND_FOOT.y, _snow_mask(d))
+	# Under the lowest threshold the range's foot allows (the band is at most the
+	# foot): none, without the height (most of the open floors).
+	if n <= lerpf(FOREST_OPEN, FOREST_BAND, foot) - FOREST_EDGE * 0.5:
+		return 0.0
 	var h := _snow_height(d, q)
 	if _on_cone or _stream_carve > 0.0 or h >= TREELINE or not _off_the_lakes(d):
 		return 0.0
-	var band := smoothstep(FOREST_BAND_FOOT.x, FOREST_BAND_FOOT.y, m) \
-		* (1.0 - smoothstep(TREELINE * FOREST_BAND_TOP.x, TREELINE * FOREST_BAND_TOP.y, h))
+	var band := foot * (1.0 - smoothstep(TREELINE * FOREST_BAND_TOP.x, TREELINE * FOREST_BAND_TOP.y, h))
 	var from := lerpf(FOREST_OPEN, FOREST_BAND, band)
 	return clampf((n - from) / FOREST_EDGE + 0.5, 0.0, 1.0) \
 		* (1.0 - smoothstep(TREELINE * FOREST_TREELINE_FADE, TREELINE, h))
