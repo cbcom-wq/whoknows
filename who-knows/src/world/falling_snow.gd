@@ -30,15 +30,20 @@ const FALL_LOW := 30.0
 const FALL_TOP := 60.0
 ## The box flakes are born in round the eye, metres.
 const FALL_BOX := Vector3(30.0, 20.0, 30.0)
-const FALL_AMOUNT := 160
+const FALL_AMOUNT := 400
 ## A flake's size, metres.
-const FALL_SIZE := Vector2(0.015, 0.03)
+const FALL_SIZE := Vector2(0.04, 0.065)
 ## How fast a flake moves along its heading, m/s; the heading is down, leaning
 ## toward the wind by FALL_LEAN (so the fall itself is 0.6 to 1.2 m/s).
 const FALL_SPEED := Vector2(0.77, 1.54)
 const FALL_LEAN := 0.6
 ## A flake's life, seconds: long enough to cross the box's height.
 const FALL_LIFE := 20.0
+## The box runs this far under the eye, m; the rest of its height is over it.
+const FALL_UNDER := 1.0
+## The node is stood to the up where it was put; it is put again once the up under
+## the focus has turned this far from it (walking far round the moon), radians.
+const FALL_TILT := 0.15
 ## The node is put back onto the focus once the focus is this far from it, m.
 const FALL_RECENTRE := 8000.0
 ## Flakes fade out closer to the eye than FADE_WHOLE, gone by FADE_GONE.
@@ -103,14 +108,21 @@ func tick() -> void:
 		return
 	var focus := universe.focus.global_position
 	amount_ratio = ratio
-	if not _placed or focus.distance_to(global_position) > FALL_RECENTRE:
+	if not _placed or focus.distance_to(global_position) > FALL_RECENTRE \
+			or global_basis.y.normalized().angle_to(over.up) > FALL_TILT:
 		_placed = true
-		global_transform = Transform3D(Basis.IDENTITY, focus)
+		global_transform = Transform3D(_standing(over.up), focus)
 		restart()
 	emitting = true
 	_lay(focus, over.up, terrain)
 
-## Lays the box on `focus` (engine space), the flakes falling along `-up`,
+## A basis whose Y axis is the unit `up`, so the box stands on the ground.
+static func _standing(up: Vector3) -> Basis:
+	var ref := Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT
+	var x := ref.cross(up).normalized()
+	return Basis(x, up, x.cross(up).normalized())
+
+## Lays the box on`focus` (engine space), the flakes falling along `-up`,
 ## leaning along the wind there, less toward the wind axis's poles where the
 ## wind's way spins round the pole (WorldTerrain.pole_fade): there they fall
 ## straight down.
@@ -119,11 +131,13 @@ func _lay(focus: Vector3, up: Vector3, terrain: WorldTerrain) -> void:
 	var to_node := global_basis.inverse()
 	var m := process_material as ParticleProcessMaterial
 	var middle := to_local(focus)
-	m.emission_shape_offset = middle
+	# The box runs from FALL_UNDER under the eye to FALL_BOX.y - FALL_UNDER over it.
+	var centre := middle + (to_node * up) * (FALL_BOX.y * 0.5 - FALL_UNDER)
+	m.emission_shape_offset = centre
 	m.direction = (to_node * (-up + wind * FALL_LEAN)).normalized()
 	# The box and what a flake travels in its life, round the middle.
 	var reach := FALL_BOX.length() * 0.5 + FALL_SPEED.y * FALL_LIFE
-	visibility_aabb = AABB(middle - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
+	visibility_aabb = AABB(centre - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
 
 ## One flake: a small quad in the snow palette's `flake`, a billboard, unshaded,
 ## see-through and depth-tested, its alpha from each particle's (the fade).
@@ -137,6 +151,7 @@ static func flake_mesh() -> QuadMesh:
 	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	look.billboard_keep_scale = true
 	look.cull_mode = BaseMaterial3D.CULL_DISABLED
 	look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
 	look.distance_fade_min_distance = FADE_GONE

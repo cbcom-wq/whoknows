@@ -82,9 +82,21 @@ func test_on_at_kindl_s_ground():
 	var down := _snow.global_basis.inverse() * -up
 	assert_gt(m.direction.normalized().dot(down), 0.7, "falling, leaning on the wind")
 	var focus := _snow.to_local(_universe.focus.global_position)
-	assert_almost_eq(m.emission_shape_offset, focus, Vector3.ONE * 0.01, "the box is on the eye")
 	assert_eq(m.emission_box_extents, FallingSnow.FALL_BOX * 0.5)
 	assert_true(_snow.visibility_aabb.has_point(m.emission_shape_offset))
+	# The box stands on the local up: its Y axis is the up, and along it the box
+	# runs from FALL_UNDER under the eye to FALL_BOX.y - FALL_UNDER over it.
+	assert_gt(_snow.global_basis.y.normalized().dot(up), 0.9999, "the node stands to the up")
+	var half := FallingSnow.FALL_BOX * 0.5
+	var axes := [_snow.global_basis.x.normalized(), _snow.global_basis.y.normalized(), _snow.global_basis.z.normalized()]
+	var centre := _snow.to_global(m.emission_shape_offset)
+	var reach := 0.0
+	for i in 3:
+		reach += absf((axes[i] as Vector3).dot(up)) * half[i]
+	var from_eye := (centre - _universe.focus.global_position).dot(up)
+	assert_almost_eq(from_eye - reach, -FallingSnow.FALL_UNDER, 0.05, "the box starts 1 m under the eye")
+	assert_almost_eq(from_eye + reach, FallingSnow.FALL_BOX.y - FallingSnow.FALL_UNDER, 0.05, "and runs 19 m over it")
+	assert_gt(from_eye - reach, -2.0, "no part of it lies more than 2 m below the eye")
 
 func test_off_in_thin_air_and_high_up():
 	await _set_down(&"p3.m1")
@@ -135,7 +147,7 @@ func test_colour_is_the_snow_palette_s_flake():
 ## The departure from the brief, pinned: flakes are specks, never squares, and
 ## fade out close to the eye.
 func test_flakes_are_small_soft_specks_faded_near_the_eye():
-	assert_eq(FallingSnow.FALL_SIZE, Vector2(0.015, 0.03))
+	assert_eq(FallingSnow.FALL_SIZE, Vector2(0.04, 0.065))
 	assert_eq(FallingSnow.FADE_GONE, 2.0)
 	assert_eq(FallingSnow.FADE_WHOLE, 7.0)
 	var m := _snow.process_material as ParticleProcessMaterial

@@ -243,7 +243,7 @@ func _from_kindl() -> void:
 const SWITCH_SIDE := 30.0
 
 func _from_kindl_landing() -> void:
-	var views := ["look_switch_above", "look_switch_below", "kindl_eye_sun", "kindl_eye_away", "kindl_landing_seated"]
+	var views := ["look_switch_above", "look_switch_below", "kindl_eye_sun", "kindl_eye_away", "snow_in_box_sun", "snow_in_box_away", "kindl_landing_seated"]
 	if not views.any(func(v: String) -> bool: return _wanted(v)):
 		return
 	if not await _hop_to(_kindl):
@@ -281,6 +281,15 @@ func _from_kindl_landing() -> void:
 	if _wanted("kindl_eye_away"):
 		await _bare_look("kindl_eye_away", eye, -way, spot, 80.0)
 		_print_mean("kindl_eye_away")
+	if _wanted("snow_in_box_sun") or _wanted("snow_in_box_away"):
+		# The camera right at the focus (the hull), inside the falling snow's box.
+		await _hold_at(dir, 3.0, way)
+		await _seconds(2.0)
+		var inside := _starter.exterior.global_position + dir * 0.6
+		if _wanted("snow_in_box_sun"):
+			await _bare_look("snow_in_box_sun", inside, way * cos(deg_to_rad(8.0)) + spot * sin(deg_to_rad(8.0)), dir, 80.0)
+		if _wanted("snow_in_box_away"):
+			await _bare_look("snow_in_box_away", inside, -way, dir, 80.0)
 	if _wanted("kindl_landing_seated"):
 		await _hold_at(dir, 0.0, way)
 		await _seated_look("kindl_landing_seated", _starter.exterior.global_position + way * 1000.0)
