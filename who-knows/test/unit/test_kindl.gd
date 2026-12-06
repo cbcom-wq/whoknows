@@ -203,6 +203,6 @@ func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
 			var h := terrain.height_at(d)
 			var gx := terrain.height_at(landing.local_dir(cos(ang) * r + 5.0, sin(ang) * r, terrain.radius)) - h
 			var gy := terrain.height_at(landing.local_dir(cos(ang) * r, sin(ang) * r + 5.0, terrain.radius)) - h
-			if h < 350.0 and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
+			if h < WorldTerrain.TREELINE and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
 				rise = maxf(rise, h - floor_h)
 	assert_gte(rise, 40.0, "forest-able ground rises %.0f m within 300 m" % rise)

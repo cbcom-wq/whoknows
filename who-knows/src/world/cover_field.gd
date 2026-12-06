@@ -107,6 +107,38 @@ const SKEW := 0.97
 ## Block bounds remembered between choices; past this many, only the last
 ## choice's are kept.
 const MEMO_KEPT := 4096
+## A snow world's firs (the snow moon spec §7.3; Task 13), in blocks of their
+## own: as cover they number in tens of thousands, so one shared mesh a variety
+## (GroundCover.fir_mesh) in MultiMesh blocks. Near firs (GroundCover's, every
+## GroundCover.FIR_SPACING m where WorldTerrain.in_forest) in blocks
+## FIR_BLOCK_UP levels over the finest: in full (fir_mesh) to FIR_DETAIL_REACH,
+## dithered out over its last FIR_DETAIL_FADE as the same firs as cones
+## (far_fir_mesh) dither in, the cones out to FIR_REACH, faded out by the
+## block's visibility range over FIR_FADE; their shadows cast (undithered, as
+## the stones') only in blocks whose ground lies within FIR_SHADOW_REACH. Far
+## firs, one six-sided cone every FAR_FIR_SPACING m where in_forest
+## (GroundCover.far_fir_mesh), in blocks FAR_FIR_BLOCK_UP levels over the
+## finest out to FAR_FIR_REACH: faded in by the dither as the near fade out,
+## faded out by the block's visibility range over FAR_FIR_FADE, casting no
+## shadow and solid nowhere. Past them the ground itself is `forest`
+## (WorldTerrain.FOREST_GROUND_QUAD), drawn from before they go. The 80 fps
+## floor rules these: FAR_FIR_REACH is cut first, then the spacings, then
+## FIR_SHADOW_REACH (§7.3). Task 13 cut FAR_FIR_REACH from 1800, FIR_REACH from
+## 650 and FIR_SHADOW_REACH from 150 (shadows from GroundCover.fir_shadow_mesh),
+## and drew the near firs past FIR_DETAIL_REACH as cones, for the range route
+## flown low (kindl_trip.gd routes) at 80 fps; the spacings are the concept's.
+const FIR_BLOCK_UP := 3
+const FIR_DETAIL_REACH := 220.0
+const FIR_DETAIL_FADE := 40.0
+const FIR_REACH := 500.0
+const FIR_FADE := 100.0
+const FIR_SHADOW_REACH := 100.0
+const FAR_FIR_BLOCK_UP := 4
+const FAR_FIR_SPACING := 11.0
+const FAR_FIR_REACH := 1400.0
+const FAR_FIR_FADE := 200.0
+## Fir block builds in flight at once, besides the stones' MAX_JOBS.
+const FIR_JOBS := 3
 
 var body: SystemBody
 var universe: Universe
@@ -142,9 +174,31 @@ var _selected_usec := 0
 ## tick then costs only the distance moved.
 var _settled := true
 
+## A snow world's firs (FIR_BLOCK_UP and the rest), as the stones' are: the
+## blocks wanted, nearest first (the near, then the far); key -> how far its
+## ground lies; key -> Node3D; key -> task id; key -> FirData, from the jobs
+## under _mutex; each kind's bounds' memo. A near block's and a far one's keys
+## differ in depth.
+var _forest := false
+var _fir_wanted: Array[Vector4i] = []
+var _fir_kept := {}
+var _firs := {}
+var _fir_jobs := {}
+var _fir_done := {}
+var _fir_memo := {}
+var _far_fir_memo := {}
+## Terrains the fir jobs have given back (a Kindl terrain takes some 5 ms to
+## make): one is made only when none is spare. Under _mutex.
+var _spare_terrains: Array[WorldTerrain] = []
+## Each fir block built: its build's microseconds, on its worker (fir_stats).
+var _fir_usec := PackedInt64Array()
+
 static var _boulder_looks: Array[StandardMaterial3D] = []
 static var _grass_look: StandardMaterial3D
 static var _shadow_look: StandardMaterial3D
+static var _fir_look: StandardMaterial3D
+static var _far_fir_look: StandardMaterial3D
+static var _fir_cone_look: StandardMaterial3D
 
 ## One block's cover, packed on a worker. Boulders per shape and size tier
 ## (tier_slot: shape * 2 + tier, tier 1 the big) [count, buffer], relative
@@ -165,6 +219,19 @@ class BlockData:
 	## shards (drawn as tufts, with the shard mesh).
 	var grass: Array = []
 
+## One fir block, packed on a worker: near (`far` false) its firs per variety,
+## far its cones as variety 0: variety -> [count, buffer], relative to the
+## block's centre; near, every fir again in `cones` [count, buffer] (drawn as
+## cones past FIR_DETAIL_REACH). `half` as BlockData's.
+class FirData:
+	extends RefCounted
+	var key: Vector4i
+	var centre: Vector3i
+	var half := 0.0
+	var far := false
+	var firs := {}
+	var cones: Array = []
+
 func setup(p_body: SystemBody, p_universe: Universe, p_terrain: WorldTerrain) -> void:
 	body = p_body
 	universe = p_universe
@@ -176,6 +243,11 @@ func setup(p_body: SystemBody, p_universe: Universe, p_terrain: WorldTerrain) ->
 	if terrain.recipe.archetype == WorldRecipe.Archetype.SNOW:
 		for shape in [RockMesh.Shape.BOULDER, RockMesh.Shape.SHARD]:
 			GroundCover.cap_mesh(shape)
+		for v in GroundCover.FIR_VARIETIES:
+			GroundCover.fir_mesh(terrain.palette, v)
+			GroundCover.fir_shadow_mesh(v)
+		GroundCover.far_fir_mesh(terrain.palette)
+		_forest = true
 
 ## The blocks whose ground lies within `reach` of `local` (from the world's
 ## centre), nearest first: within sqrt(reach^2 - h^2) along the ground, h
@@ -191,8 +263,9 @@ static func blocks_near(terrain: WorldTerrain, local: Vector3, reach: float,
 ## blocks_near out to `reach` + `keep` (in the slant): [keys nearest first,
 ## key -> how far its ground lies along the ground, how far along the ground
 ## `reach` itself goes (-INF: nowhere), the height over the ground].
+## Blocks are `up` levels over the finest (BLOCK_UP: the stones').
 static func _near(terrain: WorldTerrain, local: Vector3, reach: float, velocity: Vector3,
-		memo: Dictionary, keep: float) -> Array:
+		memo: Dictionary, keep: float, up := BLOCK_UP) -> Array:
 	var out: Array[Vector4i] = []
 	var far := {}
 	if local.is_zero_approx():
@@ -203,11 +276,11 @@ static func _near(terrain: WorldTerrain, local: Vector3, reach: float, velocity:
 		return [out, far, -INF, h]
 	var want := sqrt(reach * reach - h * h) if h <= reach else -INF
 	var lateral := sqrt(limit * limit - h * h)
-	var depth := CubeSphere.depth_for(terrain.radius) - BLOCK_UP
+	var depth := CubeSphere.depth_for(terrain.radius) - up
 	var edge := CubeSphere.edge_m(terrain.radius, depth)
-	var up := local.normalized()
-	var here := up * terrain.radius
-	var lead := ((velocity - up * velocity.dot(up)) * LOOKAHEAD).limit_length(reach)
+	var vertical := local.normalized()
+	var here := vertical * terrain.radius
+	var lead := ((velocity - vertical * velocity.dot(vertical)) * LOOKAHEAD).limit_length(reach)
 	var ahead := (here + lead).normalized() * terrain.radius
 	var mid := (here + lead * 0.5).normalized() * terrain.radius
 	# Moving, a block behind you waits as if it were a lookahead farther: the
@@ -362,7 +435,16 @@ func update(focus: UniversePoint) -> void:
 	var blocks_in := _apply(deadline)
 	# With blocks still to put in, the grass gets only its one.
 	var grass_in := _grass_step(deadline if blocks_in else -INF)
-	_settled = _jobs.is_empty() and missing.is_empty() and blocks_in and grass_in
+	var firs_in := true
+	var fir_missing: Array[Vector4i] = []
+	if _forest:
+		_collect_firs()
+		fir_missing = _fir_missing()
+		_request_firs(fir_missing)
+		# The firs after the stones and grass, at least one block a tick.
+		firs_in = _apply_firs(deadline if blocks_in and grass_in else -INF)
+	_settled = _jobs.is_empty() and missing.is_empty() and blocks_in and grass_in \
+		and _fir_jobs.is_empty() and fir_missing.is_empty() and firs_in
 
 ## Chooses the blocks for `focus`, its velocity worked out from the last
 ## choice (BodyProxy passes only the point; a jump has none), and lets go of
@@ -396,16 +478,42 @@ func _select_for(focus: UniversePoint) -> void:
 			_blocks.erase(k)
 			_grass.erase(k)
 			_grass_on.erase(k)
+	if _forest:
+		_select_firs(focus.minus(body.point), velocity)
 	_settled = false
+
+## The fir blocks for a focus at `local` (from the world's centre) moving at
+## `velocity`: the near ones within FIR_REACH, then the far within
+## FAR_FIR_REACH, each nearest (ahead) first; those past their reach and
+## KEEP_MARGIN let go.
+func _select_firs(local: Vector3, velocity: Vector3) -> void:
+	_fir_wanted.clear()
+	_fir_kept.clear()
+	for kind in [[FIR_REACH, _fir_memo, FIR_BLOCK_UP], [FAR_FIR_REACH, _far_fir_memo, FAR_FIR_BLOCK_UP]]:
+		var near := _near(terrain, local, kind[0], velocity, kind[1], KEEP_MARGIN, kind[2])
+		var far: Dictionary = near[1]
+		var want: float = near[2]
+		_fir_kept.merge(far)
+		for k: Vector4i in near[0]:
+			if float(far[k]) <= want:
+				_fir_wanted.append(k)
+	for k: Vector4i in _firs.keys():
+		if not _fir_kept.has(k):
+			(_firs[k] as Node).queue_free()
+			_firs.erase(k)
 
 ## Waits for every job and puts everything in: tests and probes.
 func finish() -> void:
-	while not _jobs.is_empty() or not _missing().is_empty():
+	while not _jobs.is_empty() or not _missing().is_empty() \
+			or not _fir_jobs.is_empty() or not _fir_missing().is_empty():
 		wait_for_jobs()
 		_request(_missing())
+		_request_firs(_fir_missing())
 		wait_for_jobs()
 		_apply(INF)
+		_apply_firs(INF)
 	_apply(INF)
+	_apply_firs(INF)
 	_grass_step(INF)
 	_settled = true
 
@@ -414,6 +522,27 @@ func wait_for_jobs() -> void:
 	for id: int in _jobs.values():
 		WorkerThreadPool.wait_for_task_completion(id)
 	_jobs.clear()
+	for id: int in _fir_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(id)
+	_fir_jobs.clear()
+
+## The fir blocks drawn, near and far.
+func fir_keys() -> Array[Vector4i]:
+	var out: Array[Vector4i] = []
+	out.assign(_firs.keys())
+	return out
+
+## The fir blocks built so far: [how many, mean ms, worst ms] on their workers.
+func fir_stats() -> Array:
+	_mutex.lock()
+	var n := _fir_usec.size()
+	var total := 0
+	var worst := 0
+	for us in _fir_usec:
+		total += us
+		worst = maxi(worst, us)
+	_mutex.unlock()
+	return [n, total / 1000.0 / maxf(n, 1), worst / 1000.0]
 
 func block_count() -> int:
 	return _blocks.size()
@@ -475,7 +604,8 @@ static func _build(key: Vector4i, terrain: WorldTerrain) -> BlockData:
 	var counts := {}
 	var cap_counts := {}
 	for k in finest_of(key):
-		var cover := GroundCover.scatter(terrain, k)
+		# The firs are drawn in blocks of their own (_build_firs).
+		var cover := GroundCover.scatter(terrain, k, PackedVector3Array(), false, false)
 		if cover.boulders.is_empty() and cover.grass.is_empty() and cover.shards.is_empty():
 			continue
 		var step := Vector3(TerrainChunkData.centre_of(terrain, k) - data.centre)
@@ -521,6 +651,152 @@ static func _build(key: Vector4i, terrain: WorldTerrain) -> BlockData:
 		if cap_slot > 0:
 			data.caps[which] = [cap_slot, cap_buf]
 	return data
+
+## Wanted fir blocks not drawn, not building and not built.
+func _fir_missing() -> Array[Vector4i]:
+	var out: Array[Vector4i] = []
+	_mutex.lock()
+	for k in _fir_wanted:
+		if not _firs.has(k) and not _fir_jobs.has(k) and not _fir_done.has(k):
+			out.append(k)
+	_mutex.unlock()
+	return out
+
+func _collect_firs() -> void:
+	for k: Vector4i in _fir_jobs.keys():
+		var id: int = _fir_jobs[k]
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+			_fir_jobs.erase(k)
+
+## Asks for `missing` fir blocks, in _fir_wanted's order, FIR_JOBS at a time.
+func _request_firs(missing: Array[Vector4i]) -> void:
+	for k in missing:
+		if _fir_jobs.size() >= FIR_JOBS:
+			return
+		_fir_jobs[k] = WorkerThreadPool.add_task(_fir_job.bind(k, body.recipe), false, "firs")
+
+## On a worker: a spare terrain (or a new one), one fir block.
+func _fir_job(key: Vector4i, recipe: WorldRecipe) -> void:
+	_mutex.lock()
+	var t: WorldTerrain = _spare_terrains.pop_back() if not _spare_terrains.is_empty() else null
+	_mutex.unlock()
+	if t == null:
+		t = WorldTerrain.new(recipe)
+	var t0 := Time.get_ticks_usec()
+	var data := _build_firs(key, t)
+	var us := Time.get_ticks_usec() - t0
+	_mutex.lock()
+	_fir_done[key] = data
+	_spare_terrains.append(t)
+	_fir_usec.append(us)
+	_mutex.unlock()
+
+## Fir block `key`'s firs on `terrain`, packed as MultiMesh buffers: near
+## (FIR_BLOCK_UP over the finest) GroundCover's firs at FIR_SPACING by variety,
+## far (FAR_FIR_BLOCK_UP) its far firs at FAR_FIR_SPACING, relative to the
+## block's centre, each a shade of white. Pure.
+static func _build_firs(key: Vector4i, terrain: WorldTerrain) -> FirData:
+	var data := FirData.new()
+	data.key = key
+	data.far = key.y == CubeSphere.depth_for(terrain.radius) - FAR_FIR_BLOCK_UP
+	data.centre = TerrainChunkData.centre_of(terrain, key)
+	data.half = float(_bound(key, terrain.radius)[1])
+	var firs := GroundCover.firs_of(terrain, key, FAR_FIR_SPACING if data.far else GroundCover.FIR_SPACING,
+		data.centre, data.far)
+	var counts := {}
+	for f: Array in firs:
+		counts[f[1]] = int(counts.get(f[1], 0)) + 1
+	for v: int in counts:
+		var buf := PackedFloat32Array()
+		buf.resize(int(counts[v]) * 16)
+		var slot := 0
+		for f: Array in firs:
+			if int(f[1]) != v:
+				continue
+			_put(buf, slot, f[0], _fir_shade(f[0]))
+			slot += 1
+		data.firs[v] = [slot, buf]
+	if not data.far and not firs.is_empty():
+		var all := PackedFloat32Array()
+		all.resize(firs.size() * 16)
+		for i in firs.size():
+			_put(all, i, firs[i][0], _fir_shade(firs[i][0]))
+		data.cones = [firs.size(), all]
+	return data
+
+## A fir's shade of white, from where it stands (the same near and as a cone).
+static func _fir_shade(place: Transform3D) -> Color:
+	var shade := posmod(floori(place.origin.x * 3.7) + floori(place.origin.z * 2.3), SpacePalette.SHADES.size())
+	return SpacePalette.shade(SpacePalette.UNTINTED, shade)
+
+## Puts finished fir blocks in, nearest first, until `deadline`, at least one
+## a call. Results nothing wants any more go first. True if every wanted
+## result went in.
+func _apply_firs(deadline: float) -> bool:
+	var ready: Array[Vector4i] = []
+	_mutex.lock()
+	if not _fir_done.is_empty():
+		for k: Vector4i in _fir_done.keys():
+			if not _fir_kept.has(k) or _firs.has(k):
+				_fir_done.erase(k)
+		for k in _fir_wanted:
+			if _fir_done.has(k):
+				ready.append(k)
+	_mutex.unlock()
+	var applied := 0
+	for k in ready:
+		if applied > 0 and Time.get_ticks_usec() > deadline:
+			return false
+		applied += 1
+		_mutex.lock()
+		var data: FirData = _fir_done[k]
+		_fir_done.erase(k)
+		_mutex.unlock()
+		_make_firs(data)
+	return true
+
+## A fir block's node: near, a MultiMesh a variety dithered out over
+## FIR_DETAIL_FADE to FIR_DETAIL_REACH, casting nothing, the same MultiMesh
+## again casting shadows only, undithered, out to FIR_SHADOW_REACH (the
+## stones' way, but with GroundCover.fir_shadow_mesh), and every fir as a cone (FirCones) dithered in as they go and
+## faded out by its visibility range past FIR_REACH over FIR_FADE; far, one
+## MultiMesh of cones dithered in as the near fade out and faded out by its
+## visibility range past FAR_FIR_REACH, casting nothing. A member of the
+## exterior space, placed from its UniversePoint.
+func _make_firs(data: FirData) -> void:
+	var block := Node3D.new()
+	block.name = "%s_%d_%d_%d_%d" % ["FarFirs" if data.far else "Firs", data.key.x, data.key.y, data.key.z, data.key.w]
+	for v: int in data.firs:
+		var entry: Array = data.firs[v]
+		if data.far:
+			var cones := _stones("FarFirs", GroundCover.far_fir_mesh(terrain.palette), entry[0], entry[1], far_fir_material())
+			cones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cones.visibility_range_end = data.half + FAR_FIR_REACH
+			cones.visibility_range_end_margin = FAR_FIR_FADE
+			block.add_child(cones)
+			continue
+		var m := _stones("Firs%d" % v, GroundCover.fir_mesh(terrain.palette, v), entry[0], entry[1], fir_material())
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.visibility_range_end = data.half + FIR_DETAIL_REACH
+		m.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		block.add_child(m)
+		var caster := _stones("FirShadows%d" % v, GroundCover.fir_shadow_mesh(v), entry[0], entry[1], shadow_material())
+		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		caster.visibility_range_end = data.half + FIR_SHADOW_REACH
+		caster.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		block.add_child(caster)
+	if not data.cones.is_empty():
+		var stand_ins := _stones("FirCones", GroundCover.far_fir_mesh(terrain.palette), data.cones[0], data.cones[1],
+			fir_cone_material())
+		stand_ins.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stand_ins.visibility_range_end = data.half + FIR_REACH
+		stand_ins.visibility_range_end_margin = FIR_FADE
+		block.add_child(stand_ins)
+	block.add_to_group(Universe.EXTERIOR_SPACE)
+	add_child(block)
+	block.global_position = universe.to_engine(body.point.plus(Vector3(data.centre)))
+	_firs[data.key] = block
 
 ## Whether boulder `b` (a GroundCover entry) wears a snow cap: on a snow world
 ## the entry's capped flag; no other world's entries have one.
@@ -738,6 +1014,36 @@ static func grass_material() -> StandardMaterial3D:
 		_grass_look = _plain_look()
 		_grass_look.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _grass_look
+
+## The near firs' look: the plain look, dithered out over the last
+## FIR_DETAIL_FADE of FIR_DETAIL_REACH as the stones' tiers are.
+static func fir_material() -> StandardMaterial3D:
+	if _fir_look == null:
+		_fir_look = _plain_look()
+		_fir_look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+		_fir_look.distance_fade_min_distance = FIR_DETAIL_REACH
+		_fir_look.distance_fade_max_distance = FIR_DETAIL_REACH - FIR_DETAIL_FADE
+	return _fir_look
+
+## The near firs' cones': the plain look dithered in over the stretch the full
+## firs dither out over (a fade min under its max fades in with distance).
+static func fir_cone_material() -> StandardMaterial3D:
+	if _fir_cone_look == null:
+		_fir_cone_look = _plain_look()
+		_fir_cone_look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+		_fir_cone_look.distance_fade_min_distance = FIR_DETAIL_REACH - FIR_DETAIL_FADE
+		_fir_cone_look.distance_fade_max_distance = FIR_DETAIL_REACH
+	return _fir_cone_look
+
+## The far firs': the plain look dithered in over the same stretch (a fade min
+## under its max fades in with distance), so the far take over as the near go.
+static func far_fir_material() -> StandardMaterial3D:
+	if _far_fir_look == null:
+		_far_fir_look = _plain_look()
+		_far_fir_look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+		_far_fir_look.distance_fade_min_distance = FIR_REACH - FIR_FADE
+		_far_fir_look.distance_fade_max_distance = FIR_REACH
+	return _far_fir_look
 
 static func _plain_look() -> StandardMaterial3D:
 	var look := StandardMaterial3D.new()

@@ -17,7 +17,7 @@ extends SceneTree
 # With `near` it instead lists the gentle samples of the valley sites that have those lights (the sun
 # `sun` +- `sun_tol` up, `body`'s centre `wadis` +- `wadis_tol` up), nearest `near` (lat,lon) first, each with
 # the wall within 600 m of it, and the forest-able slope within 300 m of it: ground under 35 deg and under
-# 350 m over the radius (the treeline's stand-in until Task 13 adds TREELINE) that rises over the sample, and whether ice lies within 300 m.
+# WorldTerrain.TREELINE over the radius that rises over the sample, and whether ice lies within 300 m.
 
 const SEED := 1337
 const GRID_M := 100.0
@@ -194,7 +194,7 @@ func _near_samples(members: Dictionary, kept_roots: Array, lats: PackedFloat32Ar
 				var p := _offset(d, cos(ang) * rr, sin(ang) * rr)
 				var ph := _terrain.height_at(p)
 				wall = maxf(wall, ph - h)
-				if rr <= 300.0 and ph < 350.0 and _slope_deg(p) < 35.0:
+				if rr <= 300.0 and ph < WorldTerrain.TREELINE and _slope_deg(p) < 35.0:
 					forest = maxf(forest, ph - h)
 		if wall < 170.0:
 			continue

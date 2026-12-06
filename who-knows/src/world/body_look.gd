@@ -45,6 +45,8 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 	# icosahedron's edge for unit radius, halved per subdivision), so the shade
 	# field is one consistent field and not one per lifted face.
 	var patch := 1.0515 / float(1 << detail) * terrain.radius * WorldTerrain.PATCH_QUADS if terrain != null else 0.0
+	var forest_quad := WorldTerrain.FOREST_GROUND_QUAD \
+		if terrain != null and terrain.archetype == WorldRecipe.Archetype.SNOW else 0.0
 	var positions := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colours := PackedColorArray()
@@ -72,7 +74,10 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 			# of the depth under the corners' mean.
 			colour = terrain.sea_colour_at_depth(terrain.sea_level - (h0 + h1 + h2) / 3.0)
 		else:
-			colour = terrain.colour_at(mid, n.angle_to(mid), patch)
+			# A snow world's at the forest ground's detail, so its forests show
+			# from afar (WorldTerrain.FOREST_GROUND_QUAD); every other world's at
+			# full detail, as ever.
+			colour = terrain.colour_at(mid, n.angle_to(mid), patch, forest_quad)
 		positions.append_array(PackedVector3Array([a, b, c]))
 		normals.append_array(PackedVector3Array([n, n, n]))
 		colours.append_array(PackedColorArray([colour, colour, colour]))

@@ -1469,3 +1469,173 @@ func test_water_level_is_the_ice():
 	assert_eq(t.water_level(t.volcanoes()[0].dir), -INF, "no water on a volcano")
 	var dry := WorldTerrain.new(WorldRecipe.from_seed(1))
 	assert_eq(dry.water_level(Vector3.UP), -INF, "no ice on any other world")
+
+# Kindl's forests (the snow moon spec §7.3, revised; Task 13): dense firs by a noise of their
+# own, more on the ranges' lower slopes than on the valley floors, under a ragged treeline, on
+# gentle ground, never on ice, a stream's banks, a lake's shore or a stamp's flat.
+
+## Kindl's landing's direction (its place `landing`).
+static func _kindl_landing() -> Vector3:
+	for p in SystemRecipe.from_seed(1337).places():
+		if p.id == &"landing" and p.body_id == &"p3.m1":
+			return p.dir()
+	return Vector3.ZERO
+
+func test_forest_only_on_snow():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var worlds: Array[WorldTerrain] = []
+	for seed in range(1, 9):
+		worlds.append(WorldTerrain.new(WorldRecipe.from_seed(seed)))
+	worlds.append(_wadis())
+	var forest := 0
+	for t in worlds:
+		for i in 60:
+			var d := _dir(rng)
+			if t.in_forest(d, 0.0):
+				forest += 1
+			if t.ground_at(d, 0.0, WorldTerrain.FOREST_GROUND_QUAD * 2.0) == &"forest":
+				forest += 1
+	assert_eq(forest, 0, "no forest on any world but a snow one")
+
+func test_forest_keeps_to_gentle_ground_under_the_treeline():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 43
+	var forest := 0
+	var steep := 0
+	var high := 0
+	for i in 4000:
+		var d := _dir(rng)
+		if t.in_forest(d, WorldTerrain.FOREST_SLOPE + 0.01):
+			steep += 1
+		if t.in_forest(d, 0.0):
+			forest += 1
+			if t.height_at(d) >= WorldTerrain.TREELINE * 1.15:
+				high += 1
+	gut.p("forest: %d of 4000 at level" % forest)
+	assert_gt(forest, 200, "forest somewhere")
+	assert_eq(steep, 0, "none over FOREST_SLOPE")
+	assert_eq(high, 0, "none over the treeline's highest")
+
+func test_no_forest_on_the_landing_ground():
+	var t := _snow()
+	var land := _kindl_landing()
+	assert_ne(land, Vector3.ZERO, "Kindl's landing")
+	var inside := 0
+	for r in [0.0, 15.0, 30.0, 45.0, 60.0]:
+		for b in 24:
+			var d := _off(t, land, TAU * b / 24.0, r)
+			assert_true(t.stamp_clear(d), "on the landing's flat")
+			if t.in_forest(d, 0.0):
+				inside += 1
+	assert_eq(inside, 0, "the landing ground is clear of trees")
+
+## The landing keeps a forest in walking reach (the plan's Task 13): some of the
+## ground 100 to 300 m off it is forest, as the firs stand (slope_at).
+func test_forest_stands_within_300_m_of_the_landing():
+	var t := _snow()
+	var land := _kindl_landing()
+	var forest := 0
+	var nearest := INF
+	for r in range(100, 301, 25):
+		for b in 48:
+			var d := _off(t, land, TAU * b / 48.0, float(r))
+			if t.in_forest(d, t.slope_at(d)):
+				forest += 1
+				nearest = minf(nearest, float(r))
+	gut.p("landing: %d of %d points 100-300 m off in forest, the nearest %.0f m" % [forest, 9 * 48, nearest])
+	assert_gt(forest, 0, "a forest within 300 m of the landing")
+
+func test_forest_covers_about_a_third_of_the_gentle_low_ground():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 47
+	var gentle := 0
+	var forest := 0
+	var floor_n := 0
+	var floor_forest := 0
+	var slope_n := 0
+	var slope_forest := 0
+	for i in 6000:
+		var d := _dir(rng)
+		var slope := _slope(t, d)
+		if slope >= WorldTerrain.FOREST_SLOPE or t.height_at(d) >= WorldTerrain.TREELINE * 0.85:
+			continue
+		gentle += 1
+		var f := t.in_forest(d, slope)
+		forest += int(f)
+		var m := t.range_at(d)
+		if m < 0.02:
+			floor_n += 1
+			floor_forest += int(f)
+		elif m > 0.1 and m < 0.5:
+			slope_n += 1
+			slope_forest += int(f)
+	var share := float(forest) / maxf(gentle, 1)
+	var floors := float(floor_forest) / maxf(floor_n, 1)
+	var slopes := float(slope_forest) / maxf(slope_n, 1)
+	gut.p("forest: %.1f%% of %d gentle dirs under the treeline; %.1f%% of %d on valley floors, %.1f%% of %d on the ranges' lower slopes"
+		% [share * 100.0, gentle, floors * 100.0, floor_n, slopes * 100.0, slope_n])
+	assert_between(share, 0.2, 0.6, "about a third")
+	assert_gt(slopes, floors, "more on the ranges' slopes than on the valley floors")
+
+func test_no_forest_within_25_m_of_ice():
+	var t := _snow()
+	var ice: Array[Vector3] = _stream_points(t, 53, 12)
+	for lake: Dictionary in t.lakes():
+		for b in 8:
+			ice.append(_off(t, lake.dir, TAU * b / 8.0, float(lake.radius) - 1.0))
+	assert_gt(ice.size(), 20, "ice to stand by")
+	var near := 0
+	for d in ice:
+		for r in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]:
+			for b in 12:
+				if t.in_forest(_off(t, d, TAU * b / 12.0, r), 0.0):
+					near += 1
+	assert_eq(near, 0, "no tree within 25 m of a stream's or a lake's ice")
+
+func test_the_ground_is_forest_only_on_coarse_chunks():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 59
+	var found := 0
+	var coarse := 0
+	var fine := 0
+	for i in 3000:
+		var d := _dir(rng)
+		var slope := _slope(t, d)
+		for q in [0.0, 5.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01]:
+			if t.ground_at(d, slope, q) == &"forest":
+				fine += 1
+		if not t.in_forest(d, slope):
+			continue
+		found += 1
+		if t.ground_at(d, slope, WorldTerrain.FOREST_GROUND_QUAD) == &"forest":
+			coarse += 1
+	gut.p("forest: %d dirs in forest, %d forest-coloured at FOREST_GROUND_QUAD" % [found, coarse])
+	assert_gt(found, 50)
+	assert_eq(fine, 0, "no forest ground where single trees are drawn")
+	assert_gt(coarse, found / 2, "the forest's own ground past them")
+
+## WADIS's far mesh's colours, to the bit, before Task 13 (BodyLook passes a quad on snow only).
+const WADIS_FAR_DIGEST := "f843664b487e1622124fd622de809835d065eff5210e28dd52388a050da20bd1"
+
+func test_kindls_far_mesh_shows_its_forests_and_wadis_is_unchanged():
+	var s := SystemRecipe.from_seed(1337)
+	var kindl: PackedColorArray = BodyLook.mesh(s.body(&"p3.m1"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var forest: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"forest"]
+	var shades: Array[Color] = []
+	for k in SpacePalette.SHADES.size():
+		shades.append(SpacePalette.shade(forest, k))
+	var faces := 0
+	for i in range(0, kindl.size(), 3):
+		if shades.has(kindl[i]):
+			faces += 1
+	gut.p("Kindl's far mesh: %d of %d faces forest" % [faces, kindl.size() / 3])
+	assert_gt(faces, 20, "forests show from orbit")
+	var wadis: PackedColorArray = BodyLook.mesh(s.body(&"p3"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(var_to_bytes(wadis))
+	assert_eq(ctx.finish().hex_encode(), WADIS_FAR_DIGEST, "WADIS's far mesh is unchanged")

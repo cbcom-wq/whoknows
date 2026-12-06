@@ -47,6 +47,12 @@ extends "res://test/probes/desert_render.gd"
 #   snow_stones / snow_shards   at eye height 8 m from the biggest capped stone and from the thickest clump of ice\n#                    shards within 1.5 km of the landing (Task 12)\n#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
 #                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
 #                    3 km off it
+#   forest_*         the densest forest within 1.5 km of the landing (Task 13): at eye height
+#                    in it, toward the sun (forest_eye); at eye height 40 m out on the open snow
+#                    by its nearest edge, toward it (forest_edge); [fps] seated in it
+#                    (forest_seated); 300 m over it [fps seated] (forest_300m); 1 km over the
+#                    landing looking down the valley at the far firs and the forest ground
+#                    (forest_1km) [fps seated]. Each prints the fir blocks, firs and draw calls.
 
 ## The dusk and night spots on WADIS (lat, lon), from
 ## `kindl_sky.gd -- spots`.
@@ -129,6 +135,7 @@ func _run() -> void:
 	await _from_kindl_sites()
 	await _from_kindl_alpine()
 	await _from_kindl_cover()
+	await _from_kindl_forest()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -158,6 +165,8 @@ func _from_wadoo() -> void:
 
 ## 10 km over the pad.
 func _from_up_high() -> void:
+	if not (_wanted("up10km") or _wanted("up10km_wadis")):
+		return
 	var dir := _pad_dir()
 	await _hold_at(dir, UP_HEIGHT, _toward_kindl(dir))
 	await _seconds(1.0)
@@ -168,6 +177,8 @@ func _from_up_high() -> void:
 
 ## The edge of WADIS's well, on the line to Kindl.
 func _from_the_well_edge() -> void:
+	if not (_wanted("well_edge") or _wanted("well_edge_back")):
+		return
 	var dir := _kindl_dir()
 	var height := _wadis.well_radius - _wadis.radius - EDGE_INSIDE
 	await _hold_at(dir, height, _tangents(dir)[0])
@@ -182,6 +193,8 @@ func _from_the_well_edge() -> void:
 
 ## A spot on WADIS at `lat_lon`, at eye height toward Kindl, wide, and seated.
 func _from_wadis_spot(prefix: String, lat_lon: Vector2) -> void:
+	if not (_wanted(prefix + "_kindl") or _wanted(prefix + "_wide") or _wanted(prefix + "_seated")):
+		return
 	var dir := SystemDesign.dir_of(lat_lon.x, lat_lon.y)
 	print("%s    lat %.0f lon %.0f, ground %.1f m; Kindl %.2f deg up, bearing %.1f, lit share %.3f; sun %.2f deg up" % [
 		prefix, lat_lon.x, lat_lon.y, _terrain.height_at(dir), _elevation(dir, _kindl_point()), _bearing_to(dir, _kindl_point()),
@@ -855,3 +868,121 @@ func _from_kindl_cover() -> void:
 		var side := way.cross(spot).normalized()
 		# _eye_view puts the camera EYE_OFF to the side of the point it is given.
 		await _eye_view(view, _step(spot, -side, EYE_OFF), way, -6.0, 80.0)
+## Kindl's firs (Task 13): the densest forest within 1.5 km of the landing, at eye height in it and from
+## its edge, seated in it, from 300 m over it, and from 1 km over the landing down the valley.
+func _from_kindl_forest() -> void:
+	var views := ["forest_eye", "forest_edge", "forest_seated", "forest_300m", "forest_1km"]
+	if not views.any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _to_kindl_world():
+		return
+	var land := _place_dir(&"landing")
+	var star := _to_star()
+	var best := _densest_forest(land)
+	var way := _flat_to(best, star)
+	if _wanted("forest_eye"):
+		await _hold_at(_step(best, -way, 80.0), 30.0, way)
+		await _seconds(1.0)
+		var at := _centre() + best * (_ground_r(best) + EYE)
+		await _bare_look("forest_eye", at, way.rotated(way.cross(best).normalized(), deg_to_rad(4.0)), best, 80.0)
+		_fir_report("forest_eye")
+	if _wanted("forest_edge"):
+		# Out from the forest along the bearing that leaves it soonest, then 40 m on.
+		var p1 := _tangents(best)[0]
+		var p2 := best.cross(p1)
+		var out_way := p1
+		var out_m := INF
+		for b in 24:
+			var ang := TAU * b / 24.0
+			var w := p1 * cos(ang) + p2 * sin(ang)
+			for i in range(1, 80):
+				var q := _step(best, w, i * 10.0)
+				if not _terrain.in_forest(q, _terrain.slope_at(q)):
+					var clear := true
+					for k in range(1, 5):
+						var r := _step(best, w, i * 10.0 + k * 10.0)
+						clear = clear and not _terrain.in_forest(r, _terrain.slope_at(r))
+					if clear and i * 10.0 < out_m:
+						out_m = i * 10.0
+						out_way = w
+					if clear:
+						break
+		var spot := _step(best, out_way, out_m + 40.0)
+		var back := _flat_to(spot, -out_way)
+		print("forest  edge %.0f m out of the densest, the eye 40 m past it" % out_m)
+		await _hold_at(_step(spot, out_way, 80.0), 30.0, back)
+		await _seconds(1.0)
+		var at := _centre() + spot * (_ground_r(spot) + EYE)
+		await _bare_look("forest_edge", at, back.rotated(back.cross(spot).normalized(), deg_to_rad(8.0)), spot, 80.0)
+		_fir_report("forest_edge")
+	if _wanted("forest_seated"):
+		await _hold_at(best, 0.0, way)
+		await _seconds(1.0)
+		await _seated_look("forest_seated", _starter.exterior.global_position + way * 1000.0)
+		_fir_report("forest_seated")
+	if _wanted("forest_300m"):
+		await _aerial("forest_300m", _step(best, -way, 400.0), 300.0, way, -14.0)
+		_fir_report("forest_300m")
+	if _wanted("forest_1km"):
+		await _aerial("forest_1km", land, 1000.0, _flat_to(land, star), -24.0)
+		_fir_report("forest_1km")
+
+## The densest forest within 1.5 km of `land`: the 100 m grid point whose 9 x 9 patch 10 m apart is
+## most in forest (the first such, nearest the grid's corner).
+func _densest_forest(land: Vector3) -> Vector3:
+	var t1 := _tangents(land)[0]
+	var t2 := land.cross(t1)
+	var best := land
+	var best_n := -1
+	for i in range(-15, 16):
+		for j in range(-15, 16):
+			if i * i + j * j > 225:
+				continue
+			var p := _step(land, t1 * i + t2 * j, 100.0 * sqrt(float(i * i + j * j)))
+			if not _terrain.may_be_forest(p):
+				continue
+			var n := 0
+			var p1 := _tangents(p)[0]
+			var p2 := p.cross(p1)
+			for a in range(-4, 5):
+				for b in range(-4, 5):
+					var q := _step(p, p1 * a + p2 * b, 10.0 * sqrt(float(a * a + b * b)))
+					if _terrain.in_forest(q, _terrain.slope_at(q)):
+						n += 1
+			if n > best_n:
+				best_n = n
+				best = p
+	print("forest  densest %.0f m from the landing: %d of 81 in forest, ground %.0f m, range %.2f, slope %.0f deg" % [
+		best.angle_to(land) * _kindl.radius, best_n, _terrain.height_at(best), _terrain.range_at(best), rad_to_deg(_terrain.slope_at(best))])
+	return best
+
+## What the cover draws of the firs now: blocks, firs and the last frame's draw calls.
+func _fir_report(view: String) -> void:
+	var cover := _surface.cover
+	var near_blocks := 0
+	var far_blocks := 0
+	var near_firs := 0
+	var far_firs := 0
+	var nodes := 0
+	for k in cover.fir_keys():
+		var block: Node = cover._firs[k]
+		var far: bool = String(block.name).begins_with("FarFirs")
+		if far:
+			far_blocks += 1
+		else:
+			near_blocks += 1
+		for m: MultiMeshInstance3D in block.get_children():
+			nodes += 1
+			if m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY or String(m.name) == "FirCones":
+				continue
+			if far:
+				far_firs += m.multimesh.instance_count
+			else:
+				near_firs += m.multimesh.instance_count
+	var stats := cover.fir_stats()
+	var vp := root.get_viewport().get_viewport_rid()
+	print("firs    %s: %d near blocks (%d firs), %d far blocks (%d cones), %d fir MultiMesh nodes; %d blocks built, mean %.1f ms, worst %.1f ms; the frame: %d draw calls, %d objects, %d primitives" % [
+		view, near_blocks, near_firs, far_blocks, far_firs, nodes, stats[0], stats[1], stats[2],
+		RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
+		RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])

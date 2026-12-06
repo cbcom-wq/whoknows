@@ -289,6 +289,31 @@ const SNOW_BASALT_SLOPE := deg_to_rad(12.0)
 ## Boulders gather (in_talus) at the ranges' feet: where the mask is SNOW_TALUS.x
 ## to SNOW_TALUS.y, on ground under GroundCover.BOULDER_SLOPE.
 const SNOW_TALUS := Vector2(0.05, 0.3)
+## Forests (in_forest; the snow moon spec §7.3, revised at Checkpoint B): an fBm
+## noise of their own (sub-seed &"forest"), FOREST_WAVE metres across, over
+## FOREST_FROM on the valley floors, falling to FOREST_ON_SLOPES as the ranges'
+## mask rises over FOREST_RISE, so more forest stands on the ranges' lower
+## slopes than on the floors (about a third of the gentle low ground in all);
+## on ground under FOREST_SLOPE, under the treeline: TREELINE metres over the
+## radius (the valley floors' datum) times FOREST_RAG.x + FOREST_RAG.y times a
+## hash of the metre it stands on, so it thins out raggedly. None on rock, ice,
+## a volcano's cone, a stream's banks, a lake's shore or a stamp's flat.
+## Godot's fBm spreads less than the concept's: FOREST_FROM and
+## FOREST_ON_SLOPES sit where they leave the concept's shares (Task 13).
+const FOREST_WAVE := 330.0
+const FOREST_OCTAVES := 3
+const FOREST_FROM := 0.2
+const FOREST_ON_SLOPES := 0.02
+const FOREST_RISE := Vector2(0.02, 0.25)
+const FOREST_SLOPE := deg_to_rad(35.0)
+const TREELINE := 350.0
+const FOREST_RAG := Vector2(0.85, 0.3)
+## The ground itself takes the `forest` colour (ground_at) on chunks whose quads
+## are at least this many metres: past where single trees are drawn
+## (CoverField.FAR_FIR_REACH). On Kindl (7 km) depth 4's quads are 42.9 m, drawn
+## from about 1 km off (WorldSurface.SPLIT), under the far firs before they
+## fade; depth 5's, 21.5 m, are not.
+const FOREST_GROUND_QUAD := 40.0
 
 # A planned desert's ground close up (the wadis land spec §6): each kind of
 # land's own detail on the plan's base (WorldPlan.S_BASE), never more than that
@@ -649,6 +674,7 @@ var _snow_gate: FastNoiseLite
 var _snow_streams: FastNoiseLite
 var _snow_stream_warp: FastNoiseLite
 var _snow_strings: FastNoiseLite
+var _snow_forest: FastNoiseLite
 var _snow_peaks_fewer: Array[FastNoiseLite] = []
 var _snow_hills_fewer: Array[FastNoiseLite] = []
 var _snow_hummocks_fewer: Array[FastNoiseLite] = []
@@ -725,6 +751,7 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 		_snow_streams = _simplex(&"streams", SNOW_STREAM_OCTAVES)
 		_snow_stream_warp = _simplex(&"stream_warp", 2)
 		_snow_strings = _simplex(&"stream_lakes", 2)
+		_snow_forest = _simplex(&"forest", FOREST_OCTAVES)
 		# Up from the valley floors at the radius: TREELINE is measured from it.
 		_snow_relief = recipe.relief_m
 		lowest = -(SNOW_HILL + SNOW_HUMMOCK + SNOW_LAKE_BELOW)
@@ -1013,6 +1040,81 @@ func in_talus(dir: Vector3) -> bool:
 		return _ground.in_talus(ground_dir(dir))
 	var z := _mesa_continent(d, _continents.get_noise_3dv(d * CONTINENT_SCALE))
 	return z >= MESA_FROM - TOWER_BAND and z < MESA_FROM and _tower(d, z) == 0.0
+
+## Whether `dir`, on ground this steep (radians), stands in a snow world's
+## forest (FOREST_WAVE and the rest; GroundCover's firs grow only here). False
+## on any other world. At full detail, as the finest chunks and the firs stand.
+## Writes this terrain's per-call state, as height_at does on snow.
+func in_forest(dir: Vector3, slope: float) -> bool:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return false
+	return _forest(dir.normalized(), slope, 0.0)
+
+## in_forest's first and cheapest test alone: whether the forest's noise lets
+## a forest stand at `dir` (most of the world it does not). False off snow.
+func may_be_forest(dir: Vector3) -> bool:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return false
+	var d := dir.normalized()
+	return _forest_noise_passes(d, _snow_mask(d))
+
+## The ground's slope (radians from level) at `dir`, by differences a metre
+## apart: what in_forest is asked about where a tree would stand.
+func slope_at(dir: Vector3) -> float:
+	return _slope_at(dir.normalized())
+
+## Whether the forest's noise is over its threshold at the unit direction `d`,
+## where the ranges' mask is `m`.
+func _forest_noise_passes(d: Vector3, m: float) -> bool:
+	var from := lerpf(FOREST_FROM, FOREST_ON_SLOPES, smoothstep(FOREST_RISE.x, FOREST_RISE.y, m))
+	return _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) > from
+
+## Whether most of a quad `q` metres across at the unit direction `d` lies in
+## the forest's noise: its middle and four points q/2 off it, three of five. A
+## coarse quad shows the forest's patches, not a speck the noise (finer than
+## the quad) happens to have at its middle.
+func _forest_noise_mostly(d: Vector3, m: float, q: float) -> bool:
+	var east := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var north := d.cross(east)
+	var off := 0.5 * q / radius
+	var votes := 0
+	for p in [d, d + east * off, d - east * off, d + north * off, d - north * off]:
+		if _forest_noise_passes((p as Vector3).normalized(), m):
+			votes += 1
+	return votes >= 3
+
+## in_forest at the unit direction `d`, at the detail a quad `q` metres across
+## shows (0: full detail): the noise (over most of the quad, _forest_noise_mostly,
+## when q is not 0), the slope, a stamp's flat, then the height (_snow_height,
+## which also says whether a cone or a stream's banks are here), the treeline,
+## and a lake's shore. Rock is steeper than FOREST_SLOPE, and the ice lies
+## within the banks and the shores.
+func _forest(d: Vector3, slope: float, q: float) -> bool:
+	if slope >= FOREST_SLOPE:
+		return false
+	var m := _snow_mask(d)
+	if not (_forest_noise_mostly(d, m, q) if q > 0.0 else _forest_noise_passes(d, m)):
+		return false
+	if not stamps.is_empty() and stamp_clear(d):
+		return false
+	var h := _snow_height(d, q)
+	if _on_cone or _stream_carve > 0.0:
+		return false
+	if h >= TREELINE * (FOREST_RAG.x + FOREST_RAG.y * _rag(d)):
+		return false
+	for i in _lake_dirs.size():
+		if d.dot(_lake_dirs[i]) >= _lake_cos[i]:
+			return false
+	return true
+
+## A hash of the metre the unit direction `d` points at, 0 to 1: the treeline's
+## rag, the same every time.
+func _rag(d: Vector3) -> float:
+	var p := d * radius
+	var h := AsteroidRecipe.mix(recipe.seed ^ AsteroidRecipe.mix(floori(p.x) + 0x632BE5AB))
+	h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(floori(p.y) + 0x2545F491))
+	h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(floori(p.z) + 0x1B873593))
+	return float(h & 0xFFFFFF) / 16777216.0
 
 ## How far `local` (from the world's centre) is above the ground under it.
 func altitude_of(local: Vector3) -> float:
@@ -1383,7 +1485,9 @@ static func _channel_area(t: float, w: float, bank: float) -> float:
 ## A snow world's grounds at the unit direction `d`, this steep (the concept's
 ## colourize()): rock over SNOW_ROCK_SLOPE alone, then a stamp's own ground;
 ## on a volcano's cone packed snow (ground_high) high and gentle, basalt on its
-## slopes and snow on its gentlest foot; ice on a stream or a lake; packed snow
+## slopes and snow on its gentlest foot; ice on a stream or a lake; on a chunk
+## whose quads are FOREST_GROUND_QUAD or more, `forest` where a forest stands
+## (_forest at its detail; nearer, the firs themselves are drawn); packed snow
 ## where a range stands over SNOW_PACKED; a drift's lee face (its falling half)
 ## dust where the drifts stand at least DUST_STAND of their height; and the rest
 ## snow (ground_low). On a coarse chunk (`q`, its quads' metres) the ice widens
@@ -1421,6 +1525,9 @@ func _snow_ground(d: Vector3, slope: float, q := 0.0) -> StringName:
 				continue
 			if acos(minf(c, 1.0)) * radius < _lake_radius[i] + spread:
 				return &"ice"
+	# Where single trees are no longer drawn, the forest's own ground.
+	if q >= FOREST_GROUND_QUAD and _forest(d, slope, q):
+		return &"forest"
 	# The range's height (_snow_height's) as far as it decides: a ridge stands
 	# half to all of the rest.
 	var stands := _snow_relief * pow(m, SNOW_RISE)

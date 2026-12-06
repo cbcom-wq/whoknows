@@ -45,7 +45,8 @@ var normals := PackedVector3Array()
 var ease_normal := PackedFloat32Array()
 var colours := PackedColorArray()
 ## For collision: the ground's triangles, relative to centre, and at the
-## world's finest depth its boulders' after them (GroundCover).
+## world's finest depth its boulders' after them, then on snow its firs'
+## (GroundCover.fir_faces).
 var faces := PackedVector3Array()
 ## Built for collision alone: no positions, normals, colours or skirt (Task
 ## 7b: a finest chunk only an anchor wants solid skips the colours, about
@@ -153,8 +154,11 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		c._skirt(terrain, dirs, heights, k * (n + 1), (k + 1) * (n + 1), drop, patch)             # u = start
 		c._skirt(terrain, dirs, heights, k * (n + 1) + n, (k + 1) * (n + 1) + n, drop, patch)     # u = end
 	if p_key.y == CubeSphere.depth_for(terrain.radius) and not c.seabed_left_out:
-		# The finest chunks are what is solid: their boulders are too.
-		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid, true).boulder_faces())
+		# The finest chunks are what is solid: their boulders are too, and on
+		# snow their firs.
+		var cover := GroundCover.scatter(terrain, p_key, c.grid, true)
+		c.faces.append_array(cover.boulder_faces())
+		c.faces.append_array(cover.fir_faces())
 	if terrain.sea_level > -INF:
 		# Wet where the true ground is under the sea, or where the shape this
 		# chunk eases from is (_coarse_grid): the parent drew water there, and the

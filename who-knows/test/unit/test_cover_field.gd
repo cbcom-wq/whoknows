@@ -662,3 +662,143 @@ func test_a_desert_block_has_no_caps():
 	var block := _block_of(CubeSphere.key_for(up, CubeSphere.depth_for(t.radius)))
 	var data := CoverField._build(block, t)
 	assert_true(data.caps.is_empty(), "caps only on snow")
+
+# --- Kindl's firs (Task 13; the snow moon spec §7.3) ----------------------------
+
+## Kindl, its terrain, and the near and far fir blocks over the forest nearest its landing:
+## [terrain, body, near key, far key].
+func _kindl_fir_keys() -> Array:
+	var system := SystemRecipe.from_seed(1337)
+	var kindl := system.body(&"p3.m1")
+	var t := WorldTerrain.new(kindl.recipe)
+	var land := Vector3.ZERO
+	for p in system.places():
+		if p.id == &"landing" and p.body_id == kindl.id:
+			land = p.local_dir(0.0, 0.0, kindl.radius)
+	var t1 := land.cross(Vector3.UP if absf(land.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := land.cross(t1)
+	var finest := CubeSphere.depth_for(t.radius)
+	for r in range(1, 40):
+		for a in 16:
+			var ang := TAU * a / 16.0
+			var d := (land + (t1 * cos(ang) + t2 * sin(ang)) * (r * 50.0 / t.radius)).normalized()
+			if t.in_forest(d, t.slope_at(d)):
+				return [t, kindl, CubeSphere.key_for(d, finest - CoverField.FIR_BLOCK_UP),
+					CubeSphere.key_for(d, finest - CoverField.FAR_FIR_BLOCK_UP)]
+	return []
+
+func test_a_fir_block_holds_the_firs_of_its_ground():
+	var made := _kindl_fir_keys()
+	assert_false(made.is_empty(), "forest near the landing")
+	if made.is_empty():
+		return
+	var t: WorldTerrain = made[0]
+	var key: Vector4i = made[2]
+	var data := CoverField._build_firs(key, t)
+	assert_false(data.far)
+	var centre := TerrainChunkData.centre_of(t, key)
+	assert_eq(data.centre, centre)
+	var want := GroundCover.firs_of(t, key, GroundCover.FIR_SPACING, centre)
+	var by_variety := {}
+	for f: Array in want:
+		by_variety[f[1]] = int(by_variety.get(f[1], 0)) + 1
+	var total := 0
+	for v: int in data.firs:
+		var entry: Array = data.firs[v]
+		assert_eq(entry[0], by_variety.get(v, 0), "variety %d" % v)
+		assert_eq((entry[1] as PackedFloat32Array).size(), int(entry[0]) * 16)
+		total += int(entry[0])
+	assert_eq(total, want.size(), "every fir of its ground")
+	assert_gt(total, 0)
+	var first: Transform3D = want[0][0]
+	var slot: Array = data.firs[want[0][1]]
+	assert_almost_eq(AsteroidStream.unpack(slot[1], 0).origin, first.origin, Vector3.ONE * 0.001, "as placed")
+	var far := CoverField._build_firs(made[3], t)
+	assert_true(far.far)
+	var far_want := GroundCover.firs_of(t, made[3], CoverField.FAR_FIR_SPACING, far.centre, true)
+	assert_eq(int(far.firs.get(0, [0])[0]), far_want.size(), "every far fir of its ground, one mesh")
+	gut.p("a near block (%s): %d firs; a far block (%s): %d far firs" % [key, total, made[3], far_want.size()])
+
+func test_firs_fade_by_dither_and_only_near_ones_cast_shadows():
+	var made := _kindl_fir_keys()
+	assert_false(made.is_empty())
+	if made.is_empty():
+		return
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	var field := CoverField.new()
+	add_child_autofree(field)
+	field.setup(made[1], universe, made[0])
+	field._make_firs(CoverField._build_firs(made[2], made[0]))
+	field._make_firs(CoverField._build_firs(made[3], made[0]))
+	assert_eq(field.fir_keys().size(), 2)
+	var looks := 0
+	var casters := 0
+	var far_seen := 0
+	var cones_seen := 0
+	for block: Node3D in field.get_children():
+		assert_true(block.is_in_group(Universe.EXTERIOR_SPACE), "outside, in the exterior space")
+		for n: MultiMeshInstance3D in block.get_children():
+			assert_true(n.material_override is StandardMaterial3D, "no new material kind")
+			if n.name.begins_with("FarFirs"):
+				far_seen += 1
+				assert_eq(n.material_override, CoverField.far_fir_material())
+				assert_eq(n.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "far firs cast no shadow")
+				assert_eq(n.multimesh.mesh, GroundCover.far_fir_mesh((made[0] as WorldTerrain).palette))
+			elif n.name.begins_with("FirCones"):
+				cones_seen += 1
+				assert_eq(n.material_override, CoverField.fir_cone_material())
+				assert_eq(n.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "the stand-ins cast no shadow")
+				assert_eq(n.multimesh.mesh, GroundCover.far_fir_mesh((made[0] as WorldTerrain).palette), "a cone each")
+				var full := 0
+				for m: MultiMeshInstance3D in block.get_children():
+					if m.name.begins_with("Firs"):
+						full += m.multimesh.instance_count
+				assert_eq(n.multimesh.instance_count, full, "every near fir has its cone")
+				assert_gt(n.visibility_range_end, CoverField.FIR_REACH, "the cones out to the near reach")
+				assert_eq(n.visibility_range_end_margin, CoverField.FIR_FADE)
+			elif n.name.begins_with("FirShadows"):
+				casters += 1
+				assert_eq(n.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+				assert_eq(n.material_override, CoverField.shadow_material(), "undithered: the shadow pass measures from the light")
+				assert_lte(n.visibility_range_end, CoverField.FIR_SHADOW_REACH + 200.0, "shadows only near")
+			else:
+				assert_true(n.name.begins_with("Firs"), str(n.name))
+				looks += 1
+				assert_eq(n.material_override, CoverField.fir_material())
+				assert_eq(n.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+				assert_lt(n.visibility_range_end, CoverField.FIR_REACH, "in full only near")
+	assert_gt(looks, 0)
+	assert_eq(casters, looks, "a shadow caster for each near variety")
+	assert_eq(cones_seen, 1, "one block of cone stand-ins in the near block")
+	assert_eq(far_seen, 1)
+	var near := CoverField.fir_material()
+	var cone := CoverField.fir_cone_material()
+	var far := CoverField.far_fir_material()
+	for look in [near, cone, far]:
+		assert_eq(look.distance_fade_mode, BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER)
+	assert_eq(near.distance_fade_min_distance, CoverField.FIR_DETAIL_REACH, "the full firs gone at their reach")
+	assert_eq(near.distance_fade_max_distance, CoverField.FIR_DETAIL_REACH - CoverField.FIR_DETAIL_FADE)
+	assert_eq(cone.distance_fade_min_distance, near.distance_fade_max_distance, "the cones fade in as the full firs fade out")
+	assert_eq(cone.distance_fade_max_distance, near.distance_fade_min_distance)
+	assert_eq(far.distance_fade_min_distance, CoverField.FIR_REACH - CoverField.FIR_FADE, "the far fade in as the near cones go")
+	assert_eq(far.distance_fade_max_distance, CoverField.FIR_REACH)
+
+## Past the far firs the ground takes the forest's colour (WorldTerrain.FOREST_GROUND_QUAD): the
+## chunks that draw it are drawn from before the far firs have gone, so nothing pops.
+func test_the_forest_ground_comes_before_the_far_firs_go():
+	var t := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3.m1").recipe)
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	assert_lt(TerrainChunkData.quad_m_of(t, depth + 1), WorldTerrain.FOREST_GROUND_QUAD, "the finer level draws no forest ground")
+	var from := WorldSurface.SPLIT * CubeSphere.edge_m(t.radius, depth)
+	gut.p("forest ground on depth %d and coarser (quads %.1f m), drawn from about %.0f m" % [depth, TerrainChunkData.quad_m_of(t, depth), from])
+	assert_lt(from, CoverField.FAR_FIR_REACH - CoverField.FAR_FIR_FADE, "under the far firs before they fade")
+	assert_gt(from, CoverField.FIR_REACH, "past the near firs")
+
+func test_no_firs_off_snow():
+	var s := _surface(2.0)
+	s.cover.finish()
+	assert_eq(s.cover.fir_keys().size(), 0, "a desert has no firs")
+	assert_eq(GroundCover.firs_of(s.terrain, CubeSphere.key_for(_up, 6), GroundCover.FIR_SPACING, Vector3i.ZERO).size(), 0)
