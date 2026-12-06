@@ -3,9 +3,10 @@ extends RefCounted
 
 ## One chunk of a world's ground (docs/superpowers/specs/2026-09-30-world-scale-design.md
 ## §5.2, §5.4): a quadtree node's QUADS x QUADS quads, flat-shaded with one
-## colour a triangle, with a skirt round its edge to hide cracks against a
-## coarser neighbour, as packed arrays for a mesh and for collision. Pure:
-## built on a worker thread with that thread's own WorldTerrain.
+## colour a triangle (a snow world's far chunks lit smoothly, smooth_at), with a
+## skirt round its edge to hide cracks against a coarser neighbour, as packed
+## arrays for a mesh and for collision. Pure: built on a worker thread with that
+## thread's own WorldTerrain.
 ##
 ## Every number is relative to `centre`, the chunk's middle rounded to whole
 ## metres, so no 32-bit float ever holds a world-sized offset: heights and
@@ -14,6 +15,13 @@ extends RefCounted
 
 ## A skirt drops this many quads' edge below the ground.
 const SKIRT_QUADS := 2.0
+## On a snow world, a chunk whose quads are this many metres or more across is lit
+## smoothly (grid_normals; Task 15c): Kindl's chunks from about 300 m out (depth 5's
+## 21.5 m quads and coarser). Flat-shaded, their long thin facets under a low sun
+## flip lit and unlit row by row across a far slope and draw dark stripes over a
+## range; the near ground, finer than this, keeps its chunky facets
+## (docs/design/visual-style.md).
+const SMOOTH_FROM_QUAD := 20.0
 
 var key: Vector4i
 ## The chunk's middle, body-local, whole metres.
@@ -38,11 +46,18 @@ var normals := PackedVector3Array()
 ## drawn triangle each vertex lies on in `coarse` (every one of this chunk's
 ## triangles lies in one of its parent's), which the easing shader blends from
 ## to `normals` by the same amount as the shape (Mesh.ARRAY_CUSTOM1; the wadis
-## land spec §8.6). A skirt's and the water's are their own. Empty for collision.
+## land spec §8.6); where the parent is lit smoothly, the light it draws at that
+## point instead (_coarse_normals). A skirt's and the water's are their own. Empty
+## for collision.
 ## Written a triangle at a time as it is made: a pass over every vertex after,
 ## on the build jobs that share the cores with the main thread, cost a chunk
 ## about a fifth more to build (Task 24a fix round 1).
 var ease_normal := PackedFloat32Array()
+## Parallel to `grid` on a chunk lit smoothly (smooth_at): the ground's own normal
+## at each grid point, which its ground vertices are lit by instead of their
+## triangle's (lattice_normals). Empty on a flat-shaded chunk. A triangle's colour
+## still keys off its own slope.
+var grid_normals := PackedVector3Array()
 var colours := PackedColorArray()
 ## For collision: the ground's triangles, relative to centre, and at the
 ## world's finest depth its boulders' after them, then on snow its firs'
@@ -79,6 +94,10 @@ var shape: ConcavePolygonShape3D
 var quad_m := 0.0
 ## Each grid point where the parent's drawn surface has it (see `coarse`).
 var _coarse_grid := PackedVector3Array()
+## Parallel to `grid`, where the parent is lit smoothly: the light it draws at
+## each grid point (its grid points' normals blended across its triangle as the
+## GPU blends them), what `ease_normal` eases from. Empty otherwise.
+var _coarse_normals := PackedVector3Array()
 ## The farthest any grid point is from the ground under the chunk's middle, in
 ## metres: from its centre, which is that ground rounded to the metre, so a metre
 ## more. How far past the focus's distance to that ground its ground reaches
@@ -135,8 +154,12 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 			all_out = all_out and h < out_of_reach
 		c.water_only = all_deep and not p_solid_only
 		c.seabed_left_out = all_out and p_solid_only
-	c._coarse_grid = _parent_grid(terrain, p_key, c.centre, c.grid) \
-		if p_key.y > 0 and not p_solid_only and not p_full and not c.water_only else c.grid
+	if p_key.y > 0 and not p_solid_only and not p_full and not c.water_only:
+		c._ease_from_parent(terrain, p_key)
+	else:
+		c._coarse_grid = c.grid
+	if not p_solid_only and not c.water_only and smooth_at(terrain, c.quad_m):
+		c.grid_normals = lattice_normals(terrain, p_key, 0, 0, n, c.quad_m, dirs, heights)
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
 	for j in (0 if c.seabed_left_out else n):
@@ -194,13 +217,15 @@ static func centre_of(terrain: WorldTerrain, key: Vector4i) -> Vector3i:
 	var mid_r := terrain.radius + terrain.height_at(mid)
 	return Vector3i(roundi(mid.x * mid_r), roundi(mid.y * mid_r), roundi(mid.z * mid_r))
 
-## Where `key`'s parent's drawn surface has each of `key`'s grid points: the
-## parent's own grid, at the parent's detail, only the quarter `key` lies in,
-## and the triangle each point falls in, split as build() splits a quad. Relative
-## to `centre`; `grid` is `key`'s own, used only for its size. A point of the
-## parent's lattice (an even one) is the parent's corner; one between is on its
-## edge or its diagonal, and the middle of the quad on its diagonal.
-static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i, grid: PackedVector3Array) -> PackedVector3Array:
+## Where `key`'s parent's drawn surface has each of `key`'s grid points
+## (_coarse_grid): the parent's own grid, at the parent's detail, only the
+## quarter `key` lies in, and the triangle each point falls in, split as build()
+## splits a quad. Relative to `centre`. A point of the parent's lattice (an even
+## one) is the parent's corner; one between is on its edge or its diagonal, and
+## the middle of the quad on its diagonal. Where the parent is lit smoothly
+## (smooth_at), the light it draws at each of them too (_coarse_normals): its
+## grid normals, to the bit, mixed across the same triangle.
+func _ease_from_parent(terrain: WorldTerrain, key: Vector4i) -> void:
 	var n := CubeSphere.QUADS
 	var half := n / 2
 	var parent := CubeSphere.parent(key)
@@ -209,6 +234,12 @@ static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i,
 	var step := rect.z / n
 	var ox := (key.z & 1) * half
 	var oy := (key.w & 1) * half
+	var smooth := smooth_at(terrain, pq)
+	var pdirs := PackedVector3Array()
+	var pheights := PackedFloat64Array()
+	if smooth:
+		pdirs.resize((half + 1) * (half + 1))
+		pheights.resize((half + 1) * (half + 1))
 	# In 64-bit till the end: a mix of float32 corners strays a millimetre or
 	# two, and the child's own corners are exact.
 	var block := PackedFloat64Array()
@@ -216,13 +247,25 @@ static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i,
 	for j in half + 1:
 		for i in half + 1:
 			var d := CubeSphere.direction(parent.x, rect.x + (ox + i) * step, rect.y + (oy + j) * step)
-			var r := terrain.radius + terrain.height_at(d, pq)
+			var h := terrain.height_at(d, pq)
+			var r := terrain.radius + h
 			var at := (j * (half + 1) + i) * 3
 			block[at] = d.x * r - centre.x
 			block[at + 1] = d.y * r - centre.y
 			block[at + 2] = d.z * r - centre.z
-	var out := PackedVector3Array()
-	out.resize(grid.size())
+			if smooth:
+				pdirs[j * (half + 1) + i] = d
+				pheights[j * (half + 1) + i] = h
+	var lit := PackedFloat64Array()
+	if smooth:
+		var pn := lattice_normals(terrain, parent, ox, oy, half, pq, pdirs, pheights)
+		lit.resize(pn.size() * 3)
+		for k in pn.size():
+			lit[k * 3] = pn[k].x
+			lit[k * 3 + 1] = pn[k].y
+			lit[k * 3 + 2] = pn[k].z
+		_coarse_normals.resize(grid.size())
+	_coarse_grid.resize(grid.size())
 	for j in n + 1:
 		var bj := j >> 1
 		var b := (j & 1) * 0.5
@@ -235,11 +278,83 @@ static func _parent_grid(terrain: WorldTerrain, key: Vector4i, centre: Vector3i,
 			var p10 := (bj * (half + 1) + i1) * 3
 			var p01 := (j1 * (half + 1) + bi) * 3
 			var p11 := (j1 * (half + 1) + i1) * 3
-			out[j * (n + 1) + i] = Vector3(
+			_coarse_grid[j * (n + 1) + i] = Vector3(
 				_mix(block, p00, p10, p11, p01, a, b, 0),
 				_mix(block, p00, p10, p11, p01, a, b, 1),
 				_mix(block, p00, p10, p11, p01, a, b, 2))
+			if smooth:
+				_coarse_normals[j * (n + 1) + i] = Vector3(
+					_mix(lit, p00, p10, p11, p01, a, b, 0),
+					_mix(lit, p00, p10, p11, p01, a, b, 1),
+					_mix(lit, p00, p10, p11, p01, a, b, 2)).normalized()
+
+## Whether a chunk drawn at `quad_m` (quad_m_of) on `terrain` is lit smoothly
+## (grid_normals): on a snow world, its quads SMOOTH_FROM_QUAD or more.
+static func smooth_at(terrain: WorldTerrain, quad_m: float) -> bool:
+	return quad_m >= SMOOTH_FROM_QUAD and terrain.archetype == WorldRecipe.Archetype.SNOW
+
+## The ground's own normal at grid points (i0..i0+m, j0..j0+m) of `key`, at the
+## detail `q`, row by row: the cross of the lattice's central differences across
+## the point, along u and along v, outward. Central differences
+## rather than the mean of the faces round a point: they are even-handed (the
+## faces round a point are not, a quad being split on one diagonal) and use only
+## the lattice's own points, so a neighbour, or a child working out its parent's
+## light, gets the same normal on a shared point. `dirs` and `heights` are the
+## points' own (as build() works them out), given so they are not worked out
+## twice; the ring round them is worked out here, 4 (m + 2) more height_at calls.
+## In 64-bit till the normal.
+static func lattice_normals(terrain: WorldTerrain, key: Vector4i, i0: int, j0: int, m: int, q: float,
+		dirs: PackedVector3Array, heights: PackedFloat64Array) -> PackedVector3Array:
+	var rect := CubeSphere.node_rect(key)
+	var step := rect.z / CubeSphere.QUADS
+	var w := m + 3
+	var at := PackedFloat64Array()
+	at.resize(w * w * 3)
+	for j in w:
+		for i in w:
+			var d: Vector3
+			var r: float
+			if i == 0 or j == 0 or i == w - 1 or j == w - 1:
+				d = _lattice_dir(key.x, rect.x + (i0 + i - 1) * step, rect.y + (j0 + j - 1) * step)
+				r = terrain.radius + terrain.height_at(d, q)
+			else:
+				var k := (j - 1) * (m + 1) + i - 1
+				d = dirs[k]
+				r = terrain.radius + heights[k]
+			var o := (j * w + i) * 3
+			at[o] = d.x * r
+			at[o + 1] = d.y * r
+			at[o + 2] = d.z * r
+	var out := PackedVector3Array()
+	out.resize((m + 1) * (m + 1))
+	for j in m + 1:
+		for i in m + 1:
+			var mid := ((j + 1) * w + i + 1) * 3
+			var u1 := mid + 3
+			var u0 := mid - 3
+			var v1 := mid + w * 3
+			var v0 := mid - w * 3
+			var ux := at[u1] - at[u0]
+			var uy := at[u1 + 1] - at[u0 + 1]
+			var uz := at[u1 + 2] - at[u0 + 2]
+			var vx := at[v1] - at[v0]
+			var vy := at[v1 + 1] - at[v0 + 1]
+			var vz := at[v1 + 2] - at[v0 + 2]
+			var nx := uy * vz - uz * vy
+			var ny := uz * vx - ux * vz
+			var nz := ux * vy - uy * vx
+			var length := sqrt(nx * nx + ny * ny + nz * nz)
+			if nx * at[mid] + ny * at[mid + 1] + nz * at[mid + 2] < 0.0:
+				length = -length
+			out[j * (m + 1) + i] = Vector3(nx / length, ny / length, nz / length)
 	return out
+
+## Grid point (u, v) of `face`'s lattice, as build() works it out on the face;
+## past the face's edge (a ring point of lattice_normals) the same mapping carried
+## on, made unit.
+static func _lattice_dir(face: int, u: float, v: float) -> Vector3:
+	var d := CubeSphere.direction(face, u, v)
+	return d if absf(u) <= 1.0 and absf(v) <= 1.0 else d.normalized()
 
 ## One coordinate `k` of the point at (a, b) in the quad whose corners start at
 ## `p00` (then `p10`, `p11`, `p01` round it) in `block`, on the triangle build()
@@ -324,7 +439,9 @@ static func _solid_corner(terrain: WorldTerrain, face: int, u: float, v: float, 
 	return Vector3(d.x * r - local.x, d.y * r - local.y, d.z * r - local.z)
 
 ## One ground triangle, wound so Godot draws its outward side, coloured at the
-## chunk's detail (quad_m) where it stands its corners' mean height (`heights`).
+## chunk's detail (quad_m) where it stands its corners' mean height (`heights`),
+## by its own slope; lit by that slope, or on a chunk lit smoothly by the ground's
+## own normal at each corner (grid_normals).
 func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array,
 		ia: int, ib: int, ic: int, patch: float) -> void:
 	var a := grid[ia]
@@ -335,6 +452,9 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 	var cc := _coarse_grid[ic]
 	var out := (dirs[ia] + dirs[ib] + dirs[ic]).normalized()
 	var cross := (b - a).cross(c - a)
+	# The grid points drawn second and third.
+	var vb := ib
+	var vc := ic
 	if cross.dot(out) > 0.0:
 		# Godot draws the side (b - a) x (c - a) points away from.
 		var swap := b
@@ -344,6 +464,8 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 		cb = cc
 		cc = swap
 		cross = -cross
+		vb = ic
+		vc = ib
 	faces.append_array(PackedVector3Array([a, b, c]))
 	if solid_only or water_only:
 		return
@@ -352,8 +474,28 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 		(heights[ia] + heights[ib] + heights[ic]) / 3.0 if quad_m > 0.0 else NAN)
 	positions.append_array(PackedVector3Array([a, b, c]))
 	coarse.append_array(PackedVector3Array([ca, cb, cc]))
-	normals.append_array(PackedVector3Array([normal, normal, normal]))
 	colours.append_array(PackedColorArray([colour, colour, colour]))
+	if not grid_normals.is_empty():
+		var na := grid_normals[ia]
+		var nb := grid_normals[vb]
+		var nc := grid_normals[vc]
+		normals.append_array(PackedVector3Array([na, nb, nc]))
+		# Easing from a parent lit smoothly too (a parent is coarser), or from
+		# nothing: its own light.
+		if not _coarse_normals.is_empty():
+			na = _coarse_normals[ia]
+			nb = _coarse_normals[vb]
+			nc = _coarse_normals[vc]
+		ease_normal.append_array(PackedFloat32Array([na.x, na.y, na.z, nb.x, nb.y, nb.z, nc.x, nc.y, nc.z]))
+		return
+	normals.append_array(PackedVector3Array([normal, normal, normal]))
+	if not _coarse_normals.is_empty():
+		# A flat-shaded child of a parent lit smoothly eases from the parent's light.
+		var pa := _coarse_normals[ia]
+		var pb := _coarse_normals[vb]
+		var pc := _coarse_normals[vc]
+		ease_normal.append_array(PackedFloat32Array([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, pc.x, pc.y, pc.z]))
+		return
 	# The parent's triangle this one lies in has the coarse corners on it: its
 	# normal, wound as this one is (and outward, should the ease fold it).
 	var was := normal

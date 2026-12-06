@@ -49,6 +49,9 @@ extends "res://test/probes/desert_render.gd"
 #                    3 km off it
 #   terminator / terminator_zoom   on foot on a valley floor with the sun 0.5-4 deg up, toward the
 #                    highest ground within 3 km (Task 15b: the air's twilight sky and haze)
+#   stripes_sun      250 m over the terminator spot, toward the sun, over the lit far slopes
+#                    (the air spike's stripes view; Task 15c: smooth light on far chunks)
+#   low_sun_range    on foot with the sun 8-12 deg up, toward a range 1-3 km off that it lights (Task 15c)
 #   forest_*         the densest forest within 1.5 km of the landing (Task 13): at eye height
 #                    in it, toward the sun (forest_eye); at eye height 40 m out on the open snow
 #                    by its nearest edge, toward it (forest_edge); [fps] seated in it
@@ -489,11 +492,39 @@ func _from_kindl_sites() -> void:
 ## The owner's spot (the air look, Task 15b): on foot on a valley floor with the sun 0.5 to 4 deg up
 ## at the eye, looking toward the highest ground within 3 km, which the low sun lights.
 func _from_kindl_terminator() -> void:
-	if not (_wanted("terminator") or _wanted("terminator_zoom")):
+	if not (_wanted("terminator") or _wanted("terminator_zoom") or _wanted("stripes_sun") or _wanted("low_sun_range")):
 		return
 	if not await _to_kindl_world():
 		return
 	var star := _to_star()
+	if _wanted("terminator") or _wanted("terminator_zoom") or _wanted("stripes_sun"):
+		var site := _low_sun_site(star, "terminator", 0.5, 4.0)
+		if site.is_empty():
+			return
+		var best: Vector3 = site[0]
+		var best_way: Vector3 = site[1]
+		if _wanted("terminator"):
+			await _eye_view("terminator", best, best_way, 3.0, 80.0)
+		if _wanted("terminator_zoom"):
+			await _eye_view("terminator_zoom", best, best_way, 9.0, 40.0)
+		if _wanted("stripes_sun"):
+			# The air spike's stripes view (Task 15c): 250 m over the site, toward the sun, 3 deg up,
+			# over the lit slopes 300 m to 3 km off.
+			await _hold_at(best, 250.0, _flat_to(best, best_way))
+			await _seconds(1.0)
+			var hull := _starter.exterior
+			var fwd := _flat_to(best, star)
+			var look := fwd.rotated(fwd.cross(best).normalized(), deg_to_rad(3.0))
+			await _bare_look("stripes_sun", hull.global_position + hull.global_basis.x * 40.0, look, best, 60.0)
+	if _wanted("low_sun_range"):
+		# Task 15c: on foot with the sun 8 to 12 deg up, toward a range 1 to 3 km off that it lights.
+		var site := _low_sun_site(star, "low_sun_range", 8.0, 12.0)
+		if not site.is_empty():
+			await _eye_view("low_sun_range", site[0], site[1], 4.0, 60.0)
+
+## A spot on a valley floor with the sun `lo` to `hi` deg up, and the bearing of the highest
+## ground within 3 km, the side the sun lights: [dir, way], or [] (a failure) if none is found.
+func _low_sun_site(star: Vector3, view: String, lo: float, hi: float) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	var best := Vector3.ZERO
@@ -502,7 +533,7 @@ func _from_kindl_terminator() -> void:
 	for i in 60000:
 		var d := WorldTerrain._direction(rng)
 		var sun := _elev(d, star)
-		if sun < 0.5 or sun > 4.0 or _terrain.range_at(d) >= 0.03:
+		if sun < lo or sun > hi or _terrain.range_at(d) >= 0.03:
 			continue
 		var h0 := _terrain.height_at(d)
 		var wall := _wall_bearing(d, 3000.0)
@@ -518,14 +549,13 @@ func _from_kindl_terminator() -> void:
 			if rise > 450.0:
 				break
 	if best == Vector3.ZERO:
-		print("terminator no site found")
+		print("%s no site found" % view)
 		_fails += 1
-		return
-	print("terminator ground %.1f m, sun %.1f deg up, WADIS %.1f deg up, range rises %.0f m within 3 km, lat %.3f lon %.3f" % [
-		_terrain.height_at(best), _elev(best, star), _elev(best, _to_wadis()), best_rise,
+		return []
+	print("%s ground %.1f m, sun %.1f deg up, WADIS %.1f deg up, range rises %.0f m within 3 km, lat %.3f lon %.3f" % [
+		view, _terrain.height_at(best), _elev(best, star), _elev(best, _to_wadis()), best_rise,
 		rad_to_deg(asin(best.y)), rad_to_deg(atan2(-best.z, best.x))])
-	await _eye_view("terminator", best, best_way, 3.0, 80.0)
-	await _eye_view("terminator_zoom", best, best_way, 9.0, 40.0)
+	return [best, best_way]
 
 ## Kindl's alpine ground (Task 7b): a frozen stream, a seeded lake and a volcano, each
 ## found in the afternoon light, as the concept's stream, lake and volcano views.
