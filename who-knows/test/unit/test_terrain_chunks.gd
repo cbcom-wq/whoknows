@@ -380,8 +380,8 @@ func _grid_index_of_vertices(c: TerrainChunkData) -> PackedInt32Array:
 
 ## On a snow world a chunk whose quads are SMOOTH_FROM_QUAD or more is lit by
 ## the ground's own normal at each grid point, so a low sun falls off across a
-## slope instead of flipping facet by facet (the stripes); its colours stay one a
-## triangle.
+## slope instead of flipping facet by facet (the stripes); where no forest ground
+## is drawn (quads under FOREST_GROUND_QUAD) its colours stay one a triangle.
 func test_a_snow_worlds_far_chunks_are_lit_by_the_grounds_own_normal():
 	var t := _kindl()
 	var d := _on_a_range(t)
@@ -399,8 +399,9 @@ func test_a_snow_worlds_far_chunks_are_lit_by_the_grounds_own_normal():
 				assert_eq(c.normals[v + corner], c.grid_normals[index[v + corner]])
 			if c.normals[v] != c.normals[v + 1] or c.normals[v] != c.normals[v + 2]:
 				smooth += 1
-			assert_eq(c.colours[v], c.colours[v + 1], "one colour a triangle")
-			assert_eq(c.colours[v], c.colours[v + 2], "one colour a triangle")
+			if q < WorldTerrain.FOREST_GROUND_QUAD:
+				assert_eq(c.colours[v], c.colours[v + 1], "one colour a triangle")
+				assert_eq(c.colours[v], c.colours[v + 2], "one colour a triangle")
 		assert_eq(smooth, N * N * 2, "depth %d: every triangle's light varies across it" % depth)
 		var worst := 0.0
 		var sum := 0.0
@@ -434,6 +435,54 @@ func test_near_chunks_and_other_worlds_stay_faceted():
 		for v in range(0, N * N * 6, 3):
 			assert_eq(c.normals[v], c.normals[v + 1])
 			assert_eq(c.normals[v], c.normals[v + 2])
+
+## On a snow world a far chunk (quads FOREST_GROUND_QUAD or more, lit smoothly)
+## blends its forest into the ground round it per vertex (WorldTerrain.forest_share
+## at each grid point), so the GPU draws a soft edge, not a triangle's hard one: at
+## a forest's edge a triangle's three colours differ, and a vertex wholly in the
+## forest is the forest's colour. The near chunks (smaller quads) keep one colour
+## a triangle (docs/design/visual-style.md), and so does every chunk of every
+## other world.
+func test_a_snow_worlds_far_chunks_blend_their_forests_per_vertex():
+	var t := _kindl()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 37
+	var q3 := TerrainChunkData.quad_m_of(t, 3)
+	var edge := Vector3.ZERO
+	for k in 100000:
+		var d := WorldTerrain._direction(rng)
+		var s := t.forest_share(d, 0.0, q3)
+		if s > 0.3 and s < 0.7:
+			edge = d
+			break
+	assert_ne(edge, Vector3.ZERO, "a forest's edge on Kindl")
+	var forest: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"forest"]
+	var forest_shades: Array[Color] = []
+	for shade in SpacePalette.SHADES.size():
+		forest_shades.append(SpacePalette.shade(forest, shade))
+	for depth in [2, 3, 4]:
+		var c := TerrainChunkData.build(t, CubeSphere.key_for(edge, depth))
+		assert_gte(c.quad_m, WorldTerrain.FOREST_GROUND_QUAD)
+		var blended := 0
+		var whole := 0
+		for v in range(0, N * N * 6, 3):
+			if c.colours[v] != c.colours[v + 1] or c.colours[v] != c.colours[v + 2]:
+				blended += 1
+		for k in N * N * 6:
+			if forest_shades.has(c.colours[k]):
+				whole += 1
+		gut.p("depth %d: %d of %d triangles blend, %d vertices wholly forest" % [depth, blended, N * N * 2, whole])
+		assert_gt(blended, 0, "depth %d: a soft edge" % depth)
+		assert_gt(whole, 0, "depth %d: the forest's own colour inside it" % depth)
+	# Near chunks and other worlds: one colour a triangle.
+	var wadis := WorldTerrain.new(_wadis())
+	for each: Array in [[t, edge, 5], [t, edge, 6], [t, edge, CubeSphere.depth_for(t.radius)],
+			[wadis, _dir(), 3], [wadis, _dir(), 5]]:
+		var w: WorldTerrain = each[0]
+		var c := TerrainChunkData.build(w, CubeSphere.key_for(each[1], each[2]))
+		for v in range(0, N * N * 6, 3):
+			assert_eq(c.colours[v], c.colours[v + 1], "depth %d: one colour a triangle" % each[2])
+			assert_eq(c.colours[v], c.colours[v + 2], "depth %d: one colour a triangle" % each[2])
 
 ## Two neighbours lit smoothly light their shared edge alike: no seam between them.
 func test_smooth_neighbours_light_their_shared_edge_alike():

@@ -1662,9 +1662,89 @@ func test_forests_read_as_whole_patches_from_afar():
 	assert_eq(t._forest_afar(TerrainChunkData.quad_m_of(t, depth)), 0.0, "on the chunks drawn under the far firs too")
 	assert_eq(t._forest_afar(WorldTerrain.FOREST_AFAR_QUAD.y), 1.0)
 
+## The forest ground's decisions where the firs hand over to it, before Task 15d: ground_at at
+## FOREST_GROUND_QUAD and at depth 4's quads (Kindl's coarsest chunks drawn under the far firs),
+## at each dir's own slope and at level, 3000 seeded dirs (seed 71), one byte each.
+const FOREST_HAND_OVER_DIGEST := "7699663a3319b881dd4db4687ee87d0a3a1c6e015bf31a57d6de8d2611a54ac5"
+
+## Where the firs hand over to the forest ground the forest is exactly what it was (Task 15d): the
+## bands from afar fade in only on coarser quads. Its share there is whole or nothing, and it is
+## forest where ground_at says so.
+func test_the_forest_where_the_firs_hand_over_is_unchanged():
+	var t := _snow()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var q4 := TerrainChunkData.quad_m_of(t, depth)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 71
+	var bytes := PackedByteArray()
+	var odd := 0
+	for i in 3000:
+		var d := _dir(rng)
+		var slope := t.slope_at(d)
+		for q in [WorldTerrain.FOREST_GROUND_QUAD, q4]:
+			for s in [slope, 0.0]:
+				var f := t.ground_at(d, s, q) == &"forest"
+				bytes.append(int(f))
+				if t.forest_share(d, s, q) != (1.0 if f else 0.0):
+					odd += 1
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(bytes)
+	assert_eq(ctx.finish().hex_encode(), FOREST_HAND_OVER_DIGEST, "the firs' own forest where they hand over")
+	assert_eq(odd, 0, "whole or nothing there, and forest where ground_at says so")
+	assert_eq(t.forest_share(Vector3.UP, 0.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01), 0.0,
+		"no forest ground where single trees are drawn")
+
+## From afar Kindl's forests gather in dark bands on the ranges' lower slopes, as the conifers stand
+## below the snow in the Alps (Task 15d, the owner on 2026-12-06): over 6000 seeded dirs, the far share
+## (forest_afar) is at least 0.55 on the lower slopes (mask over 0.1, under 0.8 of TREELINE), at most
+## 0.15 on the open valley floors (mask under 0.02), under the lower slopes' on the upper slopes (0.8
+## to 1 of TREELINE), and under 0.01 over TREELINE; moon-wide it stays near what it was (0.25 to 0.37).
+func test_far_forests_gather_on_the_ranges_lower_slopes():
+	var t := _snow()
+	var afar := _snow()
+	afar.forest_afar = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 73
+	var n := {"floor": 0, "low": 0, "upper": 0, "above": 0, "all": 0}
+	var f := {"floor": 0.0, "low": 0.0, "upper": 0.0, "above": 0.0, "all": 0.0}
+	for i in 6000:
+		var d := _dir(rng)
+		var m := t.range_at(d)
+		var h := t.height_at(d)
+		var share := afar.forest_share(d, t.slope_at(d), WorldTerrain.FOREST_GROUND_QUAD)
+		var key := ""
+		if h >= WorldTerrain.TREELINE:
+			key = "above"
+		elif m < 0.02:
+			key = "floor"
+		elif h >= WorldTerrain.TREELINE * 0.8:
+			key = "upper"
+		elif m > 0.1:
+			key = "low"
+		for k in [key, "all"]:
+			if k != "":
+				n[k] += 1
+				f[k] += share
+	var share_of := {}
+	for k in n:
+		share_of[k] = f[k] / maxf(n[k], 1)
+	gut.p("far forest: %.1f%% moon-wide; %.1f%% of %d on the lower slopes, %.1f%% of %d on the floors, %.1f%% of %d on the upper slopes, %.1f%% of %d over the treeline" % [
+		share_of["all"] * 100.0, share_of["low"] * 100.0, n["low"], share_of["floor"] * 100.0, n["floor"],
+		share_of["upper"] * 100.0, n["upper"], share_of["above"] * 100.0, n["above"]])
+	assert_gte(share_of["low"], 0.55, "a dark skirt on the ranges' lower slopes")
+	assert_lte(share_of["floor"], 0.15, "the valley floors mostly open")
+	assert_lt(share_of["upper"], share_of["low"], "thinning toward the treeline")
+	assert_lt(share_of["above"], 0.01, "white tops")
+	assert_between(share_of["all"], 0.25, 0.37, "near today's share moon-wide")
+
 ## WADIS's far mesh's colours, to the bit, before Task 13 (BodyLook passes a quad on snow only).
 const WADIS_FAR_DIGEST := "f843664b487e1622124fd622de809835d065eff5210e28dd52388a050da20bd1"
 
+## Kindl's far mesh shows its forests, blended per vertex (Task 15d: a corner wholly in a forest is
+## its colour, and a face whose corners differ draws a soft edge); WADIS's is pinned to the bit.
 func test_kindls_far_mesh_shows_its_forests_and_wadis_is_unchanged():
 	var s := SystemRecipe.from_seed(1337)
 	var kindl: PackedColorArray = BodyLook.mesh(s.body(&"p3.m1"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
@@ -1673,11 +1753,16 @@ func test_kindls_far_mesh_shows_its_forests_and_wadis_is_unchanged():
 	for k in SpacePalette.SHADES.size():
 		shades.append(SpacePalette.shade(forest, k))
 	var faces := 0
+	var blended := 0
 	for i in range(0, kindl.size(), 3):
-		if shades.has(kindl[i]):
+		if shades.has(kindl[i]) or shades.has(kindl[i + 1]) or shades.has(kindl[i + 2]):
 			faces += 1
-	gut.p("Kindl's far mesh: %d of %d faces forest" % [faces, kindl.size() / 3])
+		if kindl[i] != kindl[i + 1] or kindl[i] != kindl[i + 2]:
+			blended += 1
+	gut.p("Kindl's far mesh: %d of %d faces with a corner in forest, %d with corners that differ" % [
+		faces, kindl.size() / 3, blended])
 	assert_gt(faces, 20, "forests show from orbit")
+	assert_gt(blended, 20, "the forest's edges blend across a face")
 	var wadis: PackedColorArray = BodyLook.mesh(s.body(&"p3"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)

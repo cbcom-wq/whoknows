@@ -3,7 +3,8 @@ extends RefCounted
 
 ## One chunk of a world's ground (docs/superpowers/specs/2026-09-30-world-scale-design.md
 ## §5.2, §5.4): a quadtree node's QUADS x QUADS quads, flat-shaded with one
-## colour a triangle (a snow world's far chunks lit smoothly, smooth_at), with a
+## colour a triangle (a snow world's far chunks lit smoothly, smooth_at, and their
+## forests blended in per vertex, blends_forest), with a
 ## skirt round its edge to hide cracks against a coarser neighbour, as packed
 ## arrays for a mesh and for collision. Pure: built on a worker thread with that
 ## thread's own WorldTerrain.
@@ -98,6 +99,11 @@ var _coarse_grid := PackedVector3Array()
 ## each grid point (its grid points' normals blended across its triangle as the
 ## GPU blends them), what `ease_normal` eases from. Empty otherwise.
 var _coarse_normals := PackedVector3Array()
+## Parallel to `grid` on a chunk that blends its forest per vertex (blends_forest):
+## the forest's share at each grid point, and its colour there where the share is
+## over 0. Empty otherwise: one colour a triangle.
+var _forest_shares := PackedFloat32Array()
+var _forest_colours := PackedColorArray()
 ## The farthest any grid point is from the ground under the chunk's middle, in
 ## metres: from its centre, which is that ground rounded to the metre, so a metre
 ## more. How far past the focus's distance to that ground its ground reaches
@@ -162,6 +168,8 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		c.grid_normals = lattice_normals(terrain, p_key, 0, 0, n, c.quad_m, dirs, heights)
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
+	if not c.grid_normals.is_empty() and blends_forest(terrain, c.quad_m):
+		c._forest_at_grid(terrain, dirs, patch)
 	for j in (0 if c.seabed_left_out else n):
 		for i in n:
 			var i00 := j * (n + 1) + i
@@ -292,6 +300,37 @@ func _ease_from_parent(terrain: WorldTerrain, key: Vector4i) -> void:
 ## (grid_normals): on a snow world, its quads SMOOTH_FROM_QUAD or more.
 static func smooth_at(terrain: WorldTerrain, quad_m: float) -> bool:
 	return quad_m >= SMOOTH_FROM_QUAD and terrain.archetype == WorldRecipe.Archetype.SNOW
+
+## Whether a chunk drawn at `quad_m` on `terrain` blends its forest into the
+## ground per vertex (_forest_shares; Task 15d): on a snow world, where its own
+## forest ground is drawn (quads WorldTerrain.FOREST_GROUND_QUAD or more, which
+## are lit smoothly too), so the GPU draws the forest's edge soft. Nearer, one
+## flat colour a triangle (docs/design/visual-style.md).
+static func blends_forest(terrain: WorldTerrain, quad_m: float) -> bool:
+	return quad_m >= WorldTerrain.FOREST_GROUND_QUAD and terrain.archetype == WorldRecipe.Archetype.SNOW
+
+## The forest's share (WorldTerrain.forest_share) at each grid point, on ground as
+## steep as its own normal (grid_normals) shows, and where there is any, the
+## forest's colour there (patches about `patch` metres across).
+func _forest_at_grid(terrain: WorldTerrain, dirs: PackedVector3Array, patch: float) -> void:
+	_forest_shares.resize(grid.size())
+	_forest_colours.resize(grid.size())
+	for k in grid.size():
+		var s := terrain.forest_share(dirs[k], grid_normals[k].angle_to(dirs[k]), quad_m)
+		_forest_shares[k] = s
+		if s > 0.0:
+			_forest_colours[k] = terrain.forest_colour(dirs[k], patch)
+
+## `colour`, the ground's under the forest, with the forest blended in as much as
+## its share at grid point `k` (_forest_shares): wholly the forest's colour where
+## it is all forest, `colour` itself where there is none.
+func _with_forest(colour: Color, k: int) -> Color:
+	var s := _forest_shares[k]
+	if s <= 0.0:
+		return colour
+	if s >= 1.0:
+		return _forest_colours[k]
+	return colour.lerp(_forest_colours[k], s)
 
 ## The ground's own normal at grid points (i0..i0+m, j0..j0+m) of `key`, at the
 ## detail `q`, row by row: the cross of the lattice's central differences across
@@ -441,7 +480,9 @@ static func _solid_corner(terrain: WorldTerrain, face: int, u: float, v: float, 
 ## One ground triangle, wound so Godot draws its outward side, coloured at the
 ## chunk's detail (quad_m) where it stands its corners' mean height (`heights`),
 ## by its own slope; lit by that slope, or on a chunk lit smoothly by the ground's
-## own normal at each corner (grid_normals).
+## own normal at each corner (grid_normals). On a chunk that blends its forest
+## (blends_forest) the colour is the ground's under the forest, and each corner
+## blends in the forest's share there (_with_forest).
 func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array,
 		ia: int, ib: int, ic: int, patch: float) -> void:
 	var a := grid[ia]
@@ -470,11 +511,16 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 	if solid_only or water_only:
 		return
 	var normal := -cross.normalized()
+	var woods := _forest_shares.is_empty()
 	var colour := terrain.colour_at(out, normal.angle_to(out), patch, quad_m,
-		(heights[ia] + heights[ib] + heights[ic]) / 3.0 if quad_m > 0.0 else NAN)
+		(heights[ia] + heights[ib] + heights[ic]) / 3.0 if quad_m > 0.0 else NAN, woods)
 	positions.append_array(PackedVector3Array([a, b, c]))
 	coarse.append_array(PackedVector3Array([ca, cb, cc]))
-	colours.append_array(PackedColorArray([colour, colour, colour]))
+	if woods:
+		colours.append_array(PackedColorArray([colour, colour, colour]))
+	else:
+		colours.append_array(PackedColorArray([_with_forest(colour, ia), _with_forest(colour, vb),
+			_with_forest(colour, vc)]))
 	if not grid_normals.is_empty():
 		var na := grid_normals[ia]
 		var nb := grid_normals[vb]
@@ -516,9 +562,14 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	var p2 := p - dirs[ip] * drop
 	var q2 := q - dirs[iq] * drop
 	var normal := (dirs[ip] + dirs[iq]).normalized()
+	var woods := _forest_shares.is_empty()
 	var colour := terrain.colour_at(normal, 0.0, patch, quad_m,
-		(heights[ip] + heights[iq]) * 0.5 if quad_m > 0.0 else NAN)
+		(heights[ip] + heights[iq]) * 0.5 if quad_m > 0.0 else NAN, woods)
+	# Each skirt vertex the colour of its edge point (p, or q), the forest blended in.
+	var at_p := colour if woods else _with_forest(colour, ip)
+	var at_q := colour if woods else _with_forest(colour, iq)
 	positions.append_array(PackedVector3Array([p, q, q2, p, q2, p2, p, q2, q, p, p2, q2]))
+	colours.append_array(PackedColorArray([at_p, at_q, at_q, at_p, at_q, at_p, at_p, at_q, at_q, at_p, at_p, at_q]))
 	# A skirt vertex eases with its edge vertex: the same way, the same far.
 	var cp := _coarse_grid[ip]
 	var cq := _coarse_grid[iq]
@@ -529,7 +580,6 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	for k in 12:
 		normals.append(normal)
 		ease_normal.append_array(own)
-		colours.append(colour)
 
 ## The water over every quad of the chunk with a corner under sea level, `drop`
 ## metres of skirt down its edge where such a quad is on it. Corners are at

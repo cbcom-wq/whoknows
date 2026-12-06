@@ -99,6 +99,20 @@ func test_the_snow_palette_has_its_keys_and_is_held_under_white():
 	var c: Color = p[&"ground_low"]
 	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)
 
+## The forest's own ground, drawn only from afar, reads as a dark band against the snow (Task 15d,
+## the owner on 2026-12-06): darker than the sage it was (3a4640, Task 13), and green-black like the
+## firs, darker than one lit fir's `fir` (a forest seen from afar is its trees and their shade: the
+## firs read dark by their shaded sides, the ground's one colour must carry it).
+func test_the_forest_ground_is_dark_toward_the_firs():
+	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var forest: Color = p[&"forest"]
+	var fir: Color = p[&"fir"]
+	var sage := Color("3a4640")
+	assert_lt(forest.get_luminance(), sage.get_luminance() * 0.6, "well darker than the sage")
+	assert_lt(forest.get_luminance(), fir.get_luminance(), "as dark as the firs stand")
+	assert_gt(forest.g, forest.r, "green-black, as the firs")
+	assert_gt(forest.g, forest.b, "green-black, as the firs")
+
 ## The volcanoes' basalt is darker and cooler than the ranges' rock (the snow moon spec §7.2).
 func test_basalt_is_darker_and_cooler_than_rock():
 	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
