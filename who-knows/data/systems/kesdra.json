@@ -28,13 +28,12 @@
 			"tweak": {"name": "Kindl", "radius": 7000, "gravity": 3.0, "atmosphere": "THICK", "archetype": "SNOW", "palette": "snow", "relief": 600},
 			"pin": {"lat": -1.92, "lon": 153.64, "distance": 180000},
 			"places": [
-				{"id": "landing", "name": "KINDL LANDING", "lat": -16.027, "lon": -50.638, "heading": 0, "beacon": true},
-				{"id": "lake", "name": "FROZEN LAKE", "lat": -12.323, "lon": -54.395, "heading": 0}
+				{"id": "landing", "name": "KINDL LANDING", "lat": -5.342, "lon": -50.959, "heading": 0, "beacon": true},
+				{"id": "lake", "name": "FROZEN LAKE", "lat": -0.35707, "lon": -38.17237, "heading": 0}
 			],
 			"stamps": [
 				{"id": "landing_ground", "kind": "flatten", "place": "landing", "at": [0, 0], "radius": 60, "edge": 40},
-				{"id": "lake_bed", "kind": "flatten", "place": "lake", "at": [0, 0], "radius": 190, "edge": 60},
-				{"id": "lake", "kind": "basin", "place": "lake", "at": [0, 0], "radius": 150, "edge": 30, "floor": 120, "depth": 2, "ground": "ice"}
+				{"id": "lake_shore", "kind": "flatten", "place": "lake", "at": [0, 0], "radius": 20, "edge": 10, "keep": 0.95}
 			]
 		}
 	}

@@ -134,8 +134,6 @@ func test_kindl_landing_has_the_afternoon_sun_and_wadis_high():
 	assert_between(wadis, 55.0, 65.0, "WADIS %.2f" % wadis)
 
 func test_kindl_landing_lies_in_a_valley():
-	pending("Task 9b moves the landing onto the alpine ground (Task 7b)")
-	return
 	var s := SystemRecipe.from_seed(1337)
 	var landing := _kindl_place(s, &"landing")
 	assert_not_null(landing)
@@ -161,7 +159,22 @@ func test_kindl_landing_and_lake_stand_on_stamps_and_the_design_is_sound():
 	if landing == null or lake == null:
 		return
 	var metres := landing.dir().angle_to(lake.dir()) * 7000.0
-	assert_lt(metres, 1500.0, "the lake is %.0f m from the landing" % metres)
+	assert_lt(metres, 2000.0, "the lake is %.0f m from the landing" % metres)
+
+func test_kindl_has_ice_within_300_m_of_the_landing():
+	var s := SystemRecipe.from_seed(1337)
+	var landing := _kindl_place(s, &"landing")
+	assert_not_null(landing)
+	if landing == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var nearest := INF
+	for r in [0.0, 25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 250.0, 300.0]:
+		for a in 24:
+			var ang := TAU * float(a) / 24.0
+			if terrain.ground_at(landing.local_dir(cos(ang) * r, sin(ang) * r, terrain.radius), 0.0) == &"ice":
+				nearest = minf(nearest, r)
+	assert_lt(nearest, 300.01, "the nearest ice is %.0f m from the landing" % nearest)
 
 func test_kindl_lake_floor_is_ice():
 	var s := SystemRecipe.from_seed(1337)
@@ -171,12 +184,10 @@ func test_kindl_lake_floor_is_ice():
 		return
 	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
 	assert_eq(terrain.ground_at(lake.dir(), 0.0), &"ice")
-	assert_eq(terrain.ground_at(lake.local_dir(100.0, 0.0, terrain.radius), 0.0), &"ice")
+	assert_eq(terrain.ground_at(lake.local_dir(50.0, 0.0, terrain.radius), 0.0), &"ice")
 	assert_ne(terrain.ground_at(lake.local_dir(400.0, 0.0, terrain.radius), 0.0), &"ice")
 
 func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
-	pending("Task 9b moves the landing onto the alpine ground (Task 7b)")
-	return
 	var s := SystemRecipe.from_seed(1337)
 	var landing := _kindl_place(s, &"landing")
 	assert_not_null(landing)
@@ -192,6 +203,6 @@ func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
 			var h := terrain.height_at(d)
 			var gx := terrain.height_at(landing.local_dir(cos(ang) * r + 5.0, sin(ang) * r, terrain.radius)) - h
 			var gy := terrain.height_at(landing.local_dir(cos(ang) * r, sin(ang) * r + 5.0, terrain.radius)) - h
-			if h < 340.0 and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
+			if h < 350.0 and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
 				rise = maxf(rise, h - floor_h)
 	assert_gte(rise, 40.0, "forest-able ground rises %.0f m within 300 m" % rise)

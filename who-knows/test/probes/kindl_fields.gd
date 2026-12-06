@@ -17,7 +17,7 @@ extends SceneTree
 # With `near` it instead lists the gentle samples of the valley sites that have those lights (the sun
 # `sun` +- `sun_tol` up, `body`'s centre `wadis` +- `wadis_tol` up), nearest `near` (lat,lon) first, each with
 # the wall within 600 m of it, and the forest-able slope within 300 m of it: ground under 35 deg and under
-# 340 m over the radius (the treeline's starting value, Task 13) that rises over the sample.
+# 350 m over the radius (the treeline's stand-in until Task 13 adds TREELINE) that rises over the sample, and whether ice lies within 300 m.
 
 const SEED := 1337
 const GRID_M := 100.0
@@ -149,7 +149,7 @@ func _init() -> void:
 		var lat := rad_to_deg(asin(clampf(centre.y, -1.0, 1.0)))
 		var lon := rad_to_deg(atan2(-centre.z, centre.x))
 		sites.append({"lat": lat, "lon": lon, "size": span, "wall": wall, "wall600": wall_600, "floor": floor_h,
-			"sun": sun_el, "wadis": wadis_el, "light": _light(sun_el, wadis_el)})
+			"sun": sun_el, "wadis": wadis_el, "light": _light(sun_el, wadis_el), "ice": _ice_within(centre, 300.0)})
 	if str(opts["near"]) != "":
 		_near_samples(members, kept_roots, lats, lons, moon, wadis, sun, opts)
 		quit()
@@ -158,8 +158,8 @@ func _init() -> void:
 	var by := {"afternoon": 0, "high day": 0, "dusk": 0, "WADIS night": 0, "dark": 0}
 	for s: Dictionary in sites:
 		by[s["light"]] += 1
-		print("site lat %.3f lon %.3f size %.0f m floor %.0f m wall %.0f m (within 600 m of the centre %.0f) sun %.1f WADIS %.1f: %s" % [
-			s["lat"], s["lon"], s["size"], s["floor"], s["wall"], s["wall600"], s["sun"], s["wadis"], s["light"]])
+		print("site lat %.3f lon %.3f size %.0f m floor %.0f m wall %.0f m (within 600 m of the centre %.0f) sun %.1f WADIS %.1f: %s, ice within 300 m: %s" % [
+			s["lat"], s["lon"], s["size"], s["floor"], s["wall"], s["wall600"], s["sun"], s["wadis"], s["light"], s["ice"]])
 	print("sites %d: %s" % [sites.size(), by])
 	var pass_ok: bool = sites.size() >= 12 and by["afternoon"] >= 3 and by["dusk"] >= 2 and by["WADIS night"] >= 3 and by["dark"] >= 1
 	print("PASS" if pass_ok else "FAIL (need 12 sites, 3 afternoon, 2 dusk, 3 WADIS night, 1 dark)")
@@ -194,15 +194,26 @@ func _near_samples(members: Dictionary, kept_roots: Array, lats: PackedFloat32Ar
 				var p := _offset(d, cos(ang) * rr, sin(ang) * rr)
 				var ph := _terrain.height_at(p)
 				wall = maxf(wall, ph - h)
-				if rr <= 300.0 and ph < 340.0 and _slope_deg(p) < 35.0:
+				if rr <= 300.0 and ph < 350.0 and _slope_deg(p) < 35.0:
 					forest = maxf(forest, ph - h)
 		if wall < 170.0:
 			continue
-		print("sample lat %.3f lon %.3f floor %.1f m, %.0f m from the target; wall %.0f m; forest-able rise within 300 m %.0f m; sun %.1f WADIS %.1f" % [
-			lats[f["k"]], lons[f["k"]], h, f["away"], wall, forest, f["sun"], f["wadis"]])
+		print("sample lat %.3f lon %.3f floor %.1f m, %.0f m from the target; wall %.0f m; forest-able rise within 300 m %.0f m; sun %.1f WADIS %.1f; ice within 300 m: %s" % [
+			lats[f["k"]], lons[f["k"]], h, f["away"], wall, forest, f["sun"], f["wadis"], _ice_within(d, 300.0)])
 		shown += 1
 		if shown >= 25:
 			break
+
+## Whether a stream or lake (ground ice) lies within `metres` of `d`; "yes (distance)" or "no".
+func _ice_within(d: Vector3, metres: float) -> String:
+	var rr := 0.0
+	while rr <= metres:
+		for a in 24:
+			var ang := TAU * float(a) / 24.0
+			if _terrain.ground_at(_offset(d, cos(ang) * rr, sin(ang) * rr), 0.0) == &"ice":
+				return "yes (%.0f m)" % rr
+		rr += 25.0
+	return "no"
 
 func _slope_deg(d: Vector3) -> float:
 	var h := _terrain.height_at(d)
