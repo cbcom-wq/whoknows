@@ -1618,6 +1618,50 @@ func test_the_ground_is_forest_only_on_coarse_chunks():
 	assert_eq(fine, 0, "no forest ground where single trees are drawn")
 	assert_gt(coarse, found / 2, "the forest's own ground past them")
 
+## From afar the forests are whole patches (Task 13 fix round 1: from orbit they were a confetti of
+## a noise finer than the quads): along lines across Kindl, the far mesh's forest (forest_afar)
+## changes far less often than the full-detail forest, over about the same share; and where the
+## firs hand over to the forest ground (FOREST_GROUND_QUAD, and the quads of the coarsest chunks
+## drawn under the far firs) the ground is still the firs' own forest.
+func test_forests_read_as_whole_patches_from_afar():
+	var t := _snow()
+	var afar := _snow()
+	afar.forest_afar = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 61
+	var n := 0
+	var fine_in := 0
+	var afar_in := 0
+	var fine_turns := 0
+	var afar_turns := 0
+	for line in 20:
+		var d0 := _dir(rng)
+		var ang := rng.randf() * TAU
+		var was_fine := false
+		var was_afar := false
+		for i in 150:
+			var d := _off(t, d0, ang, i * 100.0)
+			# Level, so the patches are the forest's own, not the slope's (a coarse quad's is gentler).
+			var f := t.in_forest(d, 0.0)
+			var a := afar.ground_at(d, 0.0, WorldTerrain.FOREST_GROUND_QUAD) == &"forest"
+			if i > 0:
+				fine_turns += int(f != was_fine)
+				afar_turns += int(a != was_afar)
+			was_fine = f
+			was_afar = a
+			n += 1
+			fine_in += int(f)
+			afar_in += int(a)
+	gut.p("afar: forest %d of %d (full detail %d); %d changes along the lines (full detail %d)" % [afar_in, n, fine_in, afar_turns, fine_turns])
+	assert_lt(afar_turns, fine_turns / 2, "whole patches from afar")
+	assert_between(float(afar_in), fine_in * 0.6, fine_in * 1.6, "about the same share")
+	assert_eq(t._forest_afar(WorldTerrain.FOREST_GROUND_QUAD), 0.0, "the firs' own forest where they hand over")
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	assert_eq(t._forest_afar(TerrainChunkData.quad_m_of(t, depth)), 0.0, "on the chunks drawn under the far firs too")
+	assert_eq(t._forest_afar(WorldTerrain.FOREST_AFAR_QUAD.y), 1.0)
+
 ## WADIS's far mesh's colours, to the bit, before Task 13 (BodyLook passes a quad on snow only).
 const WADIS_FAR_DIGEST := "f843664b487e1622124fd622de809835d065eff5210e28dd52388a050da20bd1"
 

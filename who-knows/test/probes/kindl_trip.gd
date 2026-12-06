@@ -21,7 +21,7 @@ extends "res://test/probes/desert_render.gd"
 #          100 m, where the lap ends) to 50 m over WADIS
 #   routes 5 km flown low (100 m over the highest ground within 3 steps) at the limit: along
 #          a valley and over a range from the landing, and along a valley on WADIS's night side
-#   range  the routes' range alone
+#   range  the routes' range alone; night, their night alone
 #   all    under, lap, back, then pad
 #
 # Each leg prints, in order:
@@ -199,7 +199,7 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[0] if not args.is_empty() else "all"
-	if not which in ["under", "pad", "lap", "back", "all", "routes", "range"]:
+	if not which in ["under", "pad", "lap", "back", "all", "routes", "range", "night"]:
 		print("kindl   no leg called %s: under, pad, lap, back or all" % which)
 		quit(1)
 		return
@@ -249,6 +249,9 @@ func _run() -> void:
 		"range":
 			await _hop_to(_kindl)
 			await _route("range", -16.027, -50.638, true)
+		"night":
+			await _hop_to(_kindl)
+			await _route("night", 46.438, -2.970, false)
 		"all":
 			await _under()
 			await _lap()

@@ -779,8 +779,9 @@ func test_firs_fade_by_dither_and_only_near_ones_cast_shadows():
 		assert_eq(look.distance_fade_mode, BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER)
 	assert_eq(near.distance_fade_min_distance, CoverField.FIR_DETAIL_REACH, "the full firs gone at their reach")
 	assert_eq(near.distance_fade_max_distance, CoverField.FIR_DETAIL_REACH - CoverField.FIR_DETAIL_FADE)
-	assert_eq(cone.distance_fade_min_distance, near.distance_fade_max_distance, "the cones fade in as the full firs fade out")
-	assert_eq(cone.distance_fade_max_distance, near.distance_fade_min_distance)
+	assert_eq(cone.distance_fade_max_distance, near.distance_fade_max_distance,
+		"the cones whole where the full firs start to thin (the same dither pattern: overlapping fades leave holes)")
+	assert_eq(cone.distance_fade_min_distance, near.distance_fade_max_distance - CoverField.FIR_DETAIL_FADE)
 	assert_eq(far.distance_fade_min_distance, CoverField.FIR_REACH - CoverField.FIR_FADE, "the far fade in as the near cones go")
 	assert_eq(far.distance_fade_max_distance, CoverField.FIR_REACH)
 

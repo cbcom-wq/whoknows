@@ -112,8 +112,9 @@ const MEMO_KEPT := 4096
 ## (GroundCover.fir_mesh) in MultiMesh blocks. Near firs (GroundCover's, every
 ## GroundCover.FIR_SPACING m where WorldTerrain.in_forest) in blocks
 ## FIR_BLOCK_UP levels over the finest: in full (fir_mesh) to FIR_DETAIL_REACH,
-## dithered out over its last FIR_DETAIL_FADE as the same firs as cones
-## (far_fir_mesh) dither in, the cones out to FIR_REACH, faded out by the
+## dithered out over its last FIR_DETAIL_FADE, the same firs as cones
+## (far_fir_mesh) dithered in over the FIR_DETAIL_FADE before (whole before
+## the full firs thin), the cones out to FIR_REACH, faded out by the
 ## block's visibility range over FIR_FADE; their shadows cast (undithered, as
 ## the stones') only in blocks whose ground lies within FIR_SHADOW_REACH. Far
 ## firs, one six-sided cone every FAR_FIR_SPACING m where in_forest
@@ -124,19 +125,20 @@ const MEMO_KEPT := 4096
 ## (WorldTerrain.FOREST_GROUND_QUAD), drawn from before they go. The 80 fps
 ## floor rules these: FAR_FIR_REACH is cut first, then the spacings, then
 ## FIR_SHADOW_REACH (§7.3). Task 13 cut FAR_FIR_REACH from 1800, FIR_REACH from
-## 650 and FIR_SHADOW_REACH from 150 (shadows from GroundCover.fir_shadow_mesh),
-## and drew the near firs past FIR_DETAIL_REACH as cones, for the range route
-## flown low (kindl_trip.gd routes) at 80 fps; the spacings are the concept's.
+## 650, FIR_SHADOW_REACH from 150 (shadows from GroundCover.fir_shadow_mesh) and
+## widened FAR_FIR_SPACING from 11, and drew the near firs past
+## FIR_DETAIL_REACH as cones, for the range route flown low (kindl_trip.gd
+## range) at 83-85 fps (89-91 with no firs); the near spacing is the concept's.
 const FIR_BLOCK_UP := 3
 const FIR_DETAIL_REACH := 220.0
 const FIR_DETAIL_FADE := 40.0
 const FIR_REACH := 500.0
 const FIR_FADE := 100.0
-const FIR_SHADOW_REACH := 100.0
+const FIR_SHADOW_REACH := 80.0
 const FAR_FIR_BLOCK_UP := 4
-const FAR_FIR_SPACING := 11.0
-const FAR_FIR_REACH := 1400.0
-const FAR_FIR_FADE := 200.0
+const FAR_FIR_SPACING := 13.0
+const FAR_FIR_REACH := 1250.0
+const FAR_FIR_FADE := 150.0
 ## Fir block builds in flight at once, besides the stones' MAX_JOBS.
 const FIR_JOBS := 3
 
@@ -1025,14 +1027,17 @@ static func fir_material() -> StandardMaterial3D:
 		_fir_look.distance_fade_max_distance = FIR_DETAIL_REACH - FIR_DETAIL_FADE
 	return _fir_look
 
-## The near firs' cones': the plain look dithered in over the stretch the full
-## firs dither out over (a fade min under its max fades in with distance).
+## The near firs' cones': the plain look dithered in (a fade min under its max
+## fades in with distance) over the FIR_DETAIL_FADE before the full firs start
+## to dither out, so each cone is whole, inside its fir, before the fir thins.
+## Both dithers test the same screen pattern, so over one stretch a fir's
+## pixels and its cone's would go and come together: see-through mid-fade.
 static func fir_cone_material() -> StandardMaterial3D:
 	if _fir_cone_look == null:
 		_fir_cone_look = _plain_look()
 		_fir_cone_look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
-		_fir_cone_look.distance_fade_min_distance = FIR_DETAIL_REACH - FIR_DETAIL_FADE
-		_fir_cone_look.distance_fade_max_distance = FIR_DETAIL_REACH
+		_fir_cone_look.distance_fade_min_distance = FIR_DETAIL_REACH - 2.0 * FIR_DETAIL_FADE
+		_fir_cone_look.distance_fade_max_distance = FIR_DETAIL_REACH - FIR_DETAIL_FADE
 	return _fir_cone_look
 
 ## The far firs': the plain look dithered in over the same stretch (a fade min

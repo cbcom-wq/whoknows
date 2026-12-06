@@ -314,6 +314,12 @@ const FOREST_RAG := Vector2(0.85, 0.3)
 ## from about 1 km off (WorldSurface.SPLIT), under the far firs before they
 ## fade; depth 5's, 21.5 m, are not.
 const FOREST_GROUND_QUAD := 40.0
+## Seen from afar (_forest_afar) the forest's noise is read FOREST_AFAR_WAVE
+## metres across instead of FOREST_WAVE, blended in over quads
+## FOREST_AFAR_QUAD.x to .y metres across (Kindl's depth 4, 43 m, not at all;
+## depth 3, 86 m, a fifth; depth 2 and coarser wholly).
+const FOREST_AFAR_WAVE := 1400.0
+const FOREST_AFAR_QUAD := Vector2(60.0, 160.0)
 
 # A planned desert's ground close up (the wadis land spec §6): each kind of
 # land's own detail on the plan's base (WorldPlan.S_BASE), never more than that
@@ -574,6 +580,10 @@ const STAMP_GROUP := 1000.0
 ## as this terrain's own copies (a FLATTEN's level filled in), and per stamp the
 ## cosine of the angle past which it is of no concern.
 var stamps: Array[TerrainStamp] = []
+## True on a terrain that colours a whole world seen from afar (BodyLook's
+## own): its forests are read from afar (_forest_afar) at any quad, in_forest
+## too. Never set on a terrain the chunks or the firs use.
+var forest_afar := false
 var _stamp_cos: PackedFloat64Array = PackedFloat64Array()
 ## The stamps in groups, a place's each (a run of `stamps` within STAMP_GROUP
 ## of its first): each group's end in `stamps` (its start is the one before's
@@ -1069,43 +1079,44 @@ func _forest_noise_passes(d: Vector3, m: float) -> bool:
 	var from := lerpf(FOREST_FROM, FOREST_ON_SLOPES, smoothstep(FOREST_RISE.x, FOREST_RISE.y, m))
 	return _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) > from
 
-## Whether most of a quad `q` metres across at the unit direction `d` lies in
-## the forest's noise: its middle and four points q/2 off it, three of five. A
-## coarse quad shows the forest's patches, not a speck the noise (finer than
-## the quad) happens to have at its middle.
-func _forest_noise_mostly(d: Vector3, m: float, q: float) -> bool:
-	var east := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
-	var north := d.cross(east)
-	var off := 0.5 * q / radius
-	var votes := 0
-	for p in [d, d + east * off, d - east * off, d + north * off, d - north * off]:
-		if _forest_noise_passes((p as Vector3).normalized(), m):
-			votes += 1
-	return votes >= 3
-
 ## in_forest at the unit direction `d`, at the detail a quad `q` metres across
-## shows (0: full detail): the noise (over most of the quad, _forest_noise_mostly,
-## when q is not 0), the slope, a stamp's flat, then the height (_snow_height,
-## which also says whether a cone or a stream's banks are here), the treeline,
-## and a lake's shore. Rock is steeper than FOREST_SLOPE, and the ice lies
-## within the banks and the shores.
+## shows (0: full detail): the slope, the noise over its threshold (on a coarse
+## quad, _forest_afar's), a stamp's flat, then the height (_snow_height, which
+## also says whether a cone or a stream's banks are here), the treeline, and a
+## lake's shore. Rock is steeper than FOREST_SLOPE, and the ice lies within the
+## banks and the shores.
 func _forest(d: Vector3, slope: float, q: float) -> bool:
 	if slope >= FOREST_SLOPE:
 		return false
 	var m := _snow_mask(d)
-	if not (_forest_noise_mostly(d, m, q) if q > 0.0 else _forest_noise_passes(d, m)):
+	var w := _forest_afar(q)
+	var from := lerpf(FOREST_FROM, FOREST_ON_SLOPES, smoothstep(FOREST_RISE.x, FOREST_RISE.y, m))
+	var n := _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) if w < 1.0 else 0.0
+	if w > 0.0:
+		n = lerpf(n, _snow_forest.get_noise_3dv(d * (radius / FOREST_AFAR_WAVE)), w)
+	if n <= from:
 		return false
 	if not stamps.is_empty() and stamp_clear(d):
 		return false
 	var h := _snow_height(d, q)
 	if _on_cone or _stream_carve > 0.0:
 		return false
-	if h >= TREELINE * (FOREST_RAG.x + FOREST_RAG.y * _rag(d)):
+	if h >= TREELINE * (FOREST_RAG.x + FOREST_RAG.y * lerpf(_rag(d), 0.5, w)):
 		return false
 	for i in _lake_dirs.size():
 		if d.dot(_lake_dirs[i]) >= _lake_cos[i]:
 			return false
 	return true
+
+## How far a quad `q` metres across shows the forests from afar (0 to 1):
+## not at all where the firs hand over to the forest ground (FOREST_GROUND_QUAD),
+## so the ground is forest where the firs stood; wholly from FOREST_AFAR_QUAD.y,
+## and on the far mesh (forest_afar). From afar the noise is read at
+## FOREST_AFAR_WAVE, coarser than the quads, under an even treeline: the same
+## share, more on the ranges' lower slopes, in whole patches, not the specks
+## a noise finer than the quads leaves.
+func _forest_afar(q: float) -> float:
+	return 1.0 if forest_afar else smoothstep(FOREST_AFAR_QUAD.x, FOREST_AFAR_QUAD.y, q)
 
 ## A hash of the metre the unit direction `d` points at, 0 to 1: the treeline's
 ## rag, the same every time.

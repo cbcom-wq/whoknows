@@ -53,6 +53,8 @@ extends "res://test/probes/desert_render.gd"
 #                    (forest_seated); 300 m over it [fps seated] (forest_300m); 1 km over the
 #                    landing looking down the valley at the far firs and the forest ground
 #                    (forest_1km) [fps seated]. Each prints the fir blocks, firs and draw calls.
+#                    forest_200m: at eye height 200 m out from that edge, toward it, 25 deg across (the
+#                    near firs' swap to cones); forest_200m_seated [fps] seated there.
 
 ## The dusk and night spots on WADIS (lat, lon), from
 ## `kindl_sky.gd -- spots`.
@@ -871,7 +873,7 @@ func _from_kindl_cover() -> void:
 ## Kindl's firs (Task 13): the densest forest within 1.5 km of the landing, at eye height in it and from
 ## its edge, seated in it, from 300 m over it, and from 1 km over the landing down the valley.
 func _from_kindl_forest() -> void:
-	var views := ["forest_eye", "forest_edge", "forest_seated", "forest_300m", "forest_1km"]
+	var views := ["forest_eye", "forest_edge", "forest_200m", "forest_200m_seated", "forest_seated", "forest_300m", "forest_1km"]
 	if not views.any(func(v: String) -> bool: return _wanted(v)):
 		return
 	if not await _to_kindl_world():
@@ -886,7 +888,7 @@ func _from_kindl_forest() -> void:
 		var at := _centre() + best * (_ground_r(best) + EYE)
 		await _bare_look("forest_eye", at, way.rotated(way.cross(best).normalized(), deg_to_rad(4.0)), best, 80.0)
 		_fir_report("forest_eye")
-	if _wanted("forest_edge"):
+	if _wanted("forest_edge") or _wanted("forest_200m") or _wanted("forest_200m_seated"):
 		# Out from the forest along the bearing that leaves it soonest, then 40 m on.
 		var p1 := _tangents(best)[0]
 		var p2 := best.cross(p1)
@@ -910,11 +912,24 @@ func _from_kindl_forest() -> void:
 		var spot := _step(best, out_way, out_m + 40.0)
 		var back := _flat_to(spot, -out_way)
 		print("forest  edge %.0f m out of the densest, the eye 40 m past it" % out_m)
-		await _hold_at(_step(spot, out_way, 80.0), 30.0, back)
-		await _seconds(1.0)
-		var at := _centre() + spot * (_ground_r(spot) + EYE)
-		await _bare_look("forest_edge", at, back.rotated(back.cross(spot).normalized(), deg_to_rad(8.0)), spot, 80.0)
-		_fir_report("forest_edge")
+		if _wanted("forest_edge"):
+			await _hold_at(_step(spot, out_way, 80.0), 30.0, back)
+			await _seconds(1.0)
+			var at := _centre() + spot * (_ground_r(spot) + EYE)
+			await _bare_look("forest_edge", at, back.rotated(back.cross(spot).normalized(), deg_to_rad(8.0)), spot, 80.0)
+			_fir_report("forest_edge")
+		# The edge from 200 m (the near firs' swap to cones), close in (25 deg across), and seated.
+		var far_spot := _step(best, out_way, out_m + 200.0)
+		var far_back := _flat_to(far_spot, -out_way)
+		if _wanted("forest_200m"):
+			await _hold_at(_step(far_spot, out_way, 80.0), 30.0, far_back)
+			await _seconds(1.0)
+			var at := _centre() + far_spot * (_ground_r(far_spot) + EYE)
+			await _bare_look("forest_200m", at, far_back.rotated(far_back.cross(far_spot).normalized(), deg_to_rad(3.0)), far_spot, 25.0)
+		if _wanted("forest_200m_seated"):
+			await _hold_at(far_spot, 0.0, far_back)
+			await _seconds(1.0)
+			await _seated_look("forest_200m_seated", _starter.exterior.global_position + far_back * 1000.0)
 	if _wanted("forest_seated"):
 		await _hold_at(best, 0.0, way)
 		await _seconds(1.0)
