@@ -1,6 +1,13 @@
 # Kindl, WADIS's snow moon
 
 Status: **approved by the owner 2026-11-30** ("we can start with just the moon and terrain/environment"). Drafted 2026-11-29. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
+**Built 2026-12-06** on `snow-moon` (not yet merged): the moon pinned as WADIS's `p3.m1`, the faster open-space gap, far worlds
+through air, the `SNOW` land with its ranges, frozen streams and lakes, volcanoes and drifts, the golden sun, WADIS-shine, the
+middle look and Kindl's air (look D), capped stones, ice shards, firs and forests (dark bands from afar), blowing and falling
+snow, and smooth-lit distant ground. The owner approved it at Checkpoints A (2026-12-05), B (2026-12-05) and C (2026-12-06);
+§11 records C. What is left: the owner's tuning of the falling snow, and the later designs (the towns, the moon's other
+places). The style guide's §3.9 (*The snow*, *Kindl's light*, *Far worlds through air*) and §7 record the rules and the
+look test.
 
 **Revised 2026-11-30 after concept renders** (a three.js page,
 https://claude.ai/artifact/JyVLsRMa1MTMXen9CsZhBq, throwaway). The owner liked the golden afternoon
@@ -560,6 +567,35 @@ Built in three parts, each ending with renders for the owner:
   picks the peak height and approves the colours and the look.
 - **C. Cover and weather:** capped stones, ice shards, the forests, blowing and falling snow, then
   docs.
+
+### 11.1 Checkpoint C, 2026-12-06 (owner)
+
+1. **Kindl's air, look D** (`babf7bf`). The owner held the forest and snow calls until the air read as air, and then
+   chose D: haze to Kindl's scale (`KINDL_HAZE` 10, ten times the fog per metre), a low mist (`KINDL_MIST` 2.5,
+   thinning by `KINDL_MIST_TOP` 120 m), a twilight sky (the air overhead stays sunlit after your sunset:
+   `TWILIGHT_DIP` 0.29, `TWILIGHT_LATE` 0.15, `TWILIGHT_DUSK_BAND` 0.55; the sun's own halo and scatter keep the true
+   day) and soft shade (`KINDL_SOFT_SHADE` 1.8). "Not a huge difference but an improvement; we can think about other
+   options later." Volumetric fog was tried and dropped: murky.
+2. **Distant ground is smooth-lit, on every world design from now on; near ground stays flat-shaded** (the owner:
+   "we don't want faceted, prefer smooth; that should be kept for all designs going forward"). Built for SNOW in
+   `0576817` (`TerrainChunkData.SMOOTH_FROM_QUAD`, smooth lighting normals on coarse chunks, the ease blends to the
+   parent's light; colour still one per triangle). WADIS and the other archetypes are still faceted afar: a later
+   change. This changed a rule in the style guide's §3.9 (the ground shader no longer draws "the given flat normals").
+3. **Forests from afar are dark bands** on the ranges' lower slopes (`9559ab3`, `cee74a7`, `e67e878`): far chunks and
+   the far mesh blend forest per vertex (soft edges), forest key `0e1812`, one switch at about 2 km
+   (`FOREST_AFAR_QUAD` (45, 85)), ice, rock and stamps never tinted; the firs and the forest ground agree where they
+   hand over. "Keep as is."
+4. **The stripes under a low sun** were the faceted far slopes, not shadows; item 2 fixed them.
+5. **Falling snow is 400 flakes** (§7.4 and the plan said 160; 160 looked empty). The flakes' density and colour are
+   the owner's to tune in a separate session.
+6. **The dotted column** sometimes seen through WADIS's disc from Kindl is the system's asteroid belt seen edge-on, not
+   a bug.
+
+Frame rates on the GTX 960 after the last of these changes (`kindl_trip.gd`, `kindl_render.gd`, one Godot on a quiet GPU):
+seated on the landing ground and in the firs 103 to 125 fps; flown at the assist's limit about 100 m over the highest
+ground, the valley 103, the range 81.5 (the thinnest route, a sub-80 reading is re-run alone), the night side 98 and a
+forested valley 98. Before look D and the smooth far ground the seated readings ran 105 to 184 and the trip and lap legs
+86 to 97.
 
 ## 12. Documents to update in the same branch
 

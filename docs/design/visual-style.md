@@ -5,6 +5,7 @@
 and for the airlock, its sound and the first spacewalk (owner-approved design, `docs/superpowers/specs/2026-09-24-airlock-design.md`);
 extended 2026-09-28 for the ship's exterior (owner-approved design, `docs/superpowers/specs/2026-09-28-ship-exterior-design.md`);
 extended 2026-11-15 for the oasis on the desert world, Parts A and B (§3.9; `docs/superpowers/specs/2026-11-03-desert-world-design.md`).
+extended 2026-12-06 for Kindl, WADIS's snow moon, and for smooth-lit distant ground on every world (§3.9; `docs/superpowers/specs/2026-11-29-snow-moon-design.md`).
 **Authority:** This is the standing rulebook for how the game looks, and interiors most of all.
 Feature specs apply these rules; they do not override them. **To change a rule, get the owner's
 approval first and update this document in the same change.** Code, a spec and this guide
@@ -98,7 +99,7 @@ can meet, and the owner's approval. A test pins the list (§5).
 
 The one custom shader outside is `data/materials/exterior/ground_ease.gdshader`, which the owner
 allowed on 2026-11-20 and which is not part of the interior's budget (§3.9): it only eases the
-ground's detail in, and once eased draws exactly what `BodyLook.material(false)` does.
+ground's detail and light in, and once eased draws exactly what `BodyLook.material(false)` does.
 
 The engine's own materials are not custom shaders and are fine: `StandardMaterial3D`, the
 built-in particle process material, `Label3D`'s text. The airlock's steam and its panels'
@@ -621,11 +622,26 @@ will add to them).
   shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
   spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
   `WorldSurface.EASE_TIME` (half a second) is only the backstop, sliding in a chunk shown with
-  vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and paints nothing, and
-  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
-  flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
+  vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and their lighting
+  normals and paints nothing, and
+  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the
+  chunk's own normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
   checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior
-  shader (§5).
+  shader (§5). **Which normals: near ground is flat-shaded, distant ground is smooth-lit** (below).
+- **Near ground is flat-shaded; distant ground is smooth-lit, on every world design from now on**
+  (the owner, 2026-12-06: "we don't want faceted, prefer smooth; that should be kept for all designs
+  going forward"). It changes the rule above that the ground shader draws "the given flat normals".
+  Near ground keeps its chunky facets: one flat normal a triangle, one colour a triangle. A coarse
+  chunk, whose quads are `TerrainChunkData.SMOOTH_FROM_QUAD` (20 m) or more across, takes its
+  lighting normals from the height field at its grid points (`grid_normals`, shared exactly with a
+  same-depth neighbour, so no seam), one to a vertex; its colour is still one per triangle, so a
+  far slope reads as flat colour under smooth light. The ease blends each chunk's normals to its
+  parent's light as it blends its vertices, so a split or merge changes nothing you can see.
+  Flat-shaded, a coarse chunk's long thin facets flip between lit and unlit row by row under a low
+  sun and draw dark stripes across a range (found on Kindl, 2026-12-06; they were never shadows).
+  **Built so far for the snow world only** (Kindl, `SMOOTH_FROM_QUAD`, commit 0576817): WADIS and
+  the other archetypes are still faceted afar, and moving them over is a later change. Until then a new world design must be smooth-lit afar
+  from the start.
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the
@@ -886,6 +902,137 @@ sand" with "no floors").
   with brick), both with other parameter values of the same livery, never a new shader. Until
   then the four enterable buildings are plain `BrickShell` boxes flagged `"enterable"`.
 
+#### The snow
+
+Kindl, WADIS's snow moon (`docs/superpowers/specs/2026-11-29-snow-moon-design.md`, as built). The
+owner approved the ground, the colours, the night light and the middle look at Checkpoint B
+(2026-12-05: "Approve, go on") and the rest at Checkpoint C (2026-12-06, below). Its numbers are
+the builder's, tuned from renders; what the owner decided is a rule.
+
+- **A sixth archetype, `WorldRecipe.Archetype.SNOW`, and a tenth palette, `snow`**
+  (`SpacePalette.SNOW_PALETTE` 9), given only by a design's tweak (`data/systems/kesdra.json`
+  pins Kindl as WADIS's second moon, `p3.m1`); the terrain draw never picks either, so no other
+  seed's world changed. Like the desert, **the ground is one ground:** ranges, valleys, streams,
+  lakes and drifts live only in `WorldTerrain.height_at` and `ground_at`, so the far mesh, the
+  chunks and the cover agree.
+- **The land (the owner's pick at Checkpoint B: "broad and rolling... Bavarian and Swiss Alps").**
+  Radius 7 km. Long winding ranges of peaks about 600 m high with flatter, rolling valley floors
+  between them (about a fifth of the moon), two solitary volcanoes (cones about 640 m high, dark
+  `basalt`, a crater each), 14 lakes and meandering streams, about 14 m wide, that start at a range's
+  foot, and soft drifts on the low ground (60 m apart, up to 9 m). **Water is frozen** (the owner,
+  2026-12-05): a lake or stream is flat `ice`, opaque, no transparency and no specular, drawn
+  as the sea is, and you walk on it. At least 12 flat valley sites for towns, walled by higher ground, by
+  water where they can (the towns design stamps them); the landing ground is one of them, in the
+  afternoon light, by a frozen stream.
+- **The colours** (`SpacePalette.WORLDS`, raw as linear, so the hex looks dimmer than it renders):
+  `ground_low` c8c3bb, creamy snow held well under white so the warm sun reads as snow and not
+  glare; `dust` 8c97b4, the drifts' cool lee faces; `ground_high` b6b5b8, wind-packed;
+  `rock` 4a4a4e only on faces over 60° (35° and 50° turned the mountains brown); `basalt` 1e1e23;
+  `ice` 6f9a9e; `forest` 0e1812 (below); `fir` 1f3a2a and `fir_snow` c8c0b2; `flake` f0ece4,
+  `streak` e8e4dc, `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
+  `SpacePalette.SNOW_SUN` fff2e2 is the sun's colour there.
+- **The sun stays golden.** On snow `AirMood` holds the sun's colour at what it is 30° up
+  (`WARM_CAP` 0.5) however high it climbs and turns the star's light 85% toward `SNOW_SUN`
+  (`SNOW_SUN_SHARE`), so snow reads cream in the sun, not tan under an amber star. Out in space the share
+  fades with the distance to a snow moon (full within 3 radii, gone by 8), so Kindl from orbit is cream too and
+  every other body keeps the star's own light. Only the colour is held: the day, the dusk, the sky and the haze
+  follow the true sun.
+- **WADIS-shine.** On the night side the planet in the moon's sky lights the ground
+  (`PlanetShine`, a second directional light in `Universe.EXTERIOR_SPACE`, `SKY_MODE_LIGHT_ONLY` so no
+  second sun disc shows, no shadows: one shadowed sun is the budget). It points from the planet's
+  centre, as strong as the planet's lit face, its height and how far the sun is down allow
+  (`SNOW_SHINE` 0.8), and fades out by the edge of the surface's reach so it never lights a far mesh
+  (its mask leaves out `BodyProxy.FAR_VISUAL_LAYER`) or the interior. Its colour is WADIS's ground,
+  desaturated to 20% and turned 90% toward the moon's cool `dust`, so WADIS reads as dim moonlight on
+  snow and not a red lamp (the first build, a rust-brown night, was not what the owner had liked).
+  `planet_shine.gd` is held to the palette (§5).
+- **Ground cover** (`GroundCover`, `CoverField`; boulders as on every world): 70% of the stones are capped
+  with snow (`CAP_SHARE`), a cap mesh in the snow colour drawn with the stone's own transform (a capped
+  stone turns only about the up, `SNOW_TILT` 10°, so the cap lies on its top); ice shards stand in clumps where
+  the desert has grass (`RockMesh`'s shard, 0.3-1.2 m, tinted `grass`); stones gather at a range's foot;
+  none on ice.
+- **Firs and forests.** A fir is a chunky low-poly evergreen built from the idea of the oasis's palms: a
+  short trunk and three to five stacked tiers of cones, each tier's upper half in `fir_snow` (4-9 m
+  tall, a tree about every 6.5 m inside a forest). Forests have a noise of their own, about a third
+  of the moon, thicker on the ranges' lower slopes than on the valley floors, up to a ragged treeline
+  350 m over the valley floors, on slopes under 35°, never on rock, ice, a stream's banks, a lake's shore,
+  a town site or a stamp. Open snowfields stay between them. **Three distances:** full firs to 220 m
+  (each tier a cone, a capsule collider near you, shadows to 80 m), one cone each to about 1.25 km,
+  and beyond that the ground itself takes the `forest` colour. The 80 fps floor set those reaches
+  (the range route reads 81-85 fps).
+- **Forests from afar are dark bands** (the owner at Checkpoint C, 2026-12-06: "keep as is"). Far chunks and the far
+  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 0e1812 (near the
+  firs' green-black), on the ranges' lower slopes where conifers stand below the snow in the Alps
+  (80% forest 50-100 m up a range, half at 200-250 m, a tenth on the valley floors, none over the
+  treeline). One switch at about 2 km (`WorldTerrain.FOREST_AFAR_QUAD` (45, 85) m quads: a half-mix between
+  two depths drew a third look), where the firs' forest ground and the far blend agree; ice, rock and
+  stamps are never tinted. The first build, a sage camouflage over the whole moon from orbit, was dull.
+- **Weather.** Blowing snow is `BlowingSand`'s streaks in `streak`, along the wind (extended, not forked).
+  **Falling snow** (`FallingSnow`) is 400 flakes (`FALL_AMOUNT`: the plan said 160, and 160 looked empty), 4-6.5 cm,
+  falling 0.6-1.2 m/s in a box (30 x 20 x 30 m) stood to the local up round the eye, in the `flake` colour, billboard
+  quads and no shader, from air 0.3, thinning out between 30 and 60 m over the ground, faded
+  within 7 m of the eye, none under a roof. Both are in `Universe.EXTERIOR_SPACE` with local coordinates, never
+  `HOLDS_SHIFT`, and neither shows in the cabin. **The owner will tune the flakes' density and colour in a
+  separate session**; they are hard to see against the snow in stills.
+- **Checkpoint C (2026-12-06), what the owner decided:** Kindl's air, look D (*Kindl's light*, below); distant
+  ground smooth-lit on every world design from now on (the rule at the head of this section); forests from
+  afar as dark bands (above). The stripes seen over a range under a low sun were the far slopes' flat
+  facets, not shadows; smooth lighting fixed them. The dotted column sometimes seen through WADIS's
+  disc from Kindl is the system's asteroid belt edge-on, not a bug.
+
+#### Kindl's light
+
+The look test's *middle* look (§7; the snow moon spec §7.6), written by `AirMood` into the outside's
+`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world, and
+space, keep today's look to the bit**, and the interior's camera keeps its own environment.
+
+- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, blended in with the air as the sky is, so shade
+  takes the sky's colour: blue on snow, warm where the sky is warm); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
+  lamps roll off and do not clip); HDR bloom, added over a threshold of 1.0 at levels 1-5 (`FILMIC_GLOW` 0.35),
+  so only true lights bloom. Tone mapping cannot blend, so it flips where Kindl's air begins (air 0.001, about 1 km
+  up), with the exposure chosen so mid-tones match across the switch (the pad's render is pixel-identical).
+- **Look D: the air reads as air** (the owner, 2026-12-06, after playing Kindl airless: "not a huge
+  difference but an improvement; we can think about other options later"). Kindl is small, so its air is
+  thin to the eye and its horizon dips about 34° at the top of the air; these bring back what the size takes away:
+  - **Haze to Kindl's scale:** `KINDL_HAZE` 10, ten times a big world's fog density per metre, so far
+    hills fade.
+  - **A low mist:** `KINDL_MIST` 2.5, a further 2.5 times as thick near the ground, thinning smoothly to nothing
+    by `KINDL_MIST_TOP` 120 m, so valleys and lakes sit in a soft band.
+  - **A twilight sky:** the air overhead stays sunlit after the sun has left your horizon. The sky's
+    day starts `TWILIGHT_DIP` 0.29 earlier (in sun elevation, sine) and ends `TWILIGHT_LATE` 0.15 later, and its dusk warmth
+    is centred half a dip below the horizon, `TWILIGHT_DUSK_BAND` 0.55 wide. Only the sky's colours, ambient and
+    sky light use it: the sun's own halo and its scatter in the haze keep the true day.
+  - **Soft shade:** `KINDL_SOFT_SHADE` 1.8, the sky lights the shade 1.8 times as strongly, so shadows on snow stay
+    blue and open, not black.
+- **Volumetric fog was tried and dropped:** murky, and dearer. The haze is the plain exponential fog.
+- **What the towns take later:** the middle look's practical lights (rooms lit behind windows, pools of
+  light under lamps, shop spill lights, coloured bulbs). A window shader would be a new exterior shader
+  (§2.5, §3.9) and needs the owner first; the lessons from the look test are in §7.
+
+#### Far worlds through air
+
+How a world looks from another world's air or from space (the snow moon spec §8; Kindl in WADIS's sky and
+WADIS in Kindl's).
+
+- **One far material for every far world** (`BodyLook.far_material()`): vertex colours, lit by the
+  sun, with fog off, since WADIS's exponential haze would hide a moon 150 km off. The air washes it
+  instead (`BodyLook.set_far_wash`, from `AirMood`): the albedo gives way to the sky's colour as the
+  emission takes its place, `FAR_WASH` 0.3 at full air (the owner at Checkpoint A, 2026-12-05: a pale slate by day, crisp
+  at dusk and night, where 0.45 turned Kindl a flat pink and 0.65 a glowing disc). By night the wash is the night sky's.
+  A star keeps its own material and its fog off: haze never dims the star.
+- **While you are inside another world's well, every other body is drawn by its far mesh only**
+  (`BodyProxy.surface_at`, `place(well_id)`): a surface is not built for a world seen across a well.
+  The far mesh stands in until you cross the other's reach.
+- **Far meshes sit on render layer 6, `far_bodies`** (`BodyProxy.FAR_VISUAL_LAYER`, bit 32), never on layer 1 as
+  well: a light falls on anything sharing any of its bits. The sun's mask has it, so far bodies stay sunlit;
+  `PlanetShine`'s leaves it out, so WADIS-shine lights Kindl's ground and never WADIS itself. Every camera that sees
+  layer 1 sees layer 6 too. Rings, belts, the halo and the dust stay on layer 1.
+- **The rim** (`LimbGlow`) is on the same layer. On a snow world its band is ten rows and its alpha fades
+  out as (1 - the way out) cubed from 0.55, not linearly: linear alpha, lifted by the display's gamma, drew
+  Kindl as a hard-edged milky disc a quarter wider than itself.
+- **Seen from outside, near and far looks cross-fade** over `BodyProxy.FADE_MARGIN` as before; the far mesh
+  shows ranges, lakes and the forest bands but no streams (a 14 m stream is sub-pixel from 70 km out).
+
 ## 4. Adding something new
 
 **A new prop:**
@@ -956,7 +1103,7 @@ shader.
 `test/unit/test_visual_style_rules.gd` fails the build if:
 
 - a colour literal appears in interior, hull, item, hand, airlock, asteroid, NPC-look or
-  world-air code (`air_mood.gd`, `star_halo.gd`, `limb_glow.gd` and `entry_glow.gd` are in `PAINTING_FILES`),
+  world-air code (`air_mood.gd`, `star_halo.gd`, `limb_glow.gd`, `planet_shine.gd` and `entry_glow.gd` are in `PAINTING_FILES`),
   or ground-cover code (`ground_cover.gd`, `cover_field.gd` and `blowing_sand.gd`, phase 2) other
   than the palettes (`InteriorPalette`, `HullPalette` for the hull's outside, `SpacePalette` for
   rocks, worlds and skitters, `OasisPalette` for the oasis's outside; `InteriorKit` is exempt: it
@@ -1015,3 +1162,30 @@ These are recorded so nobody "corrects" the look back to one of them:
   SSAO. Rejected as too costly to design and render; "fun and real enough" won.
 - **Bright interior lighting.** Rendered side by side with the dim version; the owner chose dim.
 - **The original bright red-and-grey palette** (starter shuttle art direction §5.2). Superseded.
+- **A look test of Kindl's light, 2026-12-01** (a Godot spike, branch `kindl-look`, throwaway: one Bavarian
+  village street in four looks, timed on the GTX 960 at 1280 x 720, vsync off, the street alone). The owner liked the photoreal
+  concept and asked for it on Kindl; of the looks, *full* (textures, SSAO medium, soft sun shadows, MSAA 2x,
+  volumetric fog, falling snow) they liked best, and **chose *middle* for the frame rate** ("I do like full but am
+  happy with middle if that is the performance balance"). *Today:* flat colour, flat ambient, linear tone, screen
+  glow, 191 fps. **Middle** (sky light, ACES tone, HDR bloom, lit rooms, light pools, shop spill lights), 135 fps,
+  +2.2 ms: the one in §3.9, *Kindl's light*. *Lean* (middle with textures, SSAO very low, volumetric fog, falling
+  snow), 98 fps, +5.0 ms. *Full*, 78 fps, +7.6 ms: under the 80 fps floor on a bare street, so out of reach once
+  a real Kindl is drawn. Taking each away from full saved (ms): SSAO 1.95, textures 1.6, MSAA 1.4, soft shadows
+  1.3, volumetric fog 0.75, falling snow 0.2. **Not now, maybe later:** the full look's textures (best seen up
+  close, 1.6 ms, first), SSAO, soft shadows and MSAA, about 5.4 ms on top of middle; only with the owner's word
+  and a frame-budget pass that frees the time. The lessons: a light-pool decal needs `normal_fade` or it glows on
+  posts and walls; saturated bulbs wash to white under filmic tone, so keep their energy near 1.5; metal reflects
+  the sky, so keep iron rough and barely metallic; keep ground roughness near 0.95 against glare; planar-UV
+  textures cost about a third less than triplanar.
+- **Checkpoint C on Kindl, 2026-12-06.** The owner held the forest and snow calls until Kindl's air read as air:
+  no haze, a black sky near the terminator and no diffuse light, with stripes across a range. An air spike
+  tried options and showed the owner A (today's air) against D:
+  - **Look D chosen** (haze at Kindl's scale, a low mist, a twilight sky, soft shade; §3.9, *Kindl's light*):
+    "not a huge difference but an improvement; we can think about other options later".
+  - **E, volumetric fog, dropped:** murky.
+  - **Flat-shaded far ground dropped, on every world:** the stripes were the far slopes' long thin facets flipping
+    lit and unlit under a low sun (not shadow settings); the owner: "we don't want faceted, prefer smooth; that
+    should be kept for all designs going forward". Distant ground is smooth-lit (§3.9, *Worlds up close*); near ground keeps its facets.
+  - **A forest that read as sage camouflage from orbit, dropped:** forests are dark bands on the ranges' lower
+    slopes (§3.9, *The snow*); the owner: "keep as is".
+  - **Left for a later session:** the falling snow's density and flake colour (400 flakes today).
