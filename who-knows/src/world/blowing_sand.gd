@@ -79,6 +79,8 @@ var universe: Universe
 
 ## Whether the node has been put onto the focus yet.
 var _placed := false
+## The palette the streak mesh is drawn in now.
+var _palette := SpacePalette.DESERT_PALETTE
 
 func _init() -> void:
 	name = "BlowingSand"
@@ -125,15 +127,18 @@ func tick() -> void:
 		var body := whereabouts.well()
 		if body != null:
 			terrain = whereabouts.terrain_of(body)
-		if terrain != null and terrain.archetype == WorldRecipe.Archetype.DUNES:
+		var snow := terrain != null and terrain.archetype == WorldRecipe.Archetype.SNOW
+		if terrain != null and (terrain.archetype == WorldRecipe.Archetype.DUNES or snow):
 			over = whereabouts.over(body)
 		if over != null and over_water(terrain, over.up):
 			over = null
 		if over != null:
+			_look_for(terrain)
 			# Faded out with the dunes toward the wind axis's poles, where the
-			# wind's way spins round the pole (WorldTerrain.pole_fade).
-			ratio = strength(true, over.air, over.altitude) \
-				* WorldTerrain.pole_fade(over.up.dot(terrain.wind_axis))
+			# wind's way spins round the pole (WorldTerrain.pole_fade). Snow has
+			# no wind axis: its wind is the same everywhere.
+			var pole := 1.0 if snow else WorldTerrain.pole_fade(over.up.dot(terrain.wind_axis))
+			ratio = strength(true, over.air, over.altitude) * pole
 	if ratio > 0.0 and sheltered.is_valid() and sheltered.call():
 		ratio = 0.0
 	if ratio <= 0.0:
@@ -168,13 +173,21 @@ func _lay(focus: Vector3, up: Vector3, altitude: float, terrain: WorldTerrain) -
 	var reach := SAND_BOX.x * 0.5 + SAND_SPEED.y * SAND_LIFE.y + SAND_LENGTH.y
 	visibility_aabb = AABB(middle - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
 
-## One streak: a thin quad in the desert's streak colour, unshaded, see-through
-## and depth-tested, its alpha from each particle's (the fade).
-static func streak_mesh() -> QuadMesh:
+## Draws the streaks in `terrain`'s palette's streak colour (desert or snow).
+func _look_for(terrain: WorldTerrain) -> void:
+	var palette := SpacePalette.SNOW_PALETTE if terrain.archetype == WorldRecipe.Archetype.SNOW \
+		else SpacePalette.DESERT_PALETTE
+	if palette != _palette:
+		_palette = palette
+		draw_pass_1 = streak_mesh(palette)
+
+## One streak: a thin quad in the world palette's streak colour, unshaded,
+## see-through and depth-tested, its alpha from each particle's (the fade).
+static func streak_mesh(palette := SpacePalette.DESERT_PALETTE) -> QuadMesh:
 	var mesh := QuadMesh.new()
 	mesh.size = Vector2(SAND_WIDTH, SAND_LENGTH.y)
 	var look := StandardMaterial3D.new()
-	var colour: Color = SpacePalette.WORLDS[SpacePalette.DESERT_PALETTE][&"streak"]
+	var colour: Color = SpacePalette.WORLDS[palette][&"streak"]
 	colour.a = SAND_ALPHA
 	look.albedo_color = colour
 	look.vertex_color_use_as_albedo = true

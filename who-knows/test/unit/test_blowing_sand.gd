@@ -291,6 +291,20 @@ func test_streaks_keep_their_place_across_a_shift():
 	var moved := m.emission_shape_offset - offset
 	assert_almost_eq((moved - up * moved.dot(up)).length(), 50.0, 0.5, "the slab came along")
 
+## Task 14: the sand runs on Kindl too, in the snow palette's `streak`.
+func test_blows_on_kindl_in_the_snow_palettes_streak():
+	var kindl := _body(&"p3.m1")
+	assert_eq(kindl.recipe.archetype, WorldRecipe.Archetype.SNOW)
+	await _set_down(&"p3.m1")
+	assert_true(_sand.emitting, "wind-blown snow at Kindl's ground")
+	var streak: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"streak"]
+	var albedo := ((_sand.draw_pass_1 as QuadMesh).material as StandardMaterial3D).albedo_color
+	assert_true(Color(albedo.r, albedo.g, albedo.b).is_equal_approx(Color(streak.r, streak.g, streak.b)),
+		"%s is the snow's streak %s" % [albedo, streak])
+	var wind := _where().terrain_of(kindl).wind_at(_where().up())
+	var m := _process_material()
+	assert_lt(rad_to_deg(m.direction.angle_to(_sand.global_basis.inverse() * wind)), 1.0)
+
 func test_colours_come_from_the_palette():
 	var streak: Color = SpacePalette.WORLDS[SpacePalette.DESERT_PALETTE][&"streak"]
 	var mesh := _sand.draw_pass_1 as QuadMesh

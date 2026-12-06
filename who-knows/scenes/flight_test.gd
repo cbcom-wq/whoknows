@@ -1023,6 +1023,7 @@ func _wire_npcs() -> void:
 	wadoo.on_give = _give_held
 	exterior_npcs.sources = [life, dev, wadoo]
 	star_system.sand.sheltered = _indoors
+	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
 	dialog.name = "Dialog"
 	add_child(dialog)
