@@ -76,7 +76,12 @@ const SUN_IN_AIR := 0.9
 const WARM_CAP := 0.5
 ## And the star's light itself is turned this far toward SpacePalette.SNOW_SUN there, so
 ## the snow reads cream in the sun and not tan, from orbit as on the ground.
-const SNOW_SUN_SHARE := 0.55
+const SNOW_SUN_SHARE := 0.85
+## Out in space the share fades with the distance to the nearest snow moon: full within
+## SNOW_SUN_NEAR radii of its centre, gone by SNOW_SUN_FAR (so Kindl from orbit is cream too, and
+## everywhere else the star's light is exactly today's).
+const SNOW_SUN_NEAR := 3.0
+const SNOW_SUN_FAR := 8.0
 
 ## Day comes in over sun_up from DAY_FROM to DAY_TO; dusk is the band round the
 ## horizon, warming the horizon by DUSK_WARMTH.
@@ -153,8 +158,29 @@ func _now() -> Dictionary:
 	var star: Dictionary = SpacePalette.STARS[maxi(star_index, 0)]
 	var altitude := _where.altitude()
 	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
+	var share := SNOW_SUN_SHARE if snow else snow_sun_share(_system, _focus_point())
 	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
-		WARM_CAP if snow else INF, snow)
+		WARM_CAP if snow else INF, snow, share)
+
+func _focus_point() -> UniversePoint:
+	var u := _where.universe
+	if u == null or not is_instance_valid(u.focus) or not u.focus.is_inside_tree():
+		return null
+	return u.to_universe(u.focus.global_position)
+
+## How far the star's light is turned toward SNOW_SUN at `at`, by the distance to the nearest
+## snow moon of `system`: SNOW_SUN_SHARE within SNOW_SUN_NEAR radii of it, 0 from SNOW_SUN_FAR
+## out (and with no `at`).
+static func snow_sun_share(system: SystemRecipe, at: UniversePoint) -> float:
+	if system == null or at == null:
+		return 0.0
+	var best := 0.0
+	for b in system.bodies:
+		if b.kind != SystemBody.Kind.MOON or b.recipe == null 				or b.recipe.archetype != WorldRecipe.Archetype.SNOW:
+			continue
+		var radii := at.minus(b.point).length() / b.radius
+		best = maxf(best, SNOW_SUN_SHARE * (1.0 - smoothstep(SNOW_SUN_NEAR, SNOW_SUN_FAR, radii)))
+	return best
 
 ## Whether the mood last applied has air (its haze on).
 func _in_air() -> bool:
@@ -175,9 +201,10 @@ func _turn_sky() -> void:
 ## surface (the haze thickens with it). The sun's colour warms as if it were no
 ## higher than `warm_up` (WARM_CAP on snow; INF, no cap, elsewhere). `lit` takes
 ## the middle look in its air (on snow): the sky's light in the shade, with
-## filmic tone and HDR glow where the fog is on.
+## filmic tone and HDR glow where the fog is on. `snow_sun` is the share of the star's light
+## turned toward SNOW_SUN (negative: SNOW_SUN_SHARE if `lit`, else none).
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
-		altitude := 0.0, warm_up := INF, lit := false) -> Dictionary:
+		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
@@ -187,8 +214,9 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 	var t := smoothstep(0.0, TOP_FULL_AT, air)
 	var horizon: Color = SpacePalette.SPACE_SKY_HORIZON.lerp(low, h)
 	var sun_light: Color = star[&"light"]
-	if lit:
-		sun_light = sun_light.lerp(SpacePalette.SNOW_SUN, SNOW_SUN_SHARE)
+	var share := snow_sun if snow_sun >= 0.0 else (SNOW_SUN_SHARE if lit else 0.0)
+	if share > 0.0:
+		sun_light = sun_light.lerp(SpacePalette.SNOW_SUN, share)
 	return {
 		&"sky_top": SpacePalette.SPACE_SKY_TOP.lerp(high, t),
 		&"sky_horizon": horizon,

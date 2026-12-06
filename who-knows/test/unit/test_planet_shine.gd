@@ -67,6 +67,32 @@ func test_strength_is_full_with_the_planet_up_and_the_sun_down():
 	var sun_down := sin(deg_to_rad(-30.0))
 	assert_almost_eq(PlanetShine.strength(0.4, 30.0, sun_down, 0.2), PlanetShine.SHINE * 0.4, 1e-6)
 
+## Task 11b fix round: the stronger, cooler shine is Kindl's alone.
+func test_a_snow_world_gets_the_stronger_shine_and_others_keep_today_s():
+	var sun_down := sin(deg_to_rad(-30.0))
+	assert_eq(PlanetShine.SHINE, 0.5, "today's strength")
+	assert_almost_eq(PlanetShine.strength(0.4, 30.0, sun_down, 0.2), 0.5 * 0.4, 1e-6, "elsewhere")
+	assert_almost_eq(PlanetShine.strength(0.4, 30.0, sun_down, 0.2, true), PlanetShine.SNOW_SHINE * 0.4, 1e-6, "on snow")
+	assert_gt(PlanetShine.SNOW_SHINE, PlanetShine.SHINE)
+
+func test_a_snow_worlds_shine_is_desaturated_and_cool_and_others_are_unchanged():
+	var ground: Color = SpacePalette.WORLDS[SpacePalette.DESERT_PALETTE][&"ground_low"]
+	var light: Color = SpacePalette.STARS[0][&"light"]
+	var cool: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"dust"]
+	assert_eq(PlanetShine.colour(ground, light), ground * light, "elsewhere: the ground times the light")
+	var snow := PlanetShine.colour(ground, light, cool)
+	assert_ne(snow, ground * light)
+	assert_lt(snow.s, (ground * light).s * 0.5, "far less saturated")
+	assert_gt(snow.b, snow.r, "cool: bluer than red")
+	assert_lt(snow.get_luminance(), 0.8, "dim")
+
+func test_the_shine_on_kindl_uses_the_snow_values():
+	_stand(_kindl(), _night_dir(), 1.6)
+	var star_look: Dictionary = SpacePalette.STARS[maxi(_system.star.star_palette, 0)]
+	var ground: Color = SpacePalette.WORLDS[_wadis().recipe.palette][&"ground_low"]
+	var cool: Color = SpacePalette.WORLDS[_kindl().recipe.palette][&"dust"]
+	assert_true(_shine.light_color.is_equal_approx(PlanetShine.colour(ground, star_look[&"light"], cool)))
+
 func test_the_spots_are_what_they_say():
 	var k := _kindl()
 	var eye := _stand(k, _night_dir(), 1.6)

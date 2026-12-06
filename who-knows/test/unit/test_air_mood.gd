@@ -365,3 +365,33 @@ func test_apply_writes_the_far_wash():
 	assert_true(far.albedo_color.is_equal_approx(Color(1.0 - a, 1.0 - a, 1.0 - a)))
 	var sky: Color = m[&"fog_colour"]
 	assert_true(far.emission.is_equal_approx(Color(sky.r * a, sky.g * a, sky.b * a)))
+
+
+## Task 11b fix round: from space the snow moon's light is cream too; everywhere else it is today's.
+func test_the_snow_suns_share_fades_with_the_distance_to_a_snow_moon():
+	var system := SystemRecipe.from_seed(1337)
+	var kindl := system.body(&"p3.m1")
+	var dir := Vector3(0.0, 1.0, 0.0)
+	var near := kindl.point.plus(dir * kindl.radius * 3.0)
+	var mid := kindl.point.plus(dir * kindl.radius * 5.0)
+	var far := kindl.point.plus(dir * kindl.radius * 8.5)
+	assert_almost_eq(AirMood.snow_sun_share(system, kindl.point.plus(dir * kindl.radius * 2.0)), AirMood.SNOW_SUN_SHARE, 1e-6)
+	assert_almost_eq(AirMood.snow_sun_share(system, near), AirMood.SNOW_SUN_SHARE * (1.0 - smoothstep(3.0, 8.0, 3.0)), 1e-6)
+	var m := AirMood.snow_sun_share(system, mid)
+	assert_gt(m, 0.0)
+	assert_lt(m, AirMood.SNOW_SUN_SHARE)
+	assert_eq(AirMood.snow_sun_share(system, far), 0.0, "gone by 8 radii")
+	assert_eq(AirMood.snow_sun_share(system, null), 0.0, "no focus")
+
+func test_far_from_any_snow_moon_the_suns_light_is_exactly_todays():
+	var system := SystemRecipe.from_seed(1337)
+	var wadis := system.body(&"p3")
+	var pad := wadis.point.plus(Vector3(0.0, 1.0, 0.0) * (wadis.radius + 5.0))
+	assert_eq(AirMood.snow_sun_share(system, pad), 0.0, "at WADIS's surface")
+	assert_eq(AirMood.snow_sun_share(system, system.star.point), 0.0, "at the star")
+	assert_eq(AirMood.snow_sun_share(system, UniversePoint.at(1000000000, 2000000000, 3000000000)), 0.0, "deep space")
+	var today := AirMood.mood(0.0, 1.0, P, S)
+	var zero := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, 0.0)
+	assert_true((today.sun_colour as Color).is_equal_approx(zero.sun_colour), "zero share is today's colour")
+	var cream := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, AirMood.SNOW_SUN_SHARE)
+	assert_false((today.sun_colour as Color).is_equal_approx(cream.sun_colour), "a share turns it")
