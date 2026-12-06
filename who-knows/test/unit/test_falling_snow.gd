@@ -131,3 +131,45 @@ func test_colour_is_the_snow_palette_s_flake():
 		Color(flake.r, flake.g, flake.b)))
 	assert_eq(look.shading_mode, BaseMaterial3D.SHADING_MODE_UNSHADED)
 	assert_eq(_snow.amount, FallingSnow.FALL_AMOUNT)
+
+## The departure from the brief, pinned: flakes are specks, never squares, and
+## fade out close to the eye.
+func test_flakes_are_small_soft_specks_faded_near_the_eye():
+	assert_eq(FallingSnow.FALL_SIZE, Vector2(0.015, 0.03))
+	assert_eq(FallingSnow.FADE_GONE, 2.0)
+	assert_eq(FallingSnow.FADE_WHOLE, 7.0)
+	var m := _snow.process_material as ParticleProcessMaterial
+	assert_eq(m.scale_min, FallingSnow.FALL_SIZE.x)
+	assert_eq(m.scale_max, FallingSnow.FALL_SIZE.y)
+	var mesh := _snow.draw_pass_1 as QuadMesh
+	assert_eq(mesh.size, Vector2.ONE)
+	var look := mesh.material as StandardMaterial3D
+	assert_eq(look.distance_fade_min_distance, FallingSnow.FADE_GONE)
+	assert_eq(look.distance_fade_max_distance, FallingSnow.FADE_WHOLE)
+	assert_not_null(look.albedo_texture, "a round soft speck, not a hard square")
+	assert_eq(_snow.preprocess, FallingSnow.FALL_LIFE, "the box is full at once")
+
+## Near a wind pole the flakes still fall, straight down: only the lean fades.
+func test_flakes_fall_straight_at_the_wind_poles():
+	var kindl := _body(&"p3.m1")
+	await _set_down(&"p3.m1")
+	var terrain := _where().terrain_of(kindl)
+	var m := _snow.process_material as ParticleProcessMaterial
+	var lean := m.direction.normalized().dot(_snow.global_basis.inverse() * -_where().up())
+	assert_lt(lean, 0.9999, "leaning on the wind in the open")
+	var axis := terrain.wind_axis
+	var across := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+	var out := (axis * 0.98 + across * sqrt(1.0 - 0.98 * 0.98)).normalized()
+	var centre := _universe.to_engine(kindl.point)
+	var ground := kindl.radius + terrain.height_at(out)
+	var along := out.cross(Vector3.UP if absf(out.y) < 0.9 else Vector3.RIGHT).normalized()
+	_ship.exterior.global_transform = Transform3D(Basis(along, out, along.cross(out).normalized()),
+		centre + out * (ground + _ship.stance_depth() + 2.0))
+	var p := _ship.exterior.global_position
+	_universe.shift(Vector3(snappedf(p.x, Universe.STEP), snappedf(p.y, Universe.STEP), snappedf(p.z, Universe.STEP)))
+	_root.star_system.place_all()
+	_where().look()
+	await wait_physics_frames(2)
+	assert_true(_snow.emitting, "it still falls at the pole")
+	var straight := m.direction.normalized().dot(_snow.global_basis.inverse() * -_where().up())
+	assert_almost_eq(straight, 1.0, 0.001, "straight down")

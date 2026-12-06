@@ -134,11 +134,11 @@ func tick() -> void:
 			over = null
 		if over != null:
 			_look_for(terrain)
-			# Faded out with the dunes toward the wind axis's poles, where the
-			# wind's way spins round the pole (WorldTerrain.pole_fade). Snow has
-			# no wind axis: its wind is the same everywhere.
-			var pole := 1.0 if snow else WorldTerrain.pole_fade(over.up.dot(terrain.wind_axis))
-			ratio = strength(true, over.air, over.altitude) * pole
+			# Faded out toward the wind axis's poles, where the wind's way spins
+			# round the pole (WorldTerrain.pole_fade): on the dunes, which fade
+			# there too, and on Kindl, whose wind swirls the same way.
+			ratio = strength(true, over.air, over.altitude) \
+				* WorldTerrain.pole_fade(over.up.dot(terrain.wind_axis))
 	if ratio > 0.0 and sheltered.is_valid() and sheltered.call():
 		ratio = 0.0
 	if ratio <= 0.0:

@@ -32,7 +32,7 @@ const FALL_TOP := 60.0
 const FALL_BOX := Vector3(30.0, 20.0, 30.0)
 const FALL_AMOUNT := 160
 ## A flake's size, metres.
-const FALL_SIZE := Vector2(0.02, 0.04)
+const FALL_SIZE := Vector2(0.015, 0.03)
 ## How fast a flake moves along its heading, m/s; the heading is down, leaning
 ## toward the wind by FALL_LEAN (so the fall itself is 0.6 to 1.2 m/s).
 const FALL_SPEED := Vector2(0.77, 1.54)
@@ -56,7 +56,7 @@ func _init() -> void:
 	name = "FallingSnow"
 	amount = FALL_AMOUNT
 	lifetime = FALL_LIFE
-	preprocess = FALL_LIFE * 0.5
+	preprocess = FALL_LIFE
 	local_coords = true
 	emitting = false
 	amount_ratio = 0.0
@@ -111,9 +111,11 @@ func tick() -> void:
 	_lay(focus, over.up, terrain)
 
 ## Lays the box on `focus` (engine space), the flakes falling along `-up`,
-## leaning along the wind there.
+## leaning along the wind there, less toward the wind axis's poles where the
+## wind's way spins round the pole (WorldTerrain.pole_fade): there they fall
+## straight down.
 func _lay(focus: Vector3, up: Vector3, terrain: WorldTerrain) -> void:
-	var wind := terrain.wind_at(up)
+	var wind := terrain.wind_at(up) * WorldTerrain.pole_fade(up.dot(terrain.wind_axis))
 	var to_node := global_basis.inverse()
 	var m := process_material as ParticleProcessMaterial
 	var middle := to_local(focus)
@@ -130,6 +132,7 @@ static func flake_mesh() -> QuadMesh:
 	mesh.size = Vector2.ONE
 	var look := StandardMaterial3D.new()
 	look.albedo_color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"flake"]
+	look.albedo_texture = _soft_dot()
 	look.vertex_color_use_as_albedo = true
 	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -164,4 +167,19 @@ static func _fade() -> CurveTexture:
 	c.add_point(Vector2(1.0, 0.0))
 	var tex := CurveTexture.new()
 	tex.curve = c
+	return tex
+
+## A round speck, whole in the middle and clear at its edge: a flake is never a
+## hard square.
+static func _soft_dot() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 32
+	tex.height = 32
 	return tex
