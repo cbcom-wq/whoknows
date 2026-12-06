@@ -637,3 +637,53 @@ func test_everything_outside_is_covered_at_a_canyon_grove():
 	if surface != null:
 		surface.finish()
 	assert_eq(_uncovered(), [], "the grove, its palms and the ground all shift")
+
+## Kindl, the snow moon (Kindl spec, Checkpoint C): the starter set down on the `landing_ground` flat,
+## its cover (stones, shards, grass), firs near and far, and the blowing and falling snow all loaded;
+## every chunk, block and particle system outside the interior is covered, and a shift leaves the
+## flakes' box where it was over the hull.
+func test_everything_outside_is_covered_on_kindl_with_cover_firs_and_weather():
+	var system: SystemRecipe = _root.system
+	var kindl := system.body(&"p3.m1")
+	var place: PlaceDesign = null
+	for p in system.places():
+		if p.id == &"landing" and p.body_id == kindl.id:
+			place = p
+	assert_not_null(place, "Kindl has its landing place (the landing_ground flat)")
+	if place == null:
+		return
+	_root.hop_index = system.bodies.find(kindl) - 1
+	assert_true(_root.hop(1))
+	await wait_physics_frames(2)
+	var terrain: WorldTerrain = _root.star_system.whereabouts.terrain_of(kindl)
+	var d := place.local_dir(0.0, 0.0, kindl.radius)
+	var up := d
+	var hull := _ship.exterior
+	hull.freeze = true
+	hull.linear_velocity = Vector3.ZERO
+	hull.angular_velocity = Vector3.ZERO
+	var along := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+	hull.global_transform = Transform3D(Basis(along, up, along.cross(up).normalized()),
+		_universe.to_engine(kindl.point.plus(d * (kindl.radius + terrain.height_at(d) + _ship.stance_depth() + 1.0))))
+	await wait_physics_frames(3)
+	_root.star_system.place_all()
+	await wait_physics_frames(8)
+	var surface: WorldSurface = (_root.star_system.proxy(kindl.id) as BodyProxy).surface()
+	assert_not_null(surface, "Kindl's ground is drawn by its surface")
+	if surface == null:
+		return
+	surface.finish()
+	assert_not_null(surface.cover, "with its cover")
+	assert_gt(surface.cover.fir_keys().size(), 0, "and its firs, near and far")
+	var firs := 0
+	for m in surface.cover.find_children("*", "MultiMeshInstance3D", true, false):
+		firs += 1
+	assert_gt(firs, 0, "drawn as MultiMeshes")
+	var snow: FallingSnow = _root.star_system.snow
+	assert_true(snow.emitting, "the snow is falling on Kindl's ground")
+	assert_true(_root.star_system.sand.emitting, "and blowing along it")
+	assert_eq(_uncovered(), [], "the ground, its cover, the firs and the weather all shift")
+	var before := snow.global_position - hull.global_position
+	_universe.shift(Vector3(Universe.STEP, 0.0, 0.0))
+	await wait_physics_frames(2)
+	assert_lt(((snow.global_position - hull.global_position) - before).length(), 1.0, "a shift leaves the flakes' box over the hull")

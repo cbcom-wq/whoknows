@@ -81,6 +81,9 @@ var _kindl: SystemBody
 var _wadis: SystemBody
 ## The wash to show, or -1 for the game's own.
 var _wash := -1.0
+## Parts of the scene to switch off for the whole run (hide=dust,sand,snow,halo,belts,wadis,sun,cover,surface):
+## for finding what draws something in a render.
+var _hide := PackedStringArray()
 ## A relief to render Kindl's ranges at in place of its design's, m, or -1.
 var _relief := -1.0
 var _only := PackedStringArray()
@@ -106,6 +109,8 @@ func _run() -> void:
 			_relief = float(a.substr(7))
 		elif a.begins_with("only="):
 			_only = a.substr(5).split(",")
+		elif a.begins_with("hide="):
+			_hide = a.substr(5).split(",")
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
 	var system: SystemRecipe = _scene.get("system")
 	_kindl = system.body(KINDL_ID)
@@ -812,6 +817,8 @@ func _shot(shot_name: String) -> void:
 		if _wash >= 0.0:
 			BodyLook.set_far_wash(_env().fog_light_color, _wash)
 		await process_frame
+	_apply_hide()
+	await process_frame
 	var image := root.get_viewport().get_texture().get_image()
 	var file := "%s/%s.png" % [_out, shot_name]
 	image.save_png(file)
@@ -822,6 +829,38 @@ func _shot(shot_name: String) -> void:
 		shot_name, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off", _sci(env.fog_density),
 		1.0 - BodyLook.far_material().albedo_color.r,
 		env.tonemap_mode, _sky().sky_top_color.to_html(false), _sky().sky_horizon_color.to_html(false), env.ambient_light_energy])
+
+func _all_nodes(n: Node) -> Array:
+	var out := [n]
+	for c in n.get_children():
+		out.append_array(_all_nodes(c))
+	return out
+
+func _apply_hide() -> void:
+	for h in _hide:
+		match h:
+			"dust": _stars.dust.visible = false
+			"sand": _stars.sand.visible = false; _stars.sand.emitting = false
+			"snow": _stars.snow.visible = false; _stars.snow.emitting = false
+			"halo": _stars.halo.visible = false
+			"belts":
+				for b in _stars.belts:
+					b.visible = false
+			"wadis": _stars.proxy(_wadis.id).visible = false
+			"sun": _stars.proxy(_stars.recipe.star.id).visible = false
+			"surface": _stars.proxy(_kindl.id).visible = false
+			"particles":
+				for n in _all_nodes(root):
+					if (n is GPUParticles3D or n is CPUParticles3D) and n.visible:
+						n.visible = false
+			"dump":
+				print("dump    %d nodes" % _all_nodes(root).size())
+				for n in _all_nodes(root):
+					if (n is GPUParticles3D or n is CPUParticles3D) and n.visible:
+						print("dump    %s %s emitting=%s at %s amount=%s" % [n.get_class(), n.get_path(), n.emitting, n.global_position, n.amount])
+			"cover":
+				if _surface != null and _surface.cover != null:
+					_surface.cover.visible = false
 
 ## Snow-capped stones and ice shards (Task 12): the chunk within 1.5 km of the landing with the most
 ## capped stone, and the one with the most shards, each seen from 8 m at eye height.
@@ -882,7 +921,7 @@ func _from_kindl_cover() -> void:
 ## Kindl's firs (Task 13): the densest forest within 1.5 km of the landing, at eye height in it and from
 ## its edge, seated in it, from 300 m over it, and from 1 km over the landing down the valley.
 func _from_kindl_forest() -> void:
-	var views := ["forest_eye", "forest_edge", "forest_200m", "forest_200m_seated", "forest_seated", "forest_300m", "forest_1km"]
+	var views := ["forest_eye", "forest_foot", "forest_edge", "forest_200m", "forest_200m_seated", "forest_seated", "forest_300m", "forest_1km"]
 	if not views.any(func(v: String) -> bool: return _wanted(v)):
 		return
 	if not await _to_kindl_world():
@@ -939,6 +978,21 @@ func _from_kindl_forest() -> void:
 			await _hold_at(far_spot, 0.0, far_back)
 			await _seconds(1.0)
 			await _seated_look("forest_200m_seated", _starter.exterior.global_position + far_back * 1000.0)
+	if _wanted("forest_foot"):
+		# On foot (Checkpoint C): the probe camera at eye height at the focus in the densest forest,
+		# the falling snow running round it, the frame rate read from there and one render.
+		await _hold_at(best, 0.0, way)
+		await _seconds(2.0)
+		var foot := _starter.exterior.global_position + best * EYE
+		var look := way.rotated(way.cross(best).normalized(), deg_to_rad(4.0))
+		var snow: FallingSnow = _stars.snow
+		print("forest  on foot: falling snow %s" % ("running" if snow != null and snow.emitting and snow.visible else "NOT running"))
+		_cam_on(foot, look, best, 80.0)
+		await _seconds(1.0)
+		await _shot("forest_foot")
+		await _reading("on foot in falling snow in the densest forest, forest_foot")
+		_cam_off()
+		_fir_report("forest_foot")
 	if _wanted("forest_seated"):
 		await _hold_at(best, 0.0, way)
 		await _seconds(1.0)
@@ -979,6 +1033,24 @@ func _densest_forest(land: Vector3) -> Vector3:
 	print("forest  densest %.0f m from the landing: %d of 81 in forest, ground %.0f m, range %.2f, slope %.0f deg" % [
 		best.angle_to(land) * _kindl.radius, best_n, _terrain.height_at(best), _terrain.range_at(best), rad_to_deg(_terrain.slope_at(best))])
 	return best
+
+## The probe camera made current at `at`, hull-free, until `_cam_off`.
+func _cam_on(at: Vector3, look: Vector3, up: Vector3, fov: float) -> void:
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.name = "ProbeCamera"
+		_cam.far = BodyProxy.VIEW_FAR
+		_scene.add_child(_cam)
+		_cam.add_to_group(Universe.EXTERIOR_SPACE)
+	_cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
+	_cam.fov = fov
+	_cam.global_transform = Transform3D(Basis.looking_at(look, up), at)
+	_cam.current = true
+	_scene.get_node("HudRoot").set("visible", false)
+
+func _cam_off() -> void:
+	_cam.current = false
+	_scene.get_node("HudRoot").set("visible", true)
 
 ## What the cover draws of the firs now: blocks, firs and the last frame's draw calls.
 func _fir_report(view: String) -> void:

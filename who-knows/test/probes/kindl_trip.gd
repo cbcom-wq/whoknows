@@ -199,7 +199,7 @@ func _run() -> void:
 	_scene.set("reload", func() -> void: pass)
 	var args := OS.get_cmdline_user_args()
 	var which := args[0] if not args.is_empty() else "all"
-	if not which in ["under", "pad", "lap", "back", "all", "routes", "range", "night"]:
+	if not which in ["under", "pad", "lap", "back", "all", "routes", "range", "night", "forest"]:
 		print("kindl   no leg called %s: under, pad, lap, back or all" % which)
 		quit(1)
 		return
@@ -246,6 +246,10 @@ func _run() -> void:
 			await _route("valley", -16.027, -50.638, false)
 			await _route("range", -16.027, -50.638, true)
 			await _route("night", 46.438, -2.970, false)
+			await _route("forest", -16.027, -50.638, false, true)
+		"forest":
+			await _hop_to(_kindl)
+			await _route("forest", -16.027, -50.638, false, true)
 		"range":
 			await _hop_to(_kindl)
 			await _route("range", -16.027, -50.638, true)
@@ -593,10 +597,12 @@ func _lap(label := "lap", route := PackedVector3Array()) -> void:
 ## bearing (of 36) whose first ROUTE_M metres hold the lowest ground (a valley) or the
 ## highest (a range), flown as the lap is.
 const ROUTE_M := 5000.0
-func _route(label: String, lat: float, lon: float, highest: bool) -> void:
+func _route(label: String, lat: float, lon: float, highest: bool, forest := false) -> void:
 	_planet = _kindl
 	_terrain = WorldTerrain.new(_kindl.recipe)
 	var start := SystemDesign.dir_of(lat, lon)
+	if forest:
+		start = _forested_start(start)
 	var t1 := _tangents(start)[0]
 	var t2 := start.cross(t1)
 	var best := 0.0
@@ -627,8 +633,40 @@ func _route(label: String, lat: float, lon: float, highest: bool) -> void:
 		var h := _terrain.surface_at(q)
 		lo = minf(lo, h)
 		hi = maxf(hi, h)
+	var in_firs := 0
+	for q in dirs:
+		if _terrain.in_forest(q, _terrain.slope_at(q)):
+			in_firs += 1
+	print("route   %s: %d of %d points 20 m apart in forest" % [label, in_firs, dirs.size()])
 	print("route   %s from lat %.3f lon %.3f, bearing %.0f deg, %.0f m: ground %.0f to %.0f m over the radius" % [label, lat, lon, rad_to_deg(best), ROUTE_M, lo, hi])
 	await _lap(label, dirs)
+
+## The start, within 1.2 km of `near` (a 9 x 9 grid 300 m apart), and the bearing (of 12) from it whose
+## 5 km hold the most forest: where a forested valley can be flown.
+func _forested_start(near: Vector3) -> Vector3:
+	var t1 := _tangents(near)[0]
+	var t2 := near.cross(t1)
+	var best := near
+	var best_n := -1
+	for i in range(-4, 5):
+		for j in range(-4, 5):
+			var p := (near + (t1 * i + t2 * j) * (300.0 / _kindl.radius)).normalized()
+			var u1 := _tangents(p)[0]
+			var u2 := p.cross(u1)
+			for b in 12:
+				var ang := TAU * b / 12.0
+				var heading := u1 * cos(ang) + u2 * sin(ang)
+				var n := 0
+				for k in 51:
+					var a := ROUTE_M * float(k) / 50.0 / _kindl.radius
+					var q := (p * cos(a) + heading * sin(a)).normalized()
+					if _terrain.in_forest(q, _terrain.slope_at(q)):
+						n += 1
+				if n > best_n:
+					best_n = n
+					best = p
+	print("route   forested start %.0f m from the landing: %d of 51 points in forest on its best bearing" % [best.angle_to(near) * _kindl.radius, best_n])
+	return best
 
 # --- the readings ----------------------------------------------------------------
 
