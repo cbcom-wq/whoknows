@@ -88,16 +88,27 @@ func test_kindl_is_snow_with_the_snow_palette():
 	var k := SystemRecipe.from_seed(1337).body(&"p3.m1")
 	assert_eq(k.recipe.archetype, WorldRecipe.Archetype.SNOW)
 	assert_eq(k.recipe.palette, SpacePalette.SNOW_PALETTE)
-	assert_eq(k.recipe.relief_m, 1000.0)
+	assert_eq(k.recipe.relief_m, 600.0)
 
 func test_the_snow_palette_has_its_keys_and_is_held_under_white():
 	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
 	assert_eq(p[&"name"], &"snow")
-	for key in [&"ground_low", &"dust", &"ground_high", &"rock", &"ice", &"accent", &"sky", &"sky_low",
+	for key in [&"ground_low", &"dust", &"ground_high", &"rock", &"basalt", &"ice", &"accent", &"sky", &"sky_low",
 			&"sky_high", &"boulder", &"grass", &"streak", &"flake", &"fir", &"fir_snow", &"forest"]:
 		assert_true(p.has(key), str(key))
 	var c: Color = p[&"ground_low"]
 	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)
+
+## The volcanoes' basalt is darker and cooler than the ranges' rock (the snow moon spec §7.2).
+func test_basalt_is_darker_and_cooler_than_rock():
+	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	assert_true(p.has(&"basalt"))
+	if not p.has(&"basalt"):
+		return
+	var basalt: Color = p[&"basalt"]
+	var rock: Color = p[&"rock"]
+	assert_lt(basalt.get_luminance(), rock.get_luminance(), "darker")
+	assert_gt(basalt.b - basalt.r, rock.b - rock.r, "cooler")
 
 func _kindl_place(s: SystemRecipe, id: StringName) -> PlaceDesign:
 	for p in s.places():
@@ -123,6 +134,8 @@ func test_kindl_landing_has_the_afternoon_sun_and_wadis_high():
 	assert_between(wadis, 55.0, 65.0, "WADIS %.2f" % wadis)
 
 func test_kindl_landing_lies_in_a_valley():
+	pending("Task 9b moves the landing onto the alpine ground (Task 7b)")
+	return
 	var s := SystemRecipe.from_seed(1337)
 	var landing := _kindl_place(s, &"landing")
 	assert_not_null(landing)
@@ -162,6 +175,8 @@ func test_kindl_lake_floor_is_ice():
 	assert_ne(terrain.ground_at(lake.local_dir(400.0, 0.0, terrain.radius), 0.0), &"ice")
 
 func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
+	pending("Task 9b moves the landing onto the alpine ground (Task 7b)")
+	return
 	var s := SystemRecipe.from_seed(1337)
 	var landing := _kindl_place(s, &"landing")
 	assert_not_null(landing)

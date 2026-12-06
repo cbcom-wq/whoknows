@@ -85,8 +85,9 @@ const SNOW_PALETTE := 9
 ## atmosphere's tint (`sky_low` at the horizon, `sky_high` overhead),
 ## `boulder` a lifted rock, `grass` the cover plants (drawn on deserts only for
 ## now), `streak` a pale wind line, `sea_shallow` and `sea_deep` the desert's
-## water over a shallow and a deep seabed. Tuned by rendering; approved by the owner
-## from renders.
+## water over a shallow and a deep seabed; the snow world's `ice` its frozen
+## streams and lakes, `basalt` its volcanoes' slopes (darker and cooler than its
+## `rock`). Tuned by rendering; approved by the owner from renders.
 const WORLDS: Array[Dictionary] = [
 	{&"name": &"ochre", &"ground_low": Color("6e5236"), &"ground_high": Color("a07a4c"), &"rock": Color("4a3a2e"),
 		&"dust": Color("8a6a48"), &"accent": Color("ffb45a"), &"sky": Color("d9a066"),
@@ -127,7 +128,7 @@ const WORLDS: Array[Dictionary] = [
 			&"pad": Color("a0642c"), &"damp": Color("7a5a3c"),
 			&"sea_shallow": Color("2a7a66"), &"sea_deep": Color("163f5c")},
 	{&"name": &"snow", &"ground_low": Color("b8ab98"), &"dust": Color("7f8aa6"), &"ground_high": Color("a7a4a2"),
-		&"rock": Color("3e3631"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
+		&"rock": Color("3e3631"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
 		&"sky": Color("d9c3a8"), &"sky_low": Color("d9c3a8"), &"sky_high": Color("7a8fb0"),
 		&"boulder": Color("4a423c"), &"grass": Color("9fc0c8"), &"streak": Color("e8e4dc"),
 		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),

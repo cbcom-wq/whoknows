@@ -38,6 +38,13 @@ extends "res://test/probes/desert_render.gd"
 #   kindl_landing_seated [fps]   seated on the landing ground
 #   wadis_from_kindl [fps] seated 100 m over Kindl's ground, the nose on WADIS,
 #                    and from the probe camera (wadis_from_kindl_bare)
+#   stream_2km / stream_300m [fps seated]   over a frozen stream in a valley in the
+#                    afternoon light (Task 7b), looking along it 20 deg down
+#   stream_eye       at eye height on its bank, looking along it; stream_seated [fps]
+#   lake_eye         at eye height on a seeded lake's shore, across the ice
+#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
+#                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
+#                    3 km off it
 
 ## The dusk and night spots on WADIS (lat, lon), from
 ## `kindl_sky.gd -- spots`.
@@ -118,6 +125,7 @@ func _run() -> void:
 	await _from_kindl_orbit()
 	await _from_kindl_land()
 	await _from_kindl_sites()
+	await _from_kindl_alpine()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -422,6 +430,134 @@ func _from_kindl_sites() -> void:
 			await _hold_at(dir, 0.0, way)
 			await _seconds(1.0)
 			await _seated_look("valley_%s_seated" % light, _starter.exterior.global_position + way * 1000.0)
+
+## Kindl's alpine ground (Task 7b): a frozen stream, a seeded lake and a volcano, each
+## found in the afternoon light, as the concept's stream, lake and volcano views.
+func _from_kindl_alpine() -> void:
+	var views := ["stream_2km", "stream_300m", "stream_eye", "stream_seated", "lake_eye", "volcano_eye",
+		"volcano_seated", "volcano_2km"]
+	if not views.any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _to_kindl_world():
+		return
+	var star := _to_star()
+	var stream := _stream_spot(star)
+	if stream.is_empty():
+		print("alpine  no stream found in the afternoon light")
+		_fails += 1
+	else:
+		var at: Vector3 = stream[0]
+		var along: Vector3 = stream[1]
+		var across: Vector3 = stream[2]
+		print("stream  at %.0f m from the landing, ground %.1f m, range %.3f, sun %.1f deg up; %.1f m of ice across" % [
+			at.angle_to(_place_dir(&"landing")) * _kindl.radius, _terrain.height_at(at), _terrain.range_at(at),
+			_elev(at, star), stream[3]])
+		if _wanted("stream_2km"):
+			await _aerial("stream_2km", _step(at, -along, 1500.0), 2000.0, along, -20.0)
+		if _wanted("stream_300m"):
+			await _aerial("stream_300m", _step(at, -along, 300.0), 300.0, along, -20.0)
+		if _wanted("stream_eye") or _wanted("stream_seated"):
+			var bank := _step(at, across, 35.0)
+			var look := _flat_to(bank, along.rotated(bank, deg_to_rad(-8.0)))
+			await _hold_at(_step(bank, -look, 150.0), 3.0, look)
+			await _seconds(1.0)
+			if _wanted("stream_eye"):
+				await _bare_look("stream_eye", _centre() + bank * (_ground_r(bank) + EYE),
+					look.rotated(look.cross(bank).normalized(), deg_to_rad(-3.0)), bank, 80.0)
+			if _wanted("stream_seated"):
+				await _hold_at(bank, 0.0, look)
+				await _seconds(1.0)
+				await _seated_look("stream_seated", _starter.exterior.global_position + look * 1000.0)
+	if _wanted("lake_eye"):
+		var lake := _lit_most(_terrain.lakes(), star)
+		var centre: Vector3 = lake.dir
+		var from_sun := _flat_to(centre, star)
+		var shore := _step(centre, from_sun, float(lake.radius) + 40.0)
+		var look := _flat_to(shore, centre)
+		print("lake    radius %.0f m, level %.1f m, sun %.1f deg up" % [lake.radius, lake.level, _elev(centre, star)])
+		await _hold_at(_step(shore, -look, 150.0), 3.0, look)
+		await _seconds(1.0)
+		await _bare_look("lake_eye", _centre() + shore * (_ground_r(shore) + EYE),
+			look.rotated(look.cross(shore).normalized(), deg_to_rad(-3.0)), shore, 80.0)
+	if _wanted("volcano_eye") or _wanted("volcano_seated") or _wanted("volcano_2km"):
+		var volcano := _lit_most(_terrain.volcanoes(), star)
+		var centre: Vector3 = volcano.dir
+		print("volcano sun %.1f deg up, ground %.0f m at the centre" % [_elev(centre, star), _terrain.height_at(centre)])
+		if _wanted("volcano_2km"):
+			var off := _step(centre, _lowest_bearing(centre, 3000.0), 3000.0)
+			await _aerial("volcano_2km", off, 2000.0, _flat_to(off, centre), -25.0)
+		var foot := _step(centre, _lowest_bearing(centre, 1950.0), 1950.0)
+		var look := _flat_to(foot, centre)
+		if _wanted("volcano_eye"):
+			await _hold_at(_step(foot, -look, 150.0), 3.0, look)
+			await _seconds(1.0)
+			await _bare_look("volcano_eye", _centre() + foot * (_ground_r(foot) + EYE),
+				look.rotated(look.cross(foot).normalized(), deg_to_rad(11.0)), foot, 80.0)
+		if _wanted("volcano_seated"):
+			await _hold_at(foot, 0.0, look)
+			await _seconds(1.0)
+			await _seated_look("volcano_seated", _starter.exterior.global_position + look * 1000.0)
+
+## Of 24 bearings from `dir`, the tangent toward the lowest ground `m` metres off: the open
+## valley side of a volcano, where a range does not stand between it and the eye.
+func _lowest_bearing(dir: Vector3, m: float) -> Vector3:
+	var t1 := _tangents(dir)[0]
+	var t2 := dir.cross(t1)
+	var best := t1
+	var best_h := INF
+	for b in 24:
+		var w := t1 * cos(TAU * b / 24.0) + t2 * sin(TAU * b / 24.0)
+		var h := _terrain.height_at(_step(dir, w, m))
+		if h < best_h:
+			best_h = h
+			best = w
+	return best
+
+## Of `features` (WorldTerrain.lakes() or volcanoes()), the one with the sun nearest 32 deg up.
+func _lit_most(features: Array, star: Vector3) -> Dictionary:
+	var best := {}
+	var best_off := INF
+	for f: Dictionary in features:
+		var off := absf(_elev(f.dir, star) - 32.0)
+		if off < best_off:
+			best_off = off
+			best = f
+	return best
+
+## A stretch of frozen stream on a valley floor, the sun 18 to 45 deg up, at least 600 m from
+## every seeded lake and narrow (not a lake strung on it): [the point on it, the tangent along it,
+## the tangent across it, its ice's width]; empty if none is found.
+func _stream_spot(star: Vector3) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for i in 200000:
+		var d := WorldTerrain._direction(rng)
+		var sun := _elev(d, star)
+		if sun < 18.0 or sun > 45.0 or _terrain.range_at(d) >= 0.03 or _terrain.ground_at(d, 0.0) != &"ice":
+			continue
+		var near_lake := false
+		for lake: Dictionary in _terrain.lakes():
+			near_lake = near_lake or d.angle_to(lake.dir) * _kindl.radius < float(lake.radius) + 600.0
+		if near_lake:
+			continue
+		var t1 := _tangents(d)[0]
+		var t2 := d.cross(t1)
+		var least := INF
+		var across := t1
+		for b in 16:
+			var w := t1 * cos(PI * b / 16.0) + t2 * sin(PI * b / 16.0)
+			var run := 0.0
+			for way in [1.0, -1.0]:
+				var m := 0.5
+				while m < 200.0 and _terrain.ground_at(_step(d, w * way, m), 0.0) == &"ice":
+					m += 0.5
+				run += m
+			if run < least:
+				least = run
+				across = w
+		if least < 30.0:
+			return [d, d.cross(across).normalized(), across, least]
+	return []
 
 ## The point `m` metres along the ground from `dir` toward the tangent vector `way`.
 func _step(dir: Vector3, way: Vector3, m: float) -> Vector3:

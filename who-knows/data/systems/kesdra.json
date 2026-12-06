@@ -25,7 +25,7 @@
 			]
 		},
 		"p3.m1": {
-			"tweak": {"name": "Kindl", "radius": 7000, "gravity": 3.0, "atmosphere": "THICK", "archetype": "SNOW", "palette": "snow", "relief": 1000},
+			"tweak": {"name": "Kindl", "radius": 7000, "gravity": 3.0, "atmosphere": "THICK", "archetype": "SNOW", "palette": "snow", "relief": 600},
 			"pin": {"lat": -1.92, "lon": 153.64, "distance": 180000},
 			"places": [
 				{"id": "landing", "name": "KINDL LANDING", "lat": -16.027, "lon": -50.638, "heading": 0, "beacon": true},

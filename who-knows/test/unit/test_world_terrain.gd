@@ -1188,15 +1188,13 @@ func test_a_coarse_chunk_s_plateau_stays_within_the_bounds():
 					worst = maxf(worst, maxf(t.lowest - h, h - t.highest))
 	assert_lte(worst, 1.0, "no coarse ground past the bounds (worst %.1f m past)" % worst)
 
-# Kindl's snow (the snow moon spec §7.1): ranges and valleys round the moon,
-# soft drifts on the low ground, rock only on its steepest faces.
+# Kindl's alpine ground (the snow moon spec §7.1, revised at Checkpoint B): broad
+# winding ranges over rolling valley floors, frozen streams strung with lakes,
+# lakes of their own and two lone volcanoes; rock only on its steepest faces.
 
-## Kindl's recipe as its design makes it (the Kindl plan, Task 8): SNOW, relief 1000 m.
+## Kindl's terrain as its design makes it: SNOW, its ranges `relief` 600 m.
 func _snow() -> WorldTerrain:
-	var r := SystemRecipe.from_seed(1337).body(&"p3.m1").recipe
-	r.archetype = WorldRecipe.Archetype.SNOW
-	r.relief_m = 1000.0
-	return WorldTerrain.new(r)
+	return WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3.m1").recipe)
 
 ## The mean of an 8 x 8 grid of full-detail heights over the `quad` metres square round `d`.
 static func _quad_mean(t: WorldTerrain, d: Vector3, quad: float) -> float:
@@ -1209,6 +1207,61 @@ static func _quad_mean(t: WorldTerrain, d: Vector3, quad: float) -> float:
 			var y := ((j + 0.5) / 8.0 - 0.5) * quad
 			sum += t.height_at((d + (e1 * x + e2 * y) / t.radius).normalized())
 	return sum / 64.0
+
+## The unit direction `m` metres from `d` along the bearing `angle` (radians) on the ground.
+static func _off(t: WorldTerrain, d: Vector3, angle: float, m: float) -> Vector3:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	return (d + (e1 * cos(angle) + e2 * sin(angle)) * (m / t.radius)).normalized()
+
+## Metres round the ground from `a` to `b`.
+static func _apart(t: WorldTerrain, a: Vector3, b: Vector3) -> float:
+	return a.angle_to(b) * t.radius
+
+## True if `d` is within `margin` m of any seeded lake's shore.
+static func _by_a_lake(t: WorldTerrain, d: Vector3, margin: float) -> bool:
+	for lake: Dictionary in t.lakes():
+		if _apart(t, d, lake.dir) < float(lake.radius) + margin:
+			return true
+	return false
+
+## The ground's slope (radians) at `d`, by differences 2 m apart.
+static func _slope(t: WorldTerrain, d: Vector3) -> float:
+	var h := t.height_at(d)
+	var gx := t.height_at(_off(t, d, 0.0, 2.0)) - h
+	var gy := t.height_at(_off(t, d, PI * 0.5, 2.0)) - h
+	return atan(sqrt(gx * gx + gy * gy) / 2.0)
+
+## The narrowest run of `ice` through `d` over 16 bearings: Vector2(its length,
+## m to 0.5 m, its bearing): across a stream, its width.
+static func _ice_run(t: WorldTerrain, d: Vector3) -> Vector2:
+	var least := Vector2(INF, 0.0)
+	for b in 16:
+		var angle := PI * float(b) / 16.0
+		var run := 0.0
+		for way in [1.0, -1.0]:
+			var m := 0.5
+			while m < 400.0 and t.ground_at(_off(t, d, angle, m * way), 0.0) == &"ice":
+				m += 0.5
+			run += m
+		if run < least.x:
+			least = Vector2(run, angle)
+	return least
+
+## Up to `most` points on frozen streams of Kindl, deep in a valley and at least
+## 600 m from every seeded lake, from the seeded search `seed`.
+static func _stream_points(t: WorldTerrain, seed: int, most: int) -> Array[Vector3]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var out: Array[Vector3] = []
+	for i in 200000:
+		var d := _dir(rng)
+		if t.range_at(d) >= 0.03 or t.ground_at(d, 0.0) != &"ice" or _by_a_lake(t, d, 600.0):
+			continue
+		out.append(d)
+		if out.size() >= most:
+			break
+	return out
 
 func test_snow_heights_stay_in_bounds_and_average_cleanly():
 	var t := _snow()
@@ -1236,61 +1289,183 @@ func test_snow_heights_stay_in_bounds_and_average_cleanly():
 		% [errors[100], valley_worst, valleys, range_worst])
 	assert_eq(out_of_bounds, 0, "heights outside lowest %.0f to highest %.0f" % [t.lowest, t.highest])
 	assert_gt(valleys, 0, "some samples in a valley")
-	assert_lt(valley_worst, 2.0, "a valley's coarse ground is its fine ground's mean")
-	assert_lt(range_worst, 0.06 * 1000.0, "a range's coarse ground is near its fine ground's mean")
+	# Over rng seeds 7 to 16 (Task 7b): a valley's worst 0.8 to 2.6 m (a channel
+	# where a range's foot rises), elsewhere 8.6 to 20.5 m (the ridges' crests).
+	assert_lt(valley_worst, 4.0, "a valley's coarse ground is its fine ground's mean")
+	assert_lt(range_worst, 30.0, "a range's coarse ground is near its fine ground's mean")
 
-func test_snow_has_ranges_and_valleys():
+func test_snow_has_broad_ranges_and_valleys():
 	var t := _snow()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var heights := PackedFloat64Array()
 	var low := 0
-	var high := 0
+	var floors := PackedFloat64Array()
+	var highest := -INF
 	var talus := 0
 	var talus_off_band := 0
 	for i in 2000:
 		var d := _dir(rng)
-		heights.append(t.height_at(d))
+		var h := t.height_at(d)
+		heights.append(h)
+		var on_volcano := false
+		for v: Dictionary in t.volcanoes():
+			on_volcano = on_volcano or _apart(t, d, v.dir) < float(v.radius)
+		if not on_volcano:
+			highest = maxf(highest, h)
 		var m := t.range_at(d)
 		if m < 0.05:
 			low += 1
-		elif m > 0.6:
-			high += 1
+			floors.append(h)
 		if t.in_talus(d):
 			talus += 1
 			if m < 0.05 or m >= 0.3:
 				talus_off_band += 1
 	heights.sort()
-	var rise := heights[heights.size() - 1] - heights[1000]
-	gut.p("snow: %.1f%% valley, %.1f%% range, highest %.0f m over the median %.0f m, %d talus"
-		% [low / 20.0, high / 20.0, rise, heights[1000], talus])
-	assert_gte(low, 400, "at least 20% valleys")
-	assert_gte(high, 300, "at least 15% ranges")
-	assert_between(rise, 600.0, 1000.0, "peaks about 800 m over the valleys")
+	var rise := highest - heights[1000]
+	floors.sort()
+	var over_floors := highest - floors[floors.size() / 2]
+	gut.p("snow: %.1f%% valley floor, highest off the volcanoes %.0f m over the median %.0f m, %.0f m over the valley floors' median %.1f m, %d talus"
+		% [low / 20.0, rise, heights[1000], over_floors, floors[floors.size() / 2], talus])
+	assert_between(low, 240, 600, "12% to 30% valley floor")
+	assert_between(over_floors, 450.0, 750.0, "peaks about 600 m over the valley floors")
 	assert_gt(talus, 0, "boulders gather at the ranges' feet")
 	assert_eq(talus_off_band, 0, "and only there")
 
-func test_snow_has_wind_and_rock_only_on_steep_ground():
+func test_snow_has_streams_and_lakes():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var ice := 0
+	var ice_on_ranges := 0
+	for i in 20000:
+		var d := _dir(rng)
+		if t.ground_at(d, 0.0) == &"ice":
+			ice += 1
+			if t.range_at(d) >= 0.2:
+				ice_on_ranges += 1
+	var points := _stream_points(t, 19, 30)
+	var widths := PackedFloat64Array()
+	for d in points:
+		var w := _ice_run(t, d).x
+		if w < 60.0:
+			widths.append(w)
+	widths.sort()
+	var width := widths[widths.size() / 2] if not widths.is_empty() else NAN
+	gut.p("snow: %.2f%% ice; a stream %.1f m wide (the median of %d crossings: %s)"
+		% [ice / 200.0, width, widths.size(), widths])
+	assert_between(ice, 120, 1000, "0.6% to 5% of Kindl is ice")
+	assert_eq(ice_on_ranges, 0, "ice only on the valley floors")
+	assert_gte(widths.size(), 5, "streams found away from the lakes")
+	assert_between(width, 8.0, 30.0, "a stream's ice is about 14 m across")
+
+func test_a_streams_ice_reads_on_coarse_chunks():
+	var t := _snow()
+	var streams := 0
+	var missing := 0
+	for d in _stream_points(t, 23, 16):
+		var run := _ice_run(t, d)
+		if run.x >= 60.0:
+			continue
+		streams += 1
+		for q in [21.5, 86.0, 344.0]:
+			for off in [0.0, 0.4 * q, -0.4 * q]:
+				if t.ground_at(_off(t, d, run.y, off), 0.0, q) != &"ice":
+					missing += 1
+	assert_gte(streams, 4, "streams found")
+	assert_eq(missing, 0, "a stream's ice widens with the quad across it, so it reads as a line")
+
+func test_lakes_lie_flat_and_level():
+	var t := _snow()
+	var lakes := t.lakes()
+	gut.p("snow: %d lakes, radii %s" % [lakes.size(), lakes.map(func(l: Dictionary) -> int: return roundi(l.radius))])
+	assert_between(lakes.size(), 10, 14, "about 14 lakes")
+	var off_level := 0
+	var worst := 0.0
+	for lake: Dictionary in lakes:
+		var points: Array[Vector3] = [lake.dir]
+		for r in [0.3, 0.6, 0.95]:
+			for b in 12:
+				points.append(_off(t, lake.dir, TAU * b / 12.0, r * float(lake.radius)))
+		for d in points:
+			var err := absf(t.base_height_at(d) - float(lake.level))
+			worst = maxf(worst, err)
+			if err > 0.5:
+				off_level += 1
+			if t.ground_at(d, 0.0) != &"ice":
+				off_level += 1
+		for other: Dictionary in lakes:
+			if other != lake:
+				assert_gte(_apart(t, lake.dir, other.dir), 1500.0, "lakes 1.5 km apart")
+		for v: Dictionary in t.volcanoes():
+			assert_gt(_apart(t, lake.dir, v.dir), float(v.radius) + float(lake.radius), "no lake on a volcano")
+	assert_eq(off_level, 0, "a lake is flat ice at its level (worst %.2f m off)" % worst)
+
+func test_two_lone_volcanoes():
+	var t := _snow()
+	var volcanoes := t.volcanoes()
+	assert_eq(volcanoes.size(), 2)
+	if volcanoes.size() != 2:
+		return
+	assert_gte(_apart(t, volcanoes[0].dir, volcanoes[1].dir), 9000.0, "at least 9 km apart")
+	for v: Dictionary in volcanoes:
+		assert_lt(t.range_at(v.dir), 0.05, "on a valley floor")
+		var rim := 0.0
+		for b in 24:
+			rim += t.height_at(_off(t, v.dir, TAU * b / 24.0, float(v.crater)))
+		rim /= 24.0
+		var floor_h := t.height_at(v.dir)
+		gut.p("volcano: rim %.0f m over the radius, crater floor %.0f m under it" % [rim, rim - floor_h])
+		assert_between(rim, 550.0, 700.0, "the rim's height")
+		assert_between(rim - floor_h, 60.0, 110.0, "the crater's depth")
+		var flank := 0
+		var basalt := 0
+		var ice := 0
+		for b in 24:
+			for r in [0.3, 0.45, 0.6, 0.75]:
+				var d := _off(t, v.dir, TAU * b / 24.0, r * float(v.radius))
+				flank += 1
+				if t.ground_at(d, _slope(t, d)) == &"basalt":
+					basalt += 1
+			for r in [0.0, 0.2, 0.5, 0.8, 0.95, 1.0]:
+				if t.ground_at(_off(t, v.dir, TAU * b / 24.0, r * float(v.radius)), 0.0) == &"ice":
+					ice += 1
+		gut.p("volcano: basalt on %d of %d flank points" % [basalt, flank])
+		assert_gte(basalt, flank / 4, "dark basalt on its slopes")
+		assert_eq(ice, 0, "no stream or lake on it")
+
+func test_rock_only_on_steep_faces():
 	var t := _snow()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 13
 	var bad_wind := 0
-	var not_rock := 0
-	var rock_at_40 := 0
+	var rock_at_55 := 0
+	var not_rock_at_65 := 0
 	var found := {}
 	for i in 500:
 		var d := _dir(rng)
 		var w := t.wind_at(d)
 		if absf(w.length() - 1.0) > 1e-4 or absf(w.dot(d)) > 1e-4:
 			bad_wind += 1
-		if t.ground_at(d, deg_to_rad(55.0)) != &"rock":
-			not_rock += 1
-		if t.ground_at(d, deg_to_rad(40.0)) == &"rock":
-			rock_at_40 += 1
+		if t.ground_at(d, deg_to_rad(55.0)) == &"rock":
+			rock_at_55 += 1
+		if t.ground_at(d, deg_to_rad(65.0)) != &"rock":
+			not_rock_at_65 += 1
 		found[t.ground_at(d, 0.0)] = true
 	assert_eq(bad_wind, 0, "the wind is a unit tangent")
-	assert_eq(not_rock, 0, "ground over 50 degrees is rock")
-	assert_eq(rock_at_40, 0, "ground at 40 degrees is never rock on snow")
+	assert_eq(rock_at_55, 0, "ground at 55 degrees is never rock on snow")
+	assert_eq(not_rock_at_65, 0, "ground over 60 degrees is rock")
 	assert_true(found.has(&"dust"), "a drift's lee: %s" % [found.keys()])
-	assert_true(found.has(&"ground_high"), "packed snow on the ranges: %s" % [found.keys()])
+	assert_true(found.has(&"ground_high"), "packed snow high on the ranges: %s" % [found.keys()])
 	assert_true(found.has(&"ground_low"), "snow: %s" % [found.keys()])
+
+func test_water_level_is_the_ice():
+	var t := _snow()
+	var points := _stream_points(t, 29, 3)
+	for d in points:
+		assert_almost_eq(t.water_level(d), t.height_at(d), 0.01, "a stream's ice")
+	for lake: Dictionary in t.lakes():
+		assert_almost_eq(t.water_level(lake.dir), float(lake.level), 0.01, "a lake's ice")
+	assert_eq(t.water_level(t.volcanoes()[0].dir), -INF, "no water on a volcano")
+	var dry := WorldTerrain.new(WorldRecipe.from_seed(1))
+	assert_eq(dry.water_level(Vector3.UP), -INF, "no ice on any other world")
