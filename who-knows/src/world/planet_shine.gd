@@ -23,7 +23,7 @@ extends DirectionalLight3D
 ## Its strength at most, of the star's energy, with the planet's face all lit.
 const SHINE := 0.5
 ## On a snow world (Kindl) it is stronger, so the snow reads as moonlit and not as dark earth.
-const SNOW_SHINE := 1.0
+const SNOW_SHINE := 0.8
 ## On a snow world, how much of the planet's own ground saturation its light keeps, and how far
 ## it is then turned toward the moon's own `dust` (a cool lavender), so WADIS's rust reads as
 ## dim moonlight on snow, not a red lamp.
@@ -98,7 +98,7 @@ func tick() -> void:
 	var snow := moon.recipe.archetype == WorldRecipe.Archetype.SNOW
 	var s := strength(SkyGeometry.lit_share(focus, planet.point, star.point),
 		SkyGeometry.elevation_deg(up, planet.point.minus(focus)),
-		up.dot(star.point.minus(focus).normalized()), reach)
+		up.dot(star.point.minus(focus).normalized()), reach, snow)
 	if s <= 0.0:
 		visible = false
 		return

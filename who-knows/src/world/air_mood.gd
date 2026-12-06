@@ -176,7 +176,8 @@ static func snow_sun_share(system: SystemRecipe, at: UniversePoint) -> float:
 		return 0.0
 	var best := 0.0
 	for b in system.bodies:
-		if b.kind != SystemBody.Kind.MOON or b.recipe == null 				or b.recipe.archetype != WorldRecipe.Archetype.SNOW:
+		if b.kind != SystemBody.Kind.MOON or b.recipe == null \
+				or b.recipe.archetype != WorldRecipe.Archetype.SNOW:
 			continue
 		var radii := at.minus(b.point).length() / b.radius
 		best = maxf(best, SNOW_SUN_SHARE * (1.0 - smoothstep(SNOW_SUN_NEAR, SNOW_SUN_FAR, radii)))

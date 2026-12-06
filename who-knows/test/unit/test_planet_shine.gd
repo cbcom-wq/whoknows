@@ -139,3 +139,17 @@ func test_it_lights_the_outside_only_and_casts_no_shadow():
 	assert_false(_shine.shadow_enabled)
 	assert_eq(_shine.sky_mode, DirectionalLight3D.SKY_MODE_LIGHT_ONLY, "no second sun drawn in the sky")
 	assert_true(_shine.is_in_group(Universe.EXTERIOR_SPACE))
+
+## Round 2: tick() passes snow through, so Kindl's light_energy follows SNOW_SHINE and a
+## non-snow moon's SHINE (the same spot, only the archetype changed).
+func test_tick_uses_the_snow_strength_on_snow_and_the_plain_one_elsewhere():
+	var k := _kindl()
+	_stand(k, _night_dir(), 1.6)
+	assert_eq(k.recipe.archetype, WorldRecipe.Archetype.SNOW)
+	var snow_energy: float = _shine.light_energy
+	assert_gt(snow_energy, 0.0)
+	k.recipe.archetype = WorldRecipe.Archetype.ROLLING
+	_shine.tick()
+	var plain_energy: float = _shine.light_energy
+	assert_gt(plain_energy, 0.0)
+	assert_almost_eq(snow_energy / plain_energy, PlanetShine.SNOW_SHINE / PlanetShine.SHINE, 1e-4)
