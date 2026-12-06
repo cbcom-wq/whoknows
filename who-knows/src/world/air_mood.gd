@@ -90,6 +90,28 @@ const DAY_TO := 0.20
 const DUSK_BAND := 0.25
 const DUSK_WARMTH := 0.5
 
+## Kindl's air reads as air (look D, chosen by the owner on 2026-12-06 after playing it airless).
+## Only where `mood()` is `lit`; every other world keeps today's values exactly. Kindl is small, so
+## its air is thin to the eye and the horizon dips far: the numbers below bring back what the
+## size takes away.
+## Haze to Kindl's scale: the density is this many times a big world's, so the far hills fade.
+const KINDL_HAZE := 10.0
+## Low mist: near the ground the haze is a further 1 + KINDL_MIST times as thick, falling away
+## smoothly to nothing at KINDL_MIST_TOP metres, so valleys and lakes sit in a soft low band.
+const KINDL_MIST := 2.5
+const KINDL_MIST_TOP := 120.0
+## Twilight sky: on a small world the horizon dips about 34 degrees at the top of the air, so the
+## air overhead stays sunlit after the sun has left your horizon. The sky's day starts
+## TWILIGHT_DIP earlier (in sun_up) and ends TWILIGHT_LATE later, and its dusk warmth centres
+## half a dip below the horizon, TWILIGHT_DUSK_BAND wide. Only the sky colours, ambient and sky
+## light use it; the sun's own halo and its scatter in the haze keep the true day.
+const TWILIGHT_DIP := 0.29
+const TWILIGHT_LATE := 0.15
+const TWILIGHT_DUSK_BAND := 0.55
+## Soft shade: the sky lights the shade this many times as strongly as in other air, so shadows
+## on snow stay blue and open and not black.
+const KINDL_SOFT_SHADE := 1.8
+
 ## How often it looks, how far a value must move to be written, and how far
 ## the local up must turn to turn the sky.
 const APPLY_EVERY := 0.1
@@ -208,6 +230,14 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
+	var sun_day := day
+	var haze := FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude))
+	var shade := AMBIENT_IN_AIR
+	if lit:
+		day = smoothstep(DAY_FROM - TWILIGHT_DIP, DAY_TO + TWILIGHT_LATE, sun_up)
+		dusk = 1.0 - clampf(absf(sun_up + TWILIGHT_DIP * 0.5) / TWILIGHT_DUSK_BAND, 0.0, 1.0)
+		haze *= KINDL_HAZE * (1.0 + KINDL_MIST * (1.0 - smoothstep(0.0, KINDL_MIST_TOP, altitude)))
+		shade *= KINDL_SOFT_SHADE
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
 	var low: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_low"], day) \
 		.lerp(SpacePalette.DUSK, dusk * DUSK_WARMTH * day)
@@ -223,15 +253,15 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"sky_horizon": horizon,
 		&"ground_horizon": horizon,
 		&"ground_bottom": SpacePalette.SPACE_GROUND_BOTTOM.lerp(low, h),
-		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * day),
+		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * sun_day),
 		&"fog": air > 0.001,
-		&"fog_density": FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude)),
+		&"fog_density": haze,
 		&"fog_colour": low,
 		&"far_wash": FAR_WASH * air,
 		&"fog_aerial": FOG_AERIAL * h,
-		&"fog_sun_scatter": SUN_SCATTER * air * day,
+		&"fog_sun_scatter": SUN_SCATTER * air * sun_day,
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
-		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, AMBIENT_IN_AIR, t * day),
+		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, shade, t * day),
 		&"bloom": lerpf(SPACE_BLOOM, BLOOM_IN_AIR, t),
 		&"sun_colour": sun_light.lerp(SpacePalette.SUN_LOW, air * SUN_WARMTH * (1.0 - clampf(minf(sun_up, warm_up), 0.0, 1.0))),
 		&"sun_energy": float(star[&"energy"]) * lerpf(1.0, SUN_IN_AIR, air),

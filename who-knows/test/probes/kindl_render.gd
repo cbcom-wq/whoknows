@@ -47,6 +47,8 @@ extends "res://test/probes/desert_render.gd"
 #   snow_stones / snow_shards   at eye height 8 m from the biggest capped stone and from the thickest clump of ice\n#                    shards within 1.5 km of the landing (Task 12)\n#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
 #                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
 #                    3 km off it
+#   terminator / terminator_zoom   on foot on a valley floor with the sun 0.5-4 deg up, toward the
+#                    highest ground within 3 km (Task 15b: the air's twilight sky and haze)
 #   forest_*         the densest forest within 1.5 km of the landing (Task 13): at eye height
 #                    in it, toward the sun (forest_eye); at eye height 40 m out on the open snow
 #                    by its nearest edge, toward it (forest_edge); [fps] seated in it
@@ -140,6 +142,7 @@ func _run() -> void:
 	await _from_kindl_orbit()
 	await _from_kindl_land()
 	await _from_kindl_sites()
+	await _from_kindl_terminator()
 	await _from_kindl_alpine()
 	await _from_kindl_cover()
 	await _from_kindl_forest()
@@ -482,6 +485,47 @@ func _from_kindl_sites() -> void:
 			await _hold_at(dir, 0.0, way)
 			await _seconds(1.0)
 			await _seated_look("valley_%s_seated" % light, _starter.exterior.global_position + way * 1000.0)
+
+## The owner's spot (the air look, Task 15b): on foot on a valley floor with the sun 0.5 to 4 deg up
+## at the eye, looking toward the highest ground within 3 km, which the low sun lights.
+func _from_kindl_terminator() -> void:
+	if not (_wanted("terminator") or _wanted("terminator_zoom")):
+		return
+	if not await _to_kindl_world():
+		return
+	var star := _to_star()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var best := Vector3.ZERO
+	var best_rise := 0.0
+	var best_way := Vector3.ZERO
+	for i in 60000:
+		var d := WorldTerrain._direction(rng)
+		var sun := _elev(d, star)
+		if sun < 0.5 or sun > 4.0 or _terrain.range_at(d) >= 0.03:
+			continue
+		var h0 := _terrain.height_at(d)
+		var wall := _wall_bearing(d, 3000.0)
+		var rise := 0.0
+		for k in range(1, 7):
+			rise = maxf(rise, _terrain.surface_at(_step(d, wall, 500.0 * k)) - h0)
+		# Looking away from the sun, so the slopes facing us are the lit ones.
+		var facing := _flat_to(d, wall).dot(_flat_to(d, star))
+		if facing < 0.2 and facing > -0.9 and rise > best_rise:
+			best_rise = rise
+			best = d
+			best_way = wall
+			if rise > 450.0:
+				break
+	if best == Vector3.ZERO:
+		print("terminator no site found")
+		_fails += 1
+		return
+	print("terminator ground %.1f m, sun %.1f deg up, WADIS %.1f deg up, range rises %.0f m within 3 km, lat %.3f lon %.3f" % [
+		_terrain.height_at(best), _elev(best, star), _elev(best, _to_wadis()), best_rise,
+		rad_to_deg(asin(best.y)), rad_to_deg(atan2(-best.z, best.x))])
+	await _eye_view("terminator", best, best_way, 3.0, 80.0)
+	await _eye_view("terminator_zoom", best, best_way, 9.0, 40.0)
 
 ## Kindl's alpine ground (Task 7b): a frozen stream, a seeded lake and a volcano, each
 ## found in the afternoon light, as the concept's stream, lake and volcano views.

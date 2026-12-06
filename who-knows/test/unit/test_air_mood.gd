@@ -395,3 +395,60 @@ func test_far_from_any_snow_moon_the_suns_light_is_exactly_todays():
 	assert_true((today.sun_colour as Color).is_equal_approx(zero.sun_colour), "zero share is today's colour")
 	var cream := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, AirMood.SNOW_SUN_SHARE)
 	assert_false((today.sun_colour as Color).is_equal_approx(cream.sun_colour), "a share turns it")
+
+## Task 15b: Kindl's air reads as air (look D). Only where `lit`; every other world is today's.
+func test_kindls_haze_is_to_its_scale():
+	var plain: float = AirMood.mood(1.0, 1.0, P, S, 500.0).fog_density
+	var lit_high: float = AirMood.mood(1.0, 1.0, P, S, 500.0, AirMood.WARM_CAP, true).fog_density
+	assert_almost_eq(lit_high, plain * AirMood.KINDL_HAZE, 1e-12, "no mist above its top")
+	var top: float = AirMood.mood(1.0, 1.0, P, S, AirMood.KINDL_MIST_TOP, AirMood.WARM_CAP, true).fog_density
+	var plain_top: float = AirMood.mood(1.0, 1.0, P, S, AirMood.KINDL_MIST_TOP).fog_density
+	assert_almost_eq(top, plain_top * AirMood.KINDL_HAZE, 1e-12, "none at the top of the mist")
+	var ground: float = AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true).fog_density
+	var plain_ground: float = AirMood.mood(1.0, 1.0, P, S, 0.0).fog_density
+	assert_almost_eq(ground, plain_ground * AirMood.KINDL_HAZE * (1.0 + AirMood.KINDL_MIST), 1e-12, "the mist at the ground")
+	var mid: float = AirMood.mood(1.0, 1.0, P, S, 60.0, AirMood.WARM_CAP, true).fog_density
+	assert_lt(mid, ground)
+	assert_gt(mid, top)
+
+func test_kindls_sky_stays_lit_past_its_sunset():
+	var lit := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, true)
+	var plain := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, false)
+	var lt: Color = lit.sky_top
+	var pt: Color = plain.sky_top
+	assert_gt(lt.b, pt.b + 0.02, "bluer")
+	assert_gt(lt.get_luminance(), pt.get_luminance() + 0.01, "brighter")
+	var night_lit := AirMood.mood(1.0, -0.6, P, S, 0.0, AirMood.WARM_CAP, true)
+	var night_plain := AirMood.mood(1.0, -0.6, P, S, 0.0, AirMood.WARM_CAP, false)
+	for m in [night_lit, night_plain]:
+		var c: Color = m.sky_top
+		var n: Color = SpacePalette.NIGHT_SKY
+		assert_lt(absf(c.r - n.r) + absf(c.g - n.g) + absf(c.b - n.b), 0.02, "true night is the night sky")
+
+func test_kindls_shade_is_softer():
+	var m := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true)
+	assert_almost_eq(m.ambient_energy, AirMood.AMBIENT_IN_AIR * AirMood.KINDL_SOFT_SHADE, 1e-6)
+
+## Today's formulas, written out here so the numbers stay pinned.
+func test_other_worlds_keep_todays_air():
+	for air in [0.0, 0.3, 1.0]:
+		for up in [-0.6, -0.1, 0.1, 0.6, 1.0]:
+			for alt in [0.0, 100.0, 1500.0]:
+				var m := AirMood.mood(air, up, P, S, alt)
+				var why := "air %.1f sun %.1f alt %.0f" % [air, up, alt]
+				var day := smoothstep(-0.10, 0.20, up)
+				var dusk := 1.0 - clampf(absf(up) / 0.25, 0.0, 1.0)
+				var high: Color = SpacePalette.NIGHT_SKY.lerp(P[&"sky_high"], day)
+				var t := smoothstep(0.0, 0.6, air)
+				var want_top: Color = SpacePalette.SPACE_SKY_TOP.lerp(high, t)
+				assert_true((m.sky_top as Color).is_equal_approx(want_top), "sky_top " + why)
+				assert_almost_eq(float(m.fog_density), 0.00004 * sqrt(air) * (1.0 + 3.0 * smoothstep(200.0, 3000.0, alt)), 1e-12, "fog " + why)
+				assert_almost_eq(float(m.ambient_energy), lerpf(0.4, 0.9, t * day), 1e-9, "ambient " + why)
+				assert_almost_eq(float(m.halo_deg), lerpf(1.0, 12.0, air * day), 1e-9, "halo " + why)
+				assert_almost_eq(float(m.fog_sun_scatter), 0.25 * air * day, 1e-9, "scatter " + why)
+
+func test_the_sun_keeps_its_true_day_in_kindls_air():
+	var lit := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, true)
+	var plain := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, false)
+	assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9)
+	assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9)
