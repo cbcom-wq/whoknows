@@ -316,11 +316,11 @@ const FOREST_RAG := Vector2(0.85, 0.3)
 const FOREST_GROUND_QUAD := 40.0
 ## Seen from afar (_forest_afar, forest_share) the forests gather in dark bands
 ## on the ranges' lower slopes, as conifers stand below the snow in the Alps
-## (Task 15d, the owner on 2026-12-06): faded in over quads FOREST_AFAR_QUAD.x
-## to .y metres across (Kindl's depth 4, 43 m, not at all, so the ground is the
-## firs' own forest where they hand over; depth 3, 86 m, about half, so the
-## change from the near forest to the bands is split over two depths, about 2
-## and 4 km out; depth 2, 172 m, and coarser wholly).
+## (Task 15d, the owner on 2026-12-06): over quads FOREST_AFAR_QUAD.x to .y
+## metres across, so on Kindl in one switch about 2 km out: depth 4, 43 m, not
+## at all (the ground is the firs' own forest where they hand over), depth 3,
+## 86 m, and coarser wholly (a half-mix at depth 3 drew a third look, fix
+## round 1).
 ## From afar the forest's noise is read FOREST_AFAR_WAVE metres across, coarser
 ## than the quads, so it never specks, and a forest stands where it rises over
 ## a threshold that follows the land (_forest_far): FOREST_OPEN on open ground,
@@ -333,7 +333,7 @@ const FOREST_GROUND_QUAD := 40.0
 ## forest 50-100 m up the ranges, half at 200-250 m, a tenth on the valley
 ## floors, none over the treeline, a third of the moon.
 const FOREST_AFAR_WAVE := 1400.0
-const FOREST_AFAR_QUAD := Vector2(45.0, 130.0)
+const FOREST_AFAR_QUAD := Vector2(45.0, 85.0)
 const FOREST_OPEN := 0.3
 const FOREST_BAND := -0.4
 const FOREST_BAND_FOOT := Vector2(0.03, 0.15)
@@ -724,6 +724,11 @@ var _stream_ice := false
 var _stream_plain := 1.0
 ## Whether the last _snow_height stood on a volcano's cone.
 var _on_cone := false
+## Whether the ground the last ground_at or colour_at found on a snow world is
+## one a forest stands on and may cover (snow, packed snow, dust), not rock, a
+## stamp's, a cone's or ice, which come before the forest (_snow_ground): what a
+## far chunk blends its forest into (Task 15d fix round 1). False elsewhere.
+var forest_may_cover := false
 
 ## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
 ## plan it is building, to search the lab's canyon over it and work its wild
@@ -1581,8 +1586,9 @@ static func _channel_area(t: float, w: float, bank: float) -> float:
 ## snow (ground_low). On a coarse chunk (`q`, its quads' metres) the ice widens
 ## (_snow_stream), and no dust where the lee faces are narrower than BAND_QUADS
 ## quads. Only on a cone is the whole height worked out. With `woods` false, no
-## forest (the ground a far chunk blends it into).
+## forest (the ground a far chunk blends it into). Sets forest_may_cover.
 func _snow_ground(d: Vector3, slope: float, q := 0.0, woods := true) -> StringName:
+	forest_may_cover = false
 	if slope > SNOW_ROCK_SLOPE:
 		return &"rock"
 	if not stamps.is_empty():
@@ -1615,6 +1621,7 @@ func _snow_ground(d: Vector3, slope: float, q := 0.0, woods := true) -> StringNa
 			if acos(minf(c, 1.0)) * radius < _lake_radius[i] + spread:
 				return &"ice"
 	# Where single trees are no longer drawn, the forest's own ground.
+	forest_may_cover = true
 	if woods and q >= FOREST_GROUND_QUAD and _forest_share(d, slope, q) > 0.5:
 		return &"forest"
 	# The range's height (_snow_height's) as far as it decides: a ridge stands

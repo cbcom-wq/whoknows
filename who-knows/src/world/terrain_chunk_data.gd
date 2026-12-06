@@ -481,8 +481,10 @@ static func _solid_corner(terrain: WorldTerrain, face: int, u: float, v: float, 
 ## chunk's detail (quad_m) where it stands its corners' mean height (`heights`),
 ## by its own slope; lit by that slope, or on a chunk lit smoothly by the ground's
 ## own normal at each corner (grid_normals). On a chunk that blends its forest
-## (blends_forest) the colour is the ground's under the forest, and each corner
-## blends in the forest's share there (_with_forest).
+## (blends_forest) the colour is the ground's under the forest, and where that is
+## a ground a forest covers (WorldTerrain.forest_may_cover: not rock, ice, a
+## cone's or a stamp's) each corner blends in the forest's share there
+## (_with_forest).
 func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloat64Array,
 		ia: int, ib: int, ic: int, patch: float) -> void:
 	var a := grid[ia]
@@ -516,7 +518,8 @@ func _ground(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFlo
 		(heights[ia] + heights[ib] + heights[ic]) / 3.0 if quad_m > 0.0 else NAN, woods)
 	positions.append_array(PackedVector3Array([a, b, c]))
 	coarse.append_array(PackedVector3Array([ca, cb, cc]))
-	if woods:
+	# Rock, ice, a cone's or a stamp's ground come before the forest: never tinted.
+	if woods or not terrain.forest_may_cover:
 		colours.append_array(PackedColorArray([colour, colour, colour]))
 	else:
 		colours.append_array(PackedColorArray([_with_forest(colour, ia), _with_forest(colour, vb),
@@ -565,9 +568,11 @@ func _skirt(terrain: WorldTerrain, dirs: PackedVector3Array, heights: PackedFloa
 	var woods := _forest_shares.is_empty()
 	var colour := terrain.colour_at(normal, 0.0, patch, quad_m,
 		(heights[ip] + heights[iq]) * 0.5 if quad_m > 0.0 else NAN, woods)
-	# Each skirt vertex the colour of its edge point (p, or q), the forest blended in.
-	var at_p := colour if woods else _with_forest(colour, ip)
-	var at_q := colour if woods else _with_forest(colour, iq)
+	# Each skirt vertex the colour of its edge point (p, or q), the forest blended
+	# in where its ground is one a forest covers.
+	var tint := not woods and terrain.forest_may_cover
+	var at_p := _with_forest(colour, ip) if tint else colour
+	var at_q := _with_forest(colour, iq) if tint else colour
 	positions.append_array(PackedVector3Array([p, q, q2, p, q2, p2, p, q2, q, p, p2, q2]))
 	colours.append_array(PackedColorArray([at_p, at_q, at_q, at_p, at_q, at_p, at_p, at_q, at_q, at_p, at_p, at_q]))
 	# A skirt vertex eases with its edge vertex: the same way, the same far.

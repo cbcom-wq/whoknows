@@ -1694,6 +1694,9 @@ func test_the_forest_where_the_firs_hand_over_is_unchanged():
 	ctx.update(bytes)
 	assert_eq(ctx.finish().hex_encode(), FOREST_HAND_OVER_DIGEST, "the firs' own forest where they hand over")
 	assert_eq(odd, 0, "whole or nothing there, and forest where ground_at says so")
+	# One switch (fix round 1): the next depth coarser is wholly the bands, no mix of the two.
+	assert_eq(t._forest_afar(q4), 0.0, "depth %d: the firs' own forest" % depth)
+	assert_eq(t._forest_afar(TerrainChunkData.quad_m_of(t, depth - 1)), 1.0, "depth %d: wholly the bands" % (depth - 1))
 	assert_eq(t.forest_share(Vector3.UP, 0.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01), 0.0,
 		"no forest ground where single trees are drawn")
 

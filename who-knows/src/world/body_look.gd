@@ -88,12 +88,14 @@ static func mesh(body: SystemBody, detail: int) -> ArrayMesh:
 			colour = terrain.sea_colour_at_depth(terrain.sea_level - (h0 + h1 + h2) / 3.0)
 		elif not shares.is_empty():
 			# A snow world's at the forest ground's detail, the ground under
-			# its forests, the forests blended in at each corner.
+			# its forests, the forests blended in at each corner where that is
+			# a ground a forest covers (never rock, ice, a cone's or a stamp's).
 			colour = terrain.colour_at(mid, n.angle_to(mid), patch, forest_quad, NAN, false)
+			var tint := terrain.forest_may_cover
 			positions.append_array(PackedVector3Array([a, b, c]))
 			normals.append_array(PackedVector3Array([n, n, n]))
 			for k: int in corners:
-				var s := shares[k]
+				var s := shares[k] if tint else 0.0
 				colours.append(colour if s <= 0.0 else forest_colours[k] if s >= 1.0 \
 					else colour.lerp(forest_colours[k], s))
 			continue

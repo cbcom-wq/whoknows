@@ -484,6 +484,83 @@ func test_a_snow_worlds_far_chunks_blend_their_forests_per_vertex():
 			assert_eq(c.colours[v], c.colours[v + 1], "depth %d: one colour a triangle" % each[2])
 			assert_eq(c.colours[v], c.colours[v + 2], "depth %d: one colour a triangle" % each[2])
 
+## Where the firs hand over to the forest ground (depth 4, Task 15d fix round 1)
+## a chunk's per-vertex forest is the firs' own decision at its grid points:
+## whole at a grid point where ground_at, at the chunk's detail and the slope the
+## chunk lights it by, says forest; none where it says a ground a forest stands on
+## (snow, packed snow, dust). So the per-vertex sampling cannot drift from it.
+func test_a_depth_4_chunks_forest_is_the_firs_decision_at_its_grid_points():
+	var t := _kindl()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var q4 := TerrainChunkData.quad_m_of(t, depth)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var forest := 0
+	var open := 0
+	var chunks := 0
+	while chunks < 6:
+		var d := WorldTerrain._direction(rng)
+		if not t.in_forest(d, t.slope_at(d)):
+			continue
+		chunks += 1
+		var key := CubeSphere.key_for(d, depth)
+		var c := TerrainChunkData.build(t, key)
+		assert_eq(c._forest_shares.size(), c.grid.size(), "a share a grid point")
+		for j in N + 1:
+			for i in N + 1:
+				var k := j * (N + 1) + i
+				var at := TerrainChunkData.corner_dir(key, i, j)
+				var ground := t.ground_at(at, c.grid_normals[k].angle_to(at), q4)
+				var share := c._forest_shares[k]
+				if ground == &"forest":
+					forest += 1
+					assert_eq(share, 1.0, "forest at grid point %d of %s" % [k, key])
+				elif ground in [&"ground_low", &"ground_high", &"dust"]:
+					open += 1
+					assert_eq(share, 0.0, "open at grid point %d of %s" % [k, key])
+	gut.p("depth %d: %d grid points forest, %d open, all as ground_at" % [depth, forest, open])
+	assert_gt(forest, 50)
+	assert_gt(open, 50)
+
+## A far chunk never tints ice, rock or a cone's basalt with its forest (Task 15d
+## fix round 1): as ground_at puts them before the forest, a triangle of one of
+## them is that colour at all three corners, whatever the forest's share at them.
+## Over far chunks by Kindl's forests.
+func test_far_chunks_never_tint_ice_or_rock_with_forest():
+	var t := _kindl()
+	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var kept: Array[Color] = []
+	for key: StringName in [&"ice", &"rock", &"basalt"]:
+		for shade in SpacePalette.SHADES.size():
+			kept.append(SpacePalette.shade(p[key], shade))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 43
+	var by_forest := 0
+	var tinted := 0
+	var chunks := 0
+	var tries := 0
+	while chunks < 40 and tries < 4000:
+		tries += 1
+		var d := WorldTerrain._direction(rng)
+		if t.forest_share(d, 0.0, TerrainChunkData.quad_m_of(t, 3)) <= 0.0:
+			continue
+		chunks += 1
+		for depth in [2, 3]:
+			var c := TerrainChunkData.build(t, CubeSphere.key_for(d, depth))
+			var index := _grid_index_of_vertices(c)
+			for v in range(0, N * N * 6, 3):
+				if not (kept.has(c.colours[v]) or kept.has(c.colours[v + 1]) or kept.has(c.colours[v + 2])):
+					continue
+				if c._forest_shares[index[v]] + c._forest_shares[index[v + 1]] + c._forest_shares[index[v + 2]] > 0.0:
+					by_forest += 1
+				if c.colours[v] != c.colours[v + 1] or c.colours[v] != c.colours[v + 2]:
+					tinted += 1
+	gut.p("%d chunks: %d ice, rock or basalt triangles with a corner in forest, %d tinted" % [chunks, by_forest, tinted])
+	assert_gt(by_forest, 0, "ice or rock by a forest to look at")
+	assert_eq(tinted, 0, "ice and rock keep their own colour")
+
 ## Two neighbours lit smoothly light their shared edge alike: no seam between them.
 func test_smooth_neighbours_light_their_shared_edge_alike():
 	var t := _kindl()
