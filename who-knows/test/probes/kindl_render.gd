@@ -44,7 +44,7 @@ extends "res://test/probes/desert_render.gd"
 #   landing_water / landing_wall   at eye height on the landing (Task 9b), toward the nearest ice and toward
 #                    the highest wall within 1.5 km (Task 11b)
 #   lake_eye         at eye height on a seeded lake's shore, across the ice
-#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
+#   snow_stones / snow_shards   at eye height 8 m from the biggest capped stone and from the thickest clump of ice\n#                    shards within 1.5 km of the landing (Task 12)\n#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
 #                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
 #                    3 km off it
 
@@ -128,6 +128,7 @@ func _run() -> void:
 	await _from_kindl_land()
 	await _from_kindl_sites()
 	await _from_kindl_alpine()
+	await _from_kindl_cover()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -797,3 +798,60 @@ func _shot(shot_name: String) -> void:
 		shot_name, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off", _sci(env.fog_density),
 		1.0 - BodyLook.far_material().albedo_color.r,
 		env.tonemap_mode, _sky().sky_top_color.to_html(false), _sky().sky_horizon_color.to_html(false), env.ambient_light_energy])
+
+## Snow-capped stones and ice shards (Task 12): the chunk within 1.5 km of the landing with the most
+## capped stone, and the one with the most shards, each seen from 8 m at eye height.
+func _from_kindl_cover() -> void:
+	if not (_wanted("snow_stones") or _wanted("snow_shards")):
+		return
+	if not await _to_kindl_world():
+		return
+	var land := _place_dir(&"landing")
+	var t1 := _tangents(land)[0]
+	var t2 := land.cross(t1)
+	var depth := CubeSphere.depth_for(_terrain.radius)
+	var seen := {}
+	var best_stone := Vector3.ZERO
+	var best_size := 0.0
+	var best_shard := Vector3.ZERO
+	var best_shards := 0
+	for i in range(-30, 31):
+		for j in range(-30, 31):
+			var key := CubeSphere.key_for(_step(land, t1 * i + t2 * j, 50.0 * sqrt(float(i * i + j * j))), depth)
+			if seen.has(key):
+				continue
+			seen[key] = true
+			var cover := GroundCover.scatter(_terrain, key)
+			var centre := Vector3(TerrainChunkData.centre_of(_terrain, key))
+			var size := 0.0
+			var biggest := 0.0
+			var where := Vector3.ZERO
+			for b: Array in cover.boulders:
+				if CoverField.is_capped(b):
+					size += float(b[3])
+					if float(b[3]) > biggest:
+						biggest = float(b[3])
+						where = ((b[0] as Transform3D).origin + centre).normalized()
+			if size > best_size and biggest > 1.5 and biggest < 4.0:
+				best_size = size
+				best_stone = where
+			if cover.shards.size() > best_shards:
+				best_shards = cover.shards.size()
+				var sum := Vector3.ZERO
+				for s: Array in cover.shards:
+					sum += (s[0] as Transform3D).origin
+				best_shard = (sum / cover.shards.size() + centre).normalized()
+	for view: String in ["snow_stones", "snow_shards"]:
+		if not _wanted(view):
+			continue
+		var target := best_stone if view == "snow_stones" else best_shard
+		if target == Vector3.ZERO:
+			print("cover   %s: none found" % view)
+			continue
+		var way := _flat_to(target, _to_star())
+		var spot := _step(target, -way, 8.0)
+		print("cover   %s: %.0f m from the landing, %.1f m total capped / %d shards in its chunk" % [
+			view, target.angle_to(land) * _kindl.radius, best_size, best_shards])
+		var side := way.cross(spot).normalized()
+		# _eye_view puts the camera EYE_OFF to the side of the point it is given.
+		await _eye_view(view, _step(spot, -side, EYE_OFF), way, -6.0, 80.0)

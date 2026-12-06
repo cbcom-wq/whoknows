@@ -72,20 +72,49 @@ const BLADES := 6
 const BLADE_WIDTH := 0.07
 ## splitmix64's increment, as WorldSeed and AsteroidRecipe mix with it.
 const _GOLDEN := -7046029254386353131
+## On a snow world (the snow moon spec §7.3): this share of the stones are
+## capped with snow. A capped stone turns only about the local up, tilted at
+## most SNOW_TILT off it, so its cap (cap_mesh, drawn with the stone's own
+## transform) lies on its upward faces. A cap's faces are the stone's own whose
+## normal points up by at least CAP_FACING (the y of a unit normal), each lifted
+## CAP_LIFT of the stone's diameter off it.
+const SNOW_TILT := deg_to_rad(10.0)
+const CAP_SHARE := 0.7
+const CAP_FACING := 0.5
+const CAP_LIFT := 0.012
+## Ice shards, where a desert has grass (and instead of it): RockMesh's SHARD,
+## SHARD_SIZE metres across, SHARDS_PER_100M2 in a clump on snow (`ground_low`
+## and `dust`) under SHARD_SLOPE, leaning up to SHARD_LEAN off the up, SHARD_SUNK
+## of their size below the ground. In clumps of a noise of their own, as the grass.
+const SHARD_SIZE := Vector2(0.3, 1.2)
+const SHARDS_PER_100M2 := 3.0
+const SHARD_SLOPE := deg_to_rad(15.0)
+const SHARD_LEAN := deg_to_rad(20.0)
+const SHARD_SUNK := 0.3
+const SHARD_CLUMP := 0.35
+const SHARD_CLUMP_WAVE := 40.0
 
 ## [Transform3D relative to the chunk's centre, shape (RockMesh.Shape),
-## colour, diameter (metres)] per boulder.
+## colour, diameter (metres)] per boulder; on a snow world two more: capped
+## (bool) and the cap's colour, a `ground_low` shade.
 var boulders: Array = []
 ## [Transform3D relative to the chunk's centre, colour] per tuft: its basis
 ## turned about the local up and scaled by its height.
 var grass: Array = []
+## On a snow world, in the grass's place: [Transform3D, colour] per ice shard
+## (RockMesh.Shape.SHARD at its size). Not solid.
+var shards: Array = []
 
 static var _tuft: ArrayMesh
+static var _caps := {}
 
 ## The cover of finest chunk `key` on `terrain`'s world. `grid` is the chunk's
 ## own TerrainChunkData.grid when its builder has it, which saves the heights:
-## the cover is the same to the last bit either way.
-static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3Array()) -> GroundCover:
+## the cover is the same to the last bit either way. `solid_only` leaves out
+## what is not solid (the shards), for the chunk's collision: the stones are the
+## same either way, as they are rolled first.
+static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3Array(),
+		solid_only := false) -> GroundCover:
 	var cover := GroundCover.new()
 	var ground := _Ground.new(terrain, key, grid)
 	var rng := RandomNumberGenerator.new()
@@ -96,9 +125,12 @@ static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3A
 	var edge := CubeSphere.edge_m(terrain.radius, key.y)
 	var area := edge * edge
 	var desert := terrain.recipe.is_desert()
-	cover._boulders(terrain, ground, rng, area, desert)
+	var snow := terrain.recipe.archetype == WorldRecipe.Archetype.SNOW
+	cover._boulders(terrain, ground, rng, area, desert, snow)
 	if desert:
 		cover._grass(terrain, ground, rng, area)
+	elif snow and not solid_only:
+		cover._shards(terrain, ground, rng, area)
 	return cover
 
 ## Every boulder's detail-0 hull, relative to the chunk's centre, wound as
@@ -152,6 +184,44 @@ static func grass_mesh() -> ArrayMesh:
 	_tuft.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return _tuft
 
+## The snow cap for a stone of `shape` at diameter one, in white vertex colours
+## so the instance's colour tints it: the shape's detail-1 faces that look up
+## (normal y at least CAP_FACING), each lifted CAP_LIFT along its normal. Drawn
+## with the stone's own transform. Built once per shape; call it on the main
+## thread before any worker might.
+static func cap_mesh(shape: RockMesh.Shape) -> ArrayMesh:
+	if _caps.has(shape):
+		return _caps[shape]
+	var from: Array = RockMesh.mesh(shape, 1).surface_get_arrays(0)
+	var src: PackedVector3Array = from[Mesh.ARRAY_VERTEX]
+	var src_n: PackedVector3Array = from[Mesh.ARRAY_NORMAL]
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colours := PackedColorArray()
+	for k in range(0, src.size(), 3):
+		if src_n[k].y < CAP_FACING:
+			continue
+		for i in 3:
+			positions.append(src[k + i] + src_n[k + i] * CAP_LIFT)
+			normals.append(src_n[k + i])
+			colours.append(SpacePalette.UNTINTED)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colours
+	var cap := ArrayMesh.new()
+	cap.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_caps[shape] = cap
+	return cap
+
+## A basis whose y is the local `up`, turned about it by `spin` and then leaned
+## `lean` radians off it toward `way` (an angle about it).
+static func _standing(up: Vector3, spin: float, way: float, lean: float) -> Basis:
+	var across := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+	var upright := Basis(across, up, across.cross(up)).orthonormalized()
+	return Basis(up, spin) * upright * Basis(Vector3(cos(way), 0.0, sin(way)), lean)
+
 ## How many of something at `mean` a chunk: the whole part, and one more with
 ## the chance of its fraction.
 static func _count(rng: RandomNumberGenerator, mean: float) -> int:
@@ -181,9 +251,10 @@ static func cluster_at(terrain: WorldTerrain, noise: FastNoiseLite, dir: Vector3
 ## of its own place's over that: its ground's heart density (a desert's talus
 ## or dunes, or any other world's) times how far into a cluster it lies.
 func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float,
-		desert: bool) -> void:
+		desert: bool, snow := false) -> void:
 	var most := BOULDER_TALUS if desert else BOULDERS_PER_100M2
 	var base: Color = terrain.palette[&"boulder"]
+	var snow_base: Color = terrain.palette[&"ground_low"]
 	var noise := _cluster_noise(terrain)
 	var stamped := not terrain.stamps.is_empty()
 	# Off the lab's site by WorldPlan.LAB_CLEAR (the smaller WADIS spec §7),
@@ -204,6 +275,17 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 		var turn := Basis.from_euler(Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI)))
 		var shape := RockMesh.Shape.BOULDER if rng.randf() < ROUND_SHARE else RockMesh.Shape.SHARD
 		var shade := rng.randi_range(0, SpacePalette.SHADES.size() - 1)
+		# A snow world's more: whether it is capped, and how a capped one stands
+		# (rolled after the rest, so no other world's rolls move).
+		var capped := false
+		var spin := 0.0
+		var way := 0.0
+		var lean := 0.0
+		if snow:
+			capped = rng.randf() < CAP_SHARE
+			spin = rng.randf() * TAU
+			way = rng.randf() * TAU
+			lean = rng.randf() * SNOW_TILT
 		var dir := ground.direction(u, v)
 		# On a stamp's flat part (and its margin) nothing lies; every roll is
 		# already made, so the stones elsewhere are the same as ever.
@@ -219,16 +301,58 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 		var at := ground.at(u, v)
 		if at.slope > BOULDER_SLOPE:
 			continue
+		# None on a frozen stream or a lake (it is flat ground to the eye).
+		if snow and terrain.ground_at(at.out, at.slope) == &"ice":
+			continue
 		var s := size * lerpf(EDGE_SIZE, 1.0, m)
 		var diameter := lerpf(BOULDER_SIZE.x, BOULDER_SIZE.y, pow(s, lerpf(SKEW_RIM, SKEW_HEART, m)))
-		var basis := turn * Basis.from_scale(stretch * diameter)
+		var basis := (_standing(at.up, spin, way, lean) if capped else turn) * Basis.from_scale(stretch * diameter)
 		# Its lowest point BOULDER_SUNK of its diameter under the ground, along
 		# the local up.
 		var lo := INF
 		for p in RockMesh.cut_vertices(shape, 0):
 			lo = minf(lo, (basis * p).dot(at.up))
 		var origin := at.point + at.up * (-BOULDER_SUNK * diameter - lo)
-		boulders.append([Transform3D(basis, origin), shape, SpacePalette.shade(base, shade), diameter])
+		var stone := [Transform3D(basis, origin), shape, SpacePalette.shade(base, shade), diameter]
+		if snow:
+			stone.append(capped)
+			stone.append(SpacePalette.shade(snow_base, shade))
+		boulders.append(stone)
+
+## Ice shards on snow, in clumps where a slow noise is over 1 - 2 SHARD_CLUMP:
+## RockMesh's SHARD, tinted `grass`, leaning a little, part sunk.
+func _shards(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float) -> void:
+	var clumps := FastNoiseLite.new()
+	clumps.seed = WorldSeed.noise_seed(WorldSeed.sub(terrain.recipe.seed, &"shards"))
+	clumps.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	clumps.frequency = 1.0
+	clumps.fractal_type = FastNoiseLite.FRACTAL_NONE
+	var scale := terrain.radius / SHARD_CLUMP_WAVE
+	var base: Color = terrain.palette[&"grass"]
+	var stamped := not terrain.stamps.is_empty()
+	for n in _count(rng, area * SHARDS_PER_100M2 / 100.0):
+		var u := rng.randf()
+		var v := rng.randf()
+		var spin := rng.randf() * TAU
+		var way := rng.randf() * TAU
+		var lean := rng.randf() * SHARD_LEAN
+		var size := rng.randf_range(SHARD_SIZE.x, SHARD_SIZE.y)
+		var fat := rng.randf_range(0.6, 1.0)
+		var shade := rng.randi_range(0, SpacePalette.SHADES.size() - 1)
+		var dir := ground.direction(u, v)
+		if stamped and terrain.stamp_clear(dir):
+			continue
+		if clumps.get_noise_3dv(dir * scale) <= 1.0 - 2.0 * SHARD_CLUMP:
+			continue
+		var at := ground.at(u, v)
+		if at.slope > SHARD_SLOPE:
+			continue
+		var kind := terrain.ground_at(at.out, at.slope)
+		if kind != &"ground_low" and kind != &"dust":
+			continue
+		var basis := _standing(at.up, spin, way, lean) * Basis.from_scale(Vector3(0.7 * fat, 1.5, 0.45 * fat) * size)
+		var origin := at.point - at.up * (SHARD_SUNK * size)
+		shards.append([Transform3D(basis, origin), SpacePalette.shade(base, shade)])
 
 ## Tufts in clumps, where a slow noise is over 1 - 2 GRASS_CLUMP, on sand.
 func _grass(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float) -> void:

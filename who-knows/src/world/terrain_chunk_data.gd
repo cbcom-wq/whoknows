@@ -154,7 +154,7 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 		c._skirt(terrain, dirs, heights, k * (n + 1) + n, (k + 1) * (n + 1) + n, drop, patch)     # u = end
 	if p_key.y == CubeSphere.depth_for(terrain.radius) and not c.seabed_left_out:
 		# The finest chunks are what is solid: their boulders are too.
-		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid).boulder_faces())
+		c.faces.append_array(GroundCover.scatter(terrain, p_key, c.grid, true).boulder_faces())
 	if terrain.sea_level > -INF:
 		# Wet where the true ground is under the sea, or where the shape this
 		# chunk eases from is (_coarse_grid): the parent drew water there, and the

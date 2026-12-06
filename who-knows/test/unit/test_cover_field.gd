@@ -571,3 +571,94 @@ func test_stones_fade_by_size():
 		int(RockMesh.Shape.SHARD) * 2 + 1)
 	assert_eq(CoverField.tier_slot([Transform3D(), RockMesh.Shape.BOULDER, Color.WHITE, CoverField.BIG_STONE - 0.01]),
 		int(RockMesh.Shape.BOULDER) * 2)
+
+# --- Kindl's snow caps and ice shards (Task 12; the snow moon spec §7.3) ------
+
+## Kindl's blocks round its landing that hold capped stones: [terrain, body, data].
+func _kindl_block_data() -> Array:
+	var system := SystemRecipe.from_seed(1337)
+	var kindl := system.body(&"p3.m1")
+	var t := WorldTerrain.new(kindl.recipe)
+	var land := Vector3.ZERO
+	for p in system.places():
+		if p.id == &"landing" and p.body_id == kindl.id:
+			land = p.local_dir(0.0, 0.0, kindl.radius)
+	var t1 := land.cross(Vector3.UP if absf(land.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := land.cross(t1)
+	var depth := CubeSphere.depth_for(t.radius)
+	var seen := {}
+	for i in range(-6, 7):
+		for j in range(-6, 7):
+			var d := (land + (t1 * i + t2 * j) * (250.0 / t.radius)).normalized()
+			var block := _block_of(CubeSphere.key_for(d, depth))
+			if seen.has(block):
+				continue
+			seen[block] = true
+			var data := CoverField._build(block, t)
+			if not data.caps.is_empty():
+				return [t, kindl, data]
+	return []
+
+func test_a_kindl_block_has_cap_multimeshes():
+	var made := _kindl_block_data()
+	assert_false(made.is_empty(), "a block of capped stones near the landing")
+	var data: CoverField.BlockData = made[2]
+	var capped := 0
+	for which: int in data.caps:
+		var cap: Array = data.caps[which]
+		var stones: Array = data.boulders[which]
+		assert_gt(cap[0], 0)
+		assert_lte(cap[0], stones[0], "no more caps than stones in the tier")
+		assert_eq((cap[1] as PackedFloat32Array).size(), cap[0] * 16)
+		capped += cap[0]
+	assert_gt(capped, 0)
+	var shards := 0
+	for g: Array in data.grass:
+		assert_eq(g.size(), 4, "only ice shards on Kindl, flagged")
+		shards += g[1]
+	gut.p("%d capped stones, %d shards in the block" % [capped, shards])
+
+func test_the_cover_draws_caps_and_shards_with_the_stones_transforms():
+	var made := _kindl_block_data()
+	assert_false(made.is_empty())
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	var field := CoverField.new()
+	add_child_autofree(field)
+	field.setup(made[1], universe, made[0])
+	var data: CoverField.BlockData = made[2]
+	field._make_block(data)
+	var block: Node3D = field.get_child(0)
+	assert_true(block.is_in_group(Universe.EXTERIOR_SPACE), "outside, in the exterior space")
+	for which: int in data.caps:
+		var label := "%d_%d" % [which >> 1, which & 1]
+		var caps := block.get_node_or_null("Caps" + label) as MultiMeshInstance3D
+		var stones := block.get_node("Boulders" + label) as MultiMeshInstance3D
+		assert_not_null(caps, "caps in tier %s" % label)
+		assert_eq(caps.multimesh.mesh, GroundCover.cap_mesh((which >> 1) as RockMesh.Shape))
+		assert_eq(caps.multimesh.instance_count, data.caps[which][0])
+		assert_eq(caps.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		# Every cap sits where a stone does, the same transform.
+		var at := {}
+		for i in stones.multimesh.instance_count:
+			at[stones.multimesh.get_instance_transform(i)] = true
+		for i in caps.multimesh.instance_count:
+			assert_true(at.has(caps.multimesh.get_instance_transform(i)), "cap %d on a stone" % i)
+	# Shards go in with the tufts' nodes.
+	var key: Vector4i = data.key
+	field._grass[key] = data.grass
+	field._blocks[key] = block
+	field._make_grass(key)
+	var holder := block.get_node("Grass")
+	assert_gt(holder.get_child_count(), 0, "ice shards drawn")
+	for g in holder.get_children():
+		assert_eq(g.name.begins_with("Shards"), true)
+		assert_eq((g as MultiMeshInstance3D).multimesh.mesh, RockMesh.mesh(RockMesh.Shape.SHARD, 1))
+		assert_eq((g as MultiMeshInstance3D).visibility_range_end, CoverField.GRASS_REACH, "as far as grass")
+
+func test_a_desert_block_has_no_caps():
+	var t := _terrain()
+	var up := _up
+	var block := _block_of(CubeSphere.key_for(up, CubeSphere.depth_for(t.radius)))
+	var data := CoverField._build(block, t)
+	assert_true(data.caps.is_empty(), "caps only on snow")

@@ -158,6 +158,11 @@ class BlockData:
 	var centre: Vector3i
 	var half := 0.0
 	var boulders := {}
+	## On a snow world, the capped stones' caps, as `boulders` (same slots by
+	## tier, only the capped, in the cap colour): tier_slot -> [count, buffer].
+	var caps := {}
+	## Per finest chunk with any [step, count, buffer], and true after for ice
+	## shards (drawn as tufts, with the shard mesh).
 	var grass: Array = []
 
 func setup(p_body: SystemBody, p_universe: Universe, p_terrain: WorldTerrain) -> void:
@@ -168,6 +173,9 @@ func setup(p_body: SystemBody, p_universe: Universe, p_terrain: WorldTerrain) ->
 	# Built here, on the main thread: workers only pack buffers.
 	RockMesh.warm()
 	GroundCover.grass_mesh()
+	if terrain.recipe.archetype == WorldRecipe.Archetype.SNOW:
+		for shape in [RockMesh.Shape.BOULDER, RockMesh.Shape.SHARD]:
+			GroundCover.cap_mesh(shape)
 
 ## The blocks whose ground lies within `reach` of `local` (from the world's
 ## centre), nearest first: within sqrt(reach^2 - h^2) along the ground, h
@@ -465,9 +473,10 @@ static func _build(key: Vector4i, terrain: WorldTerrain) -> BlockData:
 	var covers: Array[GroundCover] = []
 	var steps: Array[Vector3] = []
 	var counts := {}
+	var cap_counts := {}
 	for k in finest_of(key):
 		var cover := GroundCover.scatter(terrain, k)
-		if cover.boulders.is_empty() and cover.grass.is_empty():
+		if cover.boulders.is_empty() and cover.grass.is_empty() and cover.shards.is_empty():
 			continue
 		var step := Vector3(TerrainChunkData.centre_of(terrain, k) - data.centre)
 		covers.append(cover)
@@ -475,16 +484,28 @@ static func _build(key: Vector4i, terrain: WorldTerrain) -> BlockData:
 		for b: Array in cover.boulders:
 			var slot_of := tier_slot(b)
 			counts[slot_of] = int(counts.get(slot_of, 0)) + 1
+			if is_capped(b):
+				cap_counts[slot_of] = int(cap_counts.get(slot_of, 0)) + 1
 		if not cover.grass.is_empty():
 			var buf := PackedFloat32Array()
 			buf.resize(cover.grass.size() * 16)
 			for i in cover.grass.size():
 				_put(buf, i, cover.grass[i][0], cover.grass[i][1])
 			data.grass.append([step, cover.grass.size(), buf])
+		if not cover.shards.is_empty():
+			# Ice shards are drawn as tufts are, each chunk's own, with their own mesh.
+			var buf := PackedFloat32Array()
+			buf.resize(cover.shards.size() * 16)
+			for i in cover.shards.size():
+				_put(buf, i, cover.shards[i][0], cover.shards[i][1])
+			data.grass.append([step, cover.shards.size(), buf, true])
 	for which: int in counts:
 		var buf := PackedFloat32Array()
 		buf.resize(int(counts[which]) * 16)
+		var cap_buf := PackedFloat32Array()
+		cap_buf.resize(int(cap_counts.get(which, 0)) * 16)
 		var slot := 0
+		var cap_slot := 0
 		for i in covers.size():
 			for b: Array in covers[i].boulders:
 				if tier_slot(b) != which:
@@ -493,8 +514,18 @@ static func _build(key: Vector4i, terrain: WorldTerrain) -> BlockData:
 				place.origin += steps[i]
 				_put(buf, slot, place, b[2])
 				slot += 1
+				if is_capped(b):
+					_put(cap_buf, cap_slot, place, b[5])
+					cap_slot += 1
 		data.boulders[which] = [slot, buf]
+		if cap_slot > 0:
+			data.caps[which] = [cap_slot, cap_buf]
 	return data
+
+## Whether boulder `b` (a GroundCover entry) wears a snow cap: on a snow world
+## the entry's capped flag; no other world's entries have one.
+static func is_capped(b: Array) -> bool:
+	return b.size() > 4 and bool(b[4])
 
 ## A scattered boulder's MultiMesh in its block: its shape * 2 plus its size
 ## tier (1 if BIG_STONE m across or more).
@@ -612,6 +643,31 @@ func _make_block(data: BlockData) -> void:
 		far.visibility_range_end = end
 		far.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		block.add_child(far)
+	# Snow caps (a snow world's): the cap mesh at the capped stones' own
+	# transforms, seen over the same distances, casting no shadow of their own.
+	for which: int in data.caps:
+		var entry: Array = data.caps[which]
+		var shape := which >> 1
+		var tier := which & 1
+		var end := data.half + tier_reach(tier)
+		var label := "%d_%d" % [shape, tier]
+		var c := _stones("Caps" + label, GroundCover.cap_mesh(shape as RockMesh.Shape), entry[0], entry[1], boulder_material(tier))
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c.visibility_range_end = minf(near, end)
+		c.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		block.add_child(c)
+		if end <= near:
+			continue
+		var far := MultiMeshInstance3D.new()
+		far.name = "FarCaps" + label
+		far.multimesh = c.multimesh
+		far.material_override = c.material_override
+		far.layers = c.layers
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		far.visibility_range_begin = near - SHADOW_OVERLAP
+		far.visibility_range_end = end
+		far.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		block.add_child(far)
 	block.add_to_group(Universe.EXTERIOR_SPACE)
 	add_child(block)
 	block.global_position = universe.to_engine(body.point.plus(Vector3(data.centre)))
@@ -626,7 +682,9 @@ func _make_grass(key: Vector4i) -> void:
 	var holder := Node3D.new()
 	holder.name = "Grass"
 	for entry: Array in _grass[key]:
-		var g := _stones("Tufts", GroundCover.grass_mesh(), entry[1], entry[2], grass_material())
+		var shard := entry.size() > 3
+		var g := _stones("Shards" if shard else "Tufts", RockMesh.mesh(RockMesh.Shape.SHARD, 1) if shard else GroundCover.grass_mesh(),
+			entry[1], entry[2], shadow_material() if shard else grass_material())
 		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.visibility_range_end = GRASS_REACH
 		g.visibility_range_end_margin = GRASS_FADE

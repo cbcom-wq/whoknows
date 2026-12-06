@@ -12,12 +12,15 @@ var _system: SystemRecipe
 ## mesas and towers, and its open dunes, live on inside the plan's kept discs.
 var _desert_t: WorldTerrain
 var _rolling_t: WorldTerrain
+## Kindl, WADIS's snow moon (SNOW).
+var _kindl_t: WorldTerrain
 
 func before_all():
 	# The boulders' shapes are read on workers: built here first.
 	RockMesh.warm()
 	GroundCover.grass_mesh()
 	_system = SystemRecipe.from_seed(1337)
+	_kindl_t = WorldTerrain.new(_system.body(&"p3.m1").recipe)
 	var desert := _system.body(&"p3").recipe
 	desert.planned = false
 	_desert_t = WorldTerrain.new(desert)
@@ -598,3 +601,143 @@ func test_a_cleared_chunk_is_solid_only_where_stones_are():
 		# The bare world's same chunk may carry stones; the stamped one never.
 		assert_true(GroundCover.scatter(t, key).boulders.is_empty(), "no stones inside the stamp")
 	assert_gt(inside, 0, "chunks inside the stamp")
+
+# --- Kindl's snow (the snow moon spec §7.3; Task 12) --------------------------
+
+## Every finest chunk's cover over `n` seeded keys on Kindl, with its key.
+func _kindl_covers(n: int, seed: int) -> Array:
+	var out: Array = []
+	for key in _keys(_kindl_t, n, seed, _any):
+		out.append([key, GroundCover.scatter(_kindl_t, key)])
+	return out
+
+## A cover's whole output as one digest: counts, transforms and colours to the bit.
+static func _digest(c: GroundCover) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(var_to_bytes([c.boulders, c.grass, c.shards]))
+	return ctx.finish().hex_encode()
+
+func test_capped_stones_stand_on_their_up_axis():
+	var capped := 0
+	var plain := 0
+	for entry in _kindl_covers(300, 31):
+		var centre := Vector3(TerrainChunkData.centre_of(_kindl_t, entry[0]))
+		for b: Array in (entry[1] as GroundCover).boulders:
+			assert_eq(b.size(), 6, "a snow stone has its flag and its cap's colour")
+			if not b[4]:
+				plain += 1
+				continue
+			capped += 1
+			var place: Transform3D = b[0]
+			var up := (place.origin + centre).normalized()
+			var lean := place.basis.y.normalized().angle_to(up)
+			assert_lte(lean, GroundCover.SNOW_TILT + deg_to_rad(0.5), "leans %.1f deg" % rad_to_deg(lean))
+	gut.p("%d capped, %d bare" % [capped, plain])
+	assert_gt(capped, 30)
+	assert_gt(plain, 5)
+	var share := float(capped) / float(capped + plain)
+	assert_between(share, GroundCover.CAP_SHARE - 0.15, GroundCover.CAP_SHARE + 0.15, "about CAP_SHARE are capped")
+
+func test_caps_are_ground_low_shades():
+	var snow := _shades(_kindl_t.palette[&"ground_low"])
+	var seen := 0
+	for entry in _kindl_covers(120, 32):
+		for b: Array in (entry[1] as GroundCover).boulders:
+			assert_has(snow, b[5], "a shade of the palette's ground_low")
+			seen += 1
+	assert_gt(seen, 0)
+
+func test_a_cap_is_a_flat_faceted_top_of_its_stone():
+	for shape in [RockMesh.Shape.BOULDER, RockMesh.Shape.SHARD]:
+		var cap := GroundCover.cap_mesh(shape)
+		var arrays := cap.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		assert_gt(verts.size(), 0, "a cap for shape %d" % shape)
+		assert_eq(verts.size() % 3, 0)
+		assert_lt(verts.size(), RockMesh.mesh(shape, 1).surface_get_array_len(0), "only the top of the stone")
+		var floor_y := INF
+		for n in normals:
+			assert_gte(n.y, GroundCover.CAP_FACING - 1e-4, "faces look up")
+		for v in verts:
+			floor_y = minf(floor_y, v.y)
+		assert_gt(floor_y, 0.0, "the cap is the upper half")
+		assert_same(GroundCover.cap_mesh(shape), cap, "built once")
+
+func test_ice_shards_on_kindl_never_on_a_desert():
+	var grass := _shades(_kindl_t.palette[&"grass"])
+	var count := 0
+	for entry in _kindl_covers(200, 33):
+		var cover: GroundCover = entry[1]
+		assert_eq(cover.grass.size(), 0, "ice shards instead of grass")
+		for s: Array in cover.shards:
+			assert_eq(s.size(), 2)
+			assert_has(grass, s[1], "a shade of the palette's grass")
+			var size := (s[0] as Transform3D).basis.get_scale()
+			assert_lte(minf(size.x, minf(size.y, size.z)), GroundCover.SHARD_SIZE.y * 1.5)
+			count += 1
+		assert_eq(GroundCover.scatter(_kindl_t, entry[0], PackedVector3Array(), true).shards.size(), 0, "none for the collision")
+	gut.p("%d shards over 200 chunks" % count)
+	assert_gt(count, 20)
+	for key in _keys(_desert_t, 40, 33, _open):
+		assert_eq(GroundCover.scatter(_desert_t, key).shards.size(), 0, "no shards on a desert")
+	for key in _keys(_rolling_t, 20, 33, _any):
+		assert_eq(GroundCover.scatter(_rolling_t, key).shards.size(), 0, "no shards on a rolling world")
+
+## The solid_only scatter holds the very same stones.
+func test_the_collisions_stones_are_the_covers_stones():
+	for entry in _kindl_covers(40, 34):
+		var solid := GroundCover.scatter(_kindl_t, entry[0], PackedVector3Array(), true)
+		assert_eq(solid.boulders, (entry[1] as GroundCover).boulders)
+
+func test_no_stones_or_shards_on_ice():
+	# Chunks that hold ice: those a stream or a lake crosses, found round the landing.
+	var land := Vector3.ZERO
+	for p in _system.places():
+		if p.id == &"landing" and p.body_id == &"p3.m1":
+			land = p.local_dir(0.0, 0.0, _kindl_t.radius)
+	assert_ne(land, Vector3.ZERO, "Kindl's landing")
+	var t1 := land.cross(Vector3.UP if absf(land.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := land.cross(t1)
+	var keys: Array[Vector4i] = []
+	for i in range(-25, 26):
+		for j in range(-25, 26):
+			var d := (land + (t1 * i + t2 * j) * (60.0 / _kindl_t.radius)).normalized()
+			if _kindl_t.ground_at(d, 0.0) == &"ice":
+				var key := CubeSphere.key_for(d, _finest(_kindl_t))
+				if not keys.has(key):
+					keys.append(key)
+	assert_gt(keys.size(), 3, "chunks with ice near the landing")
+	var stones := 0
+	for key in keys:
+		var cover := GroundCover.scatter(_kindl_t, key)
+		var centre := Vector3(TerrainChunkData.centre_of(_kindl_t, key))
+		for b: Array in cover.boulders:
+			var out := ((b[0] as Transform3D).origin + centre).normalized()
+			assert_ne(_kindl_t.ground_at(out, 0.0), &"ice", "a stone on ice at %s" % key)
+			stones += 1
+		for s: Array in cover.shards:
+			var out := ((s[0] as Transform3D).origin + centre).normalized()
+			assert_ne(_kindl_t.ground_at(out, 0.0), &"ice", "a shard on ice at %s" % key)
+	gut.p("%d stones in %d chunks with ice" % [stones, keys.size()])
+
+## A desert's cover is what it was before this task: a chunk of stones and tufts,
+## to the bit (its digest taken on the code before the snow was added).
+const DESERT_DIGEST := "41b32089bf3d01ebad9f0f7cc5dd0c76fb20197d22305df8268ab4e25e8bfd8c"
+
+func test_a_desert_chunks_cover_is_unchanged():
+	var key := _stony_talus_key(400, 1)
+	for k in _keys(_desert_t, 400, 1, _talus):
+		var c := GroundCover.scatter(_desert_t, k)
+		if c.boulders.size() > 0 and c.grass.size() > 0:
+			key = k
+			break
+	var c := GroundCover.scatter(_desert_t, key)
+	assert_gt(c.boulders.size(), 0)
+	assert_gt(c.grass.size(), 0)
+	for b: Array in c.boulders:
+		assert_eq(b.size(), 4, "a desert stone has its four fields")
+	assert_eq(c.shards.size(), 0)
+	gut.p("desert digest %s (%d stones, %d tufts)" % [_digest(c), c.boulders.size(), c.grass.size()])
+	assert_eq(_digest(c), DESERT_DIGEST)
