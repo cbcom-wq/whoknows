@@ -304,3 +304,24 @@ the `snow` palette's `fir` `16281e` (*starting*; the owner sees it at A), `fir_s
 - [ ] **Step 2: Run** `test_visual_style_rules.gd` (the sheet names what the code uses). Expected: PASS.
 - [ ] **Step 3: Checkpoint D.** Walk with the owner, or render for them, from the pad to the square, through the town and down the track into night, both states, with the final fps table.
 - [ ] **Step 4: Commit** `docs: Kerzental and Kindl's spruce as built`.
+
+### Task 6a: The forest belt and darker spruce (owner, Checkpoint A, 2026-12-11)
+
+At Checkpoint A the owner agreed to two changes: the spruce read sage-green at dusk (darken them toward black-green), and Kerzental's valley has only scattered stands on open snow, so the track crosses open fields instead of plunging into dense forest as in the concept. A forest belt is planted round the village and along the whole track.
+
+**Files:**
+- Modify: `who-knows/src/world/terrain_stamp.gd` (`Kind.FOREST`, appended after CLEAR), `who-knows/src/world/world_terrain.gd` (`may_be_forest`, `in_forest`/`_forest`, `_forest_share` honour FOREST stamps), `who-knows/src/world/system_design.gd` (loader `"forest"`; may overlap any stamp, as CLEAR)
+- Modify: `who-knows/data/systems/kesdra.json` (Kerzental's belt), `who-knows/src/world/space_palette.gd` (snow `fir`, `forest`)
+- Test: `who-knows/test/unit/test_terrain_stamps.gd`, `who-knows/test/unit/test_kindl.gd`
+
+**Interfaces:**
+- Produces: `TerrainStamp.Kind.FOREST`, JSON as CLEAR's (`at`, `radius`, `stretch`, `heading`; no `ground`). Inside its ellipse the forest's noise test passes (forest stands there whatever the noise says); every other forest rule still holds (slope under the forest slope, under the treeline, never on rock, ice, a stream's banks, a lake's shore, or any other stamp's flat or CLEAR). Changes no height. The far forest blend (`forest_share`) treats it as forest too, so the belt reads as a dark band from afar.
+- Belt stamps: `kerzental_belt` (a disc round the place, radius 450 m: the village floor's FLATTEN and the pads' CLEARs keep it off their own ground), and `kerzental_belt_<n>` (ellipses along the track as Task 5's `kerzental_track_<n>`, 60 m half wide, the same centres and headings).
+- Colours (*starting*, from renders): snow `fir` toward `0e1a14`, `forest` toward `0a120d`, so a spruce at dusk at 30 m reads black-green. `fir_snow` unchanged.
+
+- [ ] **Step 1: Write the failing tests:** `test_a_forest_stamp_plants_forest` (on Kindl, a FOREST disc where `may_be_forest` was false: inside, `in_forest` is true on gentle snow and `firs_of` returns firs; outside unchanged); `test_a_forest_stamp_keeps_other_rules` (no fir on ice or another stamp's flat inside it); `test_a_forest_stamp_changes_no_height`; `test_kerzental_is_ringed_by_forest` (at least 70% of gentle, non-ice sample points 160-400 m from the place, and within 40 m of the track's line from 50 m on, are `in_forest`).
+- [ ] **Step 2: Run** `test_terrain_stamps.gd` and `test_kindl.gd`. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement** `Kind.FOREST`, the belt stamps and the colours.
+- [ ] **Step 4: Run** `test_terrain_stamps.gd`, `test_kindl.gd`, `test_ground_cover.gd`, `test_cover_field.gd`, `test_terrain_golden.gd`, `test_visual_style_rules.gd`. Expected: PASS (known pre-existing failure `test_the_same_chunk_gives_the_same_cover` aside).
+- [ ] **Step 5: Re-render** Checkpoint A with `kerzental.gd` (every spot, the sweep) and `kindl_trip.gd` range route; every reading at least 80.
+- [ ] **Step 6: Commit** `feat(world): a forest belt round Kerzental, darker spruce`.
