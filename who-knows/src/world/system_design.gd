@@ -381,11 +381,15 @@ func _stamps(body_id: StringName, world_radius: float, errors: PackedStringArray
 	return out
 
 ## Two stamps keep apart or the earlier holds the later wholly inside its
-## `radius` (the plan's call 4); anything else is a problem.
+## `radius` (the plan's call 4); anything else is a problem. A CLEAR changes no
+## height, so it may overlap, enclose or sit inside any other stamp (a pad's
+## clearing round the pad, a forest track touching a village floor).
 func _overlap_problems(body_id: StringName, stamps: Array[TerrainStamp], world_radius: float,
 		out: PackedStringArray) -> void:
 	for i in stamps.size():
 		for j in range(i + 1, stamps.size()):
+			if stamps[i].kind == TerrainStamp.Kind.CLEAR or stamps[j].kind == TerrainStamp.Kind.CLEAR:
+				continue
 			if stamp_margin(stamps[i], stamps[j], world_radius) < 0.0:
 				out.append("%s: stamps %s and %s neither keep apart nor nest" % [body_id, stamps[i].id, stamps[j].id])
 

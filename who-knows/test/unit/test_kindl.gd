@@ -232,3 +232,151 @@ func test_kindl_has_forest_able_slope_within_300_m_of_the_landing():
 			if h < WorldTerrain.TREELINE and rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 5.0)) < 35.0:
 				rise = maxf(rise, h - floor_h)
 	assert_gte(rise, 40.0, "forest-able ground rises %.0f m within 300 m" % rise)
+
+# --- Kerzental: the village's site, pad and forest track (docs/superpowers/specs/2026-12-11-kindl-village-design.md §4, §6.6) ---
+
+## The village's centre, its pad (east, north of the place) and its track, as data/places/kerzental.json lays them out.
+const KERZENTAL_FLOOR := 141.0
+const FIR_OFF_PAD := 40.0
+const TRACK_HALF_WIDTH := 3.2
+
+func _kerzental_layout(place: PlaceDesign) -> Dictionary:
+	return place.layout()
+
+## The firs of the finest chunks the directions in `dirs` fall in, each as its direction from the world's centre.
+func _firs_round(terrain: WorldTerrain, dirs: Array[Vector3]) -> Array[Vector3]:
+	var depth := CubeSphere.depth_for(terrain.radius)
+	var keys := {}
+	for d in dirs:
+		keys[CubeSphere.key_for(d, depth)] = true
+	var out: Array[Vector3] = []
+	for key: Vector4i in keys:
+		var centre := TerrainChunkData.centre_of(terrain, key)
+		for f: Array in GroundCover.firs_of(terrain, key, GroundCover.FIR_SPACING, centre):
+			out.append((Vector3(centre) + (f[0] as Transform3D).origin).normalized())
+	return out
+
+func test_kerzental_stands_on_the_dusk_line():
+	var s := SystemRecipe.from_seed(1337)
+	var place := _kindl_place(s, &"kerzental")
+	assert_not_null(place)
+	if place == null:
+		return
+	assert_eq(place.name, "KERZENTAL")
+	var kindl := s.body(&"p3.m1")
+	var terrain := WorldTerrain.new(kindl.recipe)
+	var up := place.dir()
+	var eye := kindl.point.plus(up * (terrain.radius + terrain.height_at(up) + 1.6))
+	var sun := SkyGeometry.elevation_deg(up, s.body(&"star").point.minus(eye))
+	assert_between(sun, 0.0, 15.0, "sun %.2f" % sun)
+
+func test_kerzental_floor_is_gentle():
+	var s := SystemRecipe.from_seed(1337)
+	var place := _kindl_place(s, &"kerzental")
+	assert_not_null(place)
+	if place == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var worst := 0.0
+	for r in [0.0, 30.0, 60.0, 90.0, 120.0, 135.0]:
+		for a in 12:
+			var ang := TAU * float(a) / 12.0
+			var e: float = cos(ang) * r
+			var n: float = sin(ang) * r
+			var h := terrain.height_at(place.local_dir(e, n, terrain.radius))
+			var gx := terrain.height_at(place.local_dir(e + 20.0, n, terrain.radius)) - h
+			var gy := terrain.height_at(place.local_dir(e, n + 20.0, terrain.radius)) - h
+			worst = maxf(worst, rad_to_deg(atan(sqrt(gx * gx + gy * gy) / 20.0)))
+	assert_lt(worst, 8.0, "the steepest 20 m slope within 135 m is %.1f deg" % worst)
+
+func test_no_fir_on_kerzental_or_its_track():
+	var s := SystemRecipe.from_seed(1337)
+	var place := _kindl_place(s, &"kerzental")
+	assert_not_null(place)
+	if place == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var track: Dictionary = _kerzental_layout(place).get("track", {})
+	assert_false(track.is_empty(), "the layout records the track")
+	if track.is_empty():
+		return
+	# The place's disc: every fir round it is farther than the floor's radius.
+	var disc: Array[Vector3] = []
+	for r in [0.0, 40.0, 80.0, 120.0, 141.0, 160.0]:
+		for a in 16:
+			var ang := TAU * float(a) / 16.0
+			disc.append(place.local_dir(cos(ang) * r, sin(ang) * r, terrain.radius))
+	var seen := 0
+	for f in _firs_round(terrain, disc):
+		seen += 1
+		var metres := f.angle_to(place.dir()) * terrain.radius
+		assert_gte(metres, KERZENTAL_FLOOR, "a fir stands %.1f m from the place" % metres)
+	# The track's line, every 2 m, and the firs of the chunks along it.
+	var from: Array = track["from"]
+	var bearing := deg_to_rad(float(track["bearing"]))
+	var line: Array[Vector3] = []
+	var m := 0.0
+	while m <= float(track["length"]):
+		line.append(place.local_dir(float(from[0]) + sin(bearing) * m, float(from[1]) + cos(bearing) * m, terrain.radius))
+		m += 2.0
+	var along: Array[Vector3] = []
+	for k in range(0, line.size(), 10):
+		along.append(line[k])
+		for side in [-12.0, 12.0]:
+			var e: float = float(from[0]) + sin(bearing) * (k * 2.0) + cos(bearing) * side
+			var n: float = float(from[1]) + cos(bearing) * (k * 2.0) - sin(bearing) * side
+			along.append(place.local_dir(e, n, terrain.radius))
+	var nearest := INF
+	for f in _firs_round(terrain, along):
+		seen += 1
+		for p in line:
+			nearest = minf(nearest, f.angle_to(p) * terrain.radius)
+	assert_gt(seen, 0, "firs stand round the place and the track at all")
+	assert_gte(nearest, TRACK_HALF_WIDTH, "the nearest fir stands %.1f m from the track's line" % nearest)
+
+func test_firs_keep_40_m_off_the_pads():
+	var s := SystemRecipe.from_seed(1337)
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var pads := {}
+	var landing := _kindl_place(s, &"landing")
+	var place := _kindl_place(s, &"kerzental")
+	assert_not_null(landing)
+	assert_not_null(place)
+	if landing == null or place == null:
+		return
+	pads["landing"] = [landing.dir(), 60.0]
+	var at: Array = place.layout().get("pad", {}).get("at", [0.0, -236.0])
+	pads["kerzental"] = [place.local_dir(float(at[0]), float(at[1]), terrain.radius), float(place.layout().get("pad", {}).get("radius", 26.0))]
+	for id: String in pads:
+		var centre: Vector3 = pads[id][0]
+		var radius: float = pads[id][1]
+		var round_it: Array[Vector3] = []
+		var f := SystemDesign.frame_at(centre, 0.0)
+		for r in [0.0, radius, radius + 20.0, radius + FIR_OFF_PAD, radius + FIR_OFF_PAD + 10.0]:
+			for a in 24:
+				var ang := TAU * float(a) / 24.0
+				round_it.append((centre + (f.x * cos(ang) + f.z * sin(ang)) * r / terrain.radius).normalized())
+		var nearest := INF
+		for fir in _firs_round(terrain, round_it):
+			nearest = minf(nearest, fir.angle_to(centre) * terrain.radius)
+		assert_gte(nearest, radius + FIR_OFF_PAD, "%s: the nearest fir stands %.1f m from its pad's centre" % [id, nearest])
+
+func test_kerzentals_clear_stamps_load_from_the_real_design():
+	var s := SystemRecipe.from_seed(1337)
+	var design := SystemDesign.for_seed(1337)
+	assert_true(design.problems(s).is_empty(), str(design.problems(s)))
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var by_id := {}
+	for st in s.body(&"p3.m1").recipe.stamps:
+		by_id[st.id] = st
+	for id in [&"kerzental_pad_clear", &"landing_clear", &"kerzental_track_0"]:
+		assert_true(by_id.has(id), str(id))
+		if by_id.has(id):
+			assert_eq((by_id[id] as TerrainStamp).kind, TerrainStamp.Kind.CLEAR, str(id))
+	if not by_id.has(&"kerzental_track_0"):
+		return
+	var t: TerrainStamp = by_id[&"kerzental_track_0"]
+	assert_almost_eq(t.stretch, 50.0 / 4.0, 0.01)
+	assert_almost_eq(t.heading, 60.0, 1e-4)
+	assert_eq(t.ground, &"track")
+	assert_almost_eq(t.radius, 50.0, 1e-4)

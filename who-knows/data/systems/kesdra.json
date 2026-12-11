@@ -29,11 +29,46 @@
 			"pin": {"lat": -1.92, "lon": 153.64, "distance": 180000},
 			"places": [
 				{"id": "landing", "name": "KINDL LANDING", "lat": -5.342, "lon": -50.959, "heading": 0, "beacon": true},
-				{"id": "lake", "name": "FROZEN LAKE", "lat": -0.35707, "lon": -38.17237, "heading": 0}
+				{"id": "lake", "name": "FROZEN LAKE", "lat": -0.35707, "lon": -38.17237, "heading": 0},
+				{"id": "kerzental", "name": "KERZENTAL", "lat": 61.233, "lon": -37.358, "heading": -5, "beacon": true}
 			],
 			"stamps": [
 				{"id": "landing_ground", "kind": "flatten", "place": "landing", "at": [0, 0], "radius": 60, "edge": 40},
-				{"id": "lake_shore", "kind": "flatten", "place": "lake", "at": [0, 0], "radius": 20, "edge": 10, "keep": 0.95}
+				{"id": "lake_shore", "kind": "flatten", "place": "lake", "at": [0, 0], "radius": 20, "edge": 10, "keep": 0.95},
+				{"id": "kerzental_floor", "kind": "flatten", "place": "kerzental", "at": [0, 0], "radius": 141, "edge": 60, "keep": 0.3},
+				{"id": "kerzental_pad_clear", "kind": "clear", "place": "kerzental", "at": [-181, -152], "radius": 66},
+				{"id": "kerzental_pad", "kind": "flatten", "place": "kerzental", "at": [-181, -152], "radius": 26, "edge": 4, "raise": 0.15, "ground": "pad"},
+				{"id": "landing_clear", "kind": "clear", "place": "landing", "at": [0, 0], "radius": 100},
+				{"id": "kerzental_track_0", "kind": "clear", "place": "kerzental", "at": [122.0, 75.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_1", "kind": "clear", "place": "kerzental", "at": [173.9, 105.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_2", "kind": "clear", "place": "kerzental", "at": [225.9, 135.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_3", "kind": "clear", "place": "kerzental", "at": [277.9, 165.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_4", "kind": "clear", "place": "kerzental", "at": [329.8, 195.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_5", "kind": "clear", "place": "kerzental", "at": [381.8, 225.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_6", "kind": "clear", "place": "kerzental", "at": [433.7, 255.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_7", "kind": "clear", "place": "kerzental", "at": [485.7, 285.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_8", "kind": "clear", "place": "kerzental", "at": [537.7, 315.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_9", "kind": "clear", "place": "kerzental", "at": [589.6, 345.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_10", "kind": "clear", "place": "kerzental", "at": [641.6, 375.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_11", "kind": "clear", "place": "kerzental", "at": [693.6, 405.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_12", "kind": "clear", "place": "kerzental", "at": [745.5, 435.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_13", "kind": "clear", "place": "kerzental", "at": [797.5, 465.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_14", "kind": "clear", "place": "kerzental", "at": [849.4, 495.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_15", "kind": "clear", "place": "kerzental", "at": [901.4, 525.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_16", "kind": "clear", "place": "kerzental", "at": [953.4, 555.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_17", "kind": "clear", "place": "kerzental", "at": [1005.3, 585.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_18", "kind": "clear", "place": "kerzental", "at": [1057.3, 615.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_19", "kind": "clear", "place": "kerzental", "at": [1109.2, 645.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_20", "kind": "clear", "place": "kerzental", "at": [1161.2, 675.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_21", "kind": "clear", "place": "kerzental", "at": [1213.2, 705.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_22", "kind": "clear", "place": "kerzental", "at": [1265.1, 735.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_23", "kind": "clear", "place": "kerzental", "at": [1317.1, 765.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_24", "kind": "clear", "place": "kerzental", "at": [1369.1, 795.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_25", "kind": "clear", "place": "kerzental", "at": [1421.0, 825.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_26", "kind": "clear", "place": "kerzental", "at": [1473.0, 855.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_27", "kind": "clear", "place": "kerzental", "at": [1524.9, 885.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_28", "kind": "clear", "place": "kerzental", "at": [1576.9, 915.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"},
+				{"id": "kerzental_track_29", "kind": "clear", "place": "kerzental", "at": [1628.9, 945.0], "radius": 50, "stretch": 12.5, "heading": 60, "ground": "track"}
 			]
 		}
 	}

@@ -203,6 +203,39 @@ func test_the_margin_between_two_stamps() -> void:
 	c.centre = SystemDesign.dir_of(0.0, rad_to_deg(110.0 / world))
 	assert_lt(SystemDesign.stamp_margin(b, c, world), 0.0, "overlapping")
 
+## A CLEAR changes no height, so it may overlap or enclose any stamp (Kerzental's pad clearing,
+## its track against the village floor); two stamps that change the ground still may not.
+func test_a_clear_may_overlap_any_stamp() -> void:
+	var world := 7000.0
+	var floor_stamp := TerrainStamp.new()
+	floor_stamp.id = &"floor"
+	floor_stamp.radius = 141.0
+	floor_stamp.edge = 60.0
+	floor_stamp.centre = SystemDesign.dir_of(0.0, 0.0)
+	var pad := TerrainStamp.new()
+	pad.id = &"pad"
+	pad.radius = 26.0
+	pad.edge = 4.0
+	pad.centre = SystemDesign.dir_of(0.0, rad_to_deg(236.0 / world))
+	var clear := TerrainStamp.new()
+	clear.id = &"pad_clear"
+	clear.kind = TerrainStamp.Kind.CLEAR
+	clear.radius = 66.0
+	clear.centre = pad.centre
+	var d := SystemDesign.new()
+	var bad := PackedStringArray()
+	var both: Array[TerrainStamp] = [floor_stamp, clear, pad]
+	d._overlap_problems(&"x", both, world, bad)
+	assert_eq(bad, PackedStringArray(), "a clear round a pad overlaps the floor's blend and encloses the pad")
+	var near_pad := TerrainStamp.new()
+	near_pad.id = &"near"
+	near_pad.radius = 26.0
+	near_pad.edge = 4.0
+	near_pad.centre = SystemDesign.dir_of(0.0, rad_to_deg(220.0 / world))
+	var clash: Array[TerrainStamp] = [floor_stamp, near_pad]
+	d._overlap_problems(&"x", clash, world, bad)
+	assert_eq(bad.size(), 1, "two flattens that overlap are still a problem: %s" % str(bad))
+
 func test_a_malformed_file_is_null_and_an_error() -> void:
 	var file := FileAccess.open(TEST_FILE, FileAccess.WRITE)
 	file.store_string("{ not json")
@@ -263,8 +296,9 @@ func test_no_design_no_change() -> void:
 		assert_eq(other.recipe.kind, b.recipe.kind)
 		# Only p3 and Kindl have the design's stamps: p3's oasis floor, its pool bank, its pad, its pool,
 		# the ledge, and a stamp under each of the five compounds and three gardens (Rework 1); Kindl's
-		# landing flat and lake shore (the snow moon spec §7.1).
-		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 2}.get(b.id, 0), "%s's stamps" % b.id)
+		# landing flat and lake shore (the snow moon spec §7.1), Kerzental's floor, pad, the pad's and the landing's
+		# clearings and its 30 track stretches (the Kindl village plan, Task 5).
+		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 36}.get(b.id, 0), "%s's stamps" % b.id)
 
 func test_the_kesdra_tweak_pins_what_p3_rolls() -> void:
 	var p3 := SystemRecipe.from_seed(1337, false).body(&"p3").recipe

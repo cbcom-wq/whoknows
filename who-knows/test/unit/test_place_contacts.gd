@@ -105,3 +105,27 @@ func test_no_beacon_without_one() -> void:
 	assert_eq(system.places().filter(func(p): return p.generated_layout.is_empty()).size(), 1, "the one designed place; wild oases and groves are generated")
 	var none := PlaceContacts.new(system)
 	assert_eq(none.contacts(system.body(planet.id).point, 1.0e9, 0.0).size(), 0)
+
+func test_kerzental_has_a_beacon() -> void:
+	var place: PlaceDesign = null
+	for p in _system.places():
+		if p.id == &"kerzental":
+			place = p
+	assert_not_null(place)
+	if place == null:
+		return
+	assert_true(place.beacon)
+	var kindl := _system.body(&"p3.m1")
+	var c := _contacts.contact(PlaceContacts.id_of(place), kindl.point, 0.0)
+	assert_not_null(c)
+	if c == null:
+		return
+	assert_eq(c.label, "KERZENTAL")
+	assert_eq(c.precision, Contact.EXACT)
+	var terrain := WorldTerrain.new(kindl.recipe)
+	var ground := kindl.point.plus(place.dir() * (kindl.radius + terrain.height_at(place.dir())))
+	assert_lt(absf(c.point.minus(ground).length() - 2.0), 3.0, "within 3 m of the ground")
+	var labels := []
+	for k in _contacts.contacts(kindl.point, 100.0, 0.0):
+		labels.append(k.label)
+	assert_true(labels.has("KERZENTAL"), str(labels))
