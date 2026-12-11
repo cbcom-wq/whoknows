@@ -804,8 +804,8 @@ will add to them).
   vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and paints nothing, and
   once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
   flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
-  checks it). The far mesh keeps `BodyLook.material(false)`. A test pins it as the only exterior
-  shader (§5).
+  checks it). The far mesh keeps `BodyLook.material(false)`. A test holds every exterior shader to
+  the sheet that allows it (§5, §8.1); this one is allowed here, for every world.
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the

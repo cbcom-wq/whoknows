@@ -6,6 +6,12 @@ own style). Kindl is **being built on branch `snow-moon`**
 `docs/superpowers/plans/2026-11-30-kindl.md`). This sheet records what the owner has settled; the
 plan's last task writes the built rules here (the snow, Kindl's light, far worlds through air),
 with what the owner approves from renders.
+**When `snow-moon` merges** (it was branched before the split and writes into the old §3.9 of
+the guide), resolve `docs/design/visual-style.md` by moving its additions, not keeping them in
+§3.9: *The snow* and *Kindl's light* come here; *Far worlds through air* and the owner's
+2026-12-06 rule that distant ground is smooth-shaded on every world go to the guide's §8.2; its
+§7 look-test entry is dropped, since *Tried and rejected* below records it. The snow-moon spec's
+own `§3.9` pointers then mean this sheet or §8.2.
 **Section signs** (§) here are the style guide's (`docs/design/visual-style.md`), unless they name
 another document. The guide's §0 binds here as everywhere.
 
