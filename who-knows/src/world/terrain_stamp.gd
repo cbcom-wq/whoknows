@@ -11,7 +11,10 @@ extends RefCounted
 ## Two stamps on a body either keep apart (blend edges included) or one lies
 ## wholly inside the other's flat part; they apply in order, outer first.
 
-enum Kind { FLATTEN, BASIN, MESA }
+## A CLEAR changes no height: it keeps ground cover (firs, stones) off its ellipse
+## and paints its `ground` (a forest track, a clearing round a landing pad). It is
+## shaped as a stretched MESA's flat part, with no wobble.
+enum Kind { FLATTEN, BASIN, MESA, CLEAR }
 
 ## Ground cover is cleared this far past a stamp's flat part or rim (m).
 const CLEAR_MARGIN := 2.0
@@ -83,6 +86,8 @@ func reach() -> float:
 		return radius if is_round() else radius * (1.0 + wobble)
 	if kind == Kind.MESA and not is_round():
 		return radius * (1.0 + wobble) + edge
+	if kind == Kind.CLEAR:
+		return radius
 	return radius + edge
 
 ## Whether this stamp's flat part (a BASIN's rim) is a disc of `radius` (every
@@ -128,7 +133,7 @@ func flat_radius(dir: Vector3) -> float:
 
 ## Whether the terrain finds this stamp a level (a FLATTEN or a MESA).
 func has_level() -> bool:
-	return kind != Kind.BASIN
+	return kind != Kind.BASIN and kind != Kind.CLEAR
 
 ## A FLATTEN's pull toward its level at `m` metres from the centre: 1 within
 ## `radius`, easing to 0 over `edge`.

@@ -44,7 +44,7 @@ const PLAN_RANGES := {"sea": Vector2(0.0, 0.25), "seas": Vector2(0.0, 2.0), "mou
 	"open": Vector2(0.0, 0.5)}
 ## A stamp's kind as the file spells it.
 const KINDS := {"flatten": TerrainStamp.Kind.FLATTEN, "basin": TerrainStamp.Kind.BASIN,
-	"mesa": TerrainStamp.Kind.MESA}
+	"mesa": TerrainStamp.Kind.MESA, "clear": TerrainStamp.Kind.CLEAR}
 
 ## Every design in DIR by seed, filled on the first for_seed call (SystemRecipe
 ## makes the starting system on the main thread before any worker); workers
@@ -368,7 +368,10 @@ func _stamps(body_id: StringName, world_radius: float, errors: PackedStringArray
 		if s.stretch < 1.0 or s.wobble < 0.0 or s.wobble >= 0.5:
 			errors.append("%s: stamp %s needs a stretch of 1 or more and a wobble from 0 to under 0.5" % [body_id, s.id])
 			bad = true
-		elif s.kind != TerrainStamp.Kind.MESA and (s.stretch != 1.0 or s.wobble != 0.0):
+		elif s.kind == TerrainStamp.Kind.CLEAR and s.wobble != 0.0:
+			errors.append("%s: a clear takes a stretch but no wobble (%s)" % [body_id, s.id])
+			bad = true
+		elif s.kind != TerrainStamp.Kind.MESA and s.kind != TerrainStamp.Kind.CLEAR and (s.stretch != 1.0 or s.wobble != 0.0):
 			errors.append("%s: only a mesa takes a stretch or a wobble (%s)" % [body_id, s.id])
 			bad = true
 		if not bad and not s.is_round():

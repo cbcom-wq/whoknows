@@ -954,7 +954,7 @@ func height_at(dir: Vector3, quad_m := 0.0) -> float:
 					var w := s.fall(m, d)
 					if w > 0.0:
 						h = lerpf(h, s.level + s.height, w)
-				else:
+				elif s.kind == TerrainStamp.Kind.BASIN:
 					h -= s.dig(m, d)
 		first = end
 	return h
@@ -989,6 +989,8 @@ func _stamp_ground(d: Vector3) -> StringName:
 				if d.dot(stamps[i].centre) < _stamp_cos[i]:
 					continue
 				var s := stamps[i]
+				if s.kind == TerrainStamp.Kind.CLEAR and s.ground == &"":
+					continue
 				if s.metres_from(d, radius) <= s.flat_radius(d):
 					found = s.ground
 		first = end
