@@ -604,6 +604,14 @@ ground, the valley 103, the range 81.5 (the thinnest route, a sub-80 reading is 
 forested valley 98. Before look D and the smooth far ground the seated readings ran 105 to 184 and the trip and lap legs
 86 to 97.
 
+After the final review's fix wave (2026-12-10: cover and root jobs reuse their terrains, far chunks keep each point's
+forest ground from its height, no blowing snow), one Godot on the GTX 960: the range route alone 85.7, 87.3 and 81.1
+(the same code before the wave, five runs: 49.2, 66.7, 81.8, 81.7, 86.2; the first two with the machine busy, so the
+wave's gain is inside the spread); the trip from under Kindl 379 s, 90.1 fps at the least, its crossings' worst frame
+15.5 ms out of WADIS's well and 17.4 ms into Kindl's (a first run, 91.7 and an 89.7 ms GPU frame on the way in, did
+not repeat); back 373 s, 112.8 fps, crossings 32.6 ms (a first run's 69 fps with GPU-side hitches did not repeat, and
+the code before the wave read 84); seated on Wadoo's pad with Kindl in the sky, 125 fps.
+
 ## 12. Documents to update in the same branch
 
 - `docs/design/visual-style.md` §3.9: *The snow* (with the golden sun, WADIS-shine and the
