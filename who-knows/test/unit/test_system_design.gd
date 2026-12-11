@@ -261,9 +261,10 @@ func test_no_design_no_change() -> void:
 			assert_eq(other.recipe.get(field), b.recipe.get(field), "%s's %s" % [b.id, field])
 		assert_eq(other.recipe.seed, b.recipe.seed)
 		assert_eq(other.recipe.kind, b.recipe.kind)
-		# Only p3 has the design's stamps (the oasis floor, its pool bank, its pad, its pool, the ledge, and
-		# a stamp under each of the five compounds and three gardens: Rework 1).
-		assert_eq(other.recipe.stamps.size(), 14 if b.id == &"p3" else 0, "%s's stamps" % b.id)
+		# Only p3 and Kindl have the design's stamps: p3's oasis floor, its pool bank, its pad, its pool,
+		# the ledge, and a stamp under each of the five compounds and three gardens (Rework 1); Kindl's
+		# landing flat and lake shore (the snow moon spec §7.1).
+		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 2}.get(b.id, 0), "%s's stamps" % b.id)
 
 func test_the_kesdra_tweak_pins_what_p3_rolls() -> void:
 	var p3 := SystemRecipe.from_seed(1337, false).body(&"p3").recipe

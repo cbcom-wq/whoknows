@@ -12,9 +12,11 @@ extends GPUParticles3D
 ## Universe.EXTERIOR_SPACE whose parent never moves, with local_coords, so the
 ## shift carries the node and its live flakes together. It is NOT in
 ## Universe.HOLDS_SHIFT (an emitter that never stops would hold the origin
-## back). The node is put onto the focus only the first time, or once the
-## focus is FALL_RECENTRE off; the box the flakes are born in, set relative to
-## the node, follows the eye.
+## back). The node is put onto the focus, stood to the up there, only the first
+## time, once the focus is FALL_RECENTRE off, or once the up under the focus has
+## turned FALL_TILT from the node's (each such re-placement restarts the
+## flakes); the box the flakes are born in, set relative to the node, follows
+## the eye.
 ##
 ## Transparent and close to the camera (style guide §2.6): FALL_AMOUNT small
 ## quads, faded out within FADE_WHOLE of the eye. Their one colour is the snow
@@ -122,7 +124,7 @@ static func _standing(up: Vector3) -> Basis:
 	var x := ref.cross(up).normalized()
 	return Basis(x, up, x.cross(up).normalized())
 
-## Lays the box on`focus` (engine space), the flakes falling along `-up`,
+## Lays the box on `focus` (engine space), the flakes falling along `-up`,
 ## leaning along the wind there, less toward the wind axis's poles where the
 ## wind's way spins round the pole (WorldTerrain.pole_fade): there they fall
 ## straight down.
@@ -188,8 +190,10 @@ static func _fade() -> CurveTexture:
 ## hard square.
 static func _soft_dot() -> GradientTexture2D:
 	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
+	var clear := SpacePalette.UNTINTED
+	clear.a = 0.0
+	g.set_color(0, SpacePalette.UNTINTED)
+	g.set_color(1, clear)
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
 	tex.fill = GradientTexture2D.FILL_RADIAL

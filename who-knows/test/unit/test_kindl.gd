@@ -99,6 +99,18 @@ func test_the_snow_palette_has_its_keys_and_is_held_under_white():
 	var c: Color = p[&"ground_low"]
 	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)
 
+## Task 11b's tuning, pinned: the snow's low ground under white (max channel under 0.8, so the shade
+## and the light still read on it), the drifts' lee dust left out where a coarse chunk's quads are
+## wider than its face (SNOW_BAND_QUADS, over today's BAND_QUADS: no stripes on far lit slopes), and
+## the drifts 9 m swells 60 m apart (6 m / 80 m read as nothing at eye height).
+func test_the_snow_tuning_holds():
+	var c: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"ground_low"]
+	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8, "ground_low under white")
+	assert_eq(WorldTerrain.SNOW_BAND_QUADS, 6.0)
+	assert_gt(WorldTerrain.SNOW_BAND_QUADS, WorldTerrain.BAND_QUADS)
+	assert_eq(WorldTerrain.SNOW_DRIFT_HEIGHT, 9.0)
+	assert_eq(WorldTerrain.SNOW_DRIFT_WAVE, 60.0)
+
 ## The forest's own ground, drawn only from afar, reads as a dark band against the snow (Task 15d,
 ## the owner on 2026-12-06): darker than the sage it was (3a4640, Task 13), and green-black like the
 ## firs, darker than one lit fir's `fir` (a forest seen from afar is its trees and their shade: the

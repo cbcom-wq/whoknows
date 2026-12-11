@@ -499,12 +499,17 @@ func test_a_depth_4_chunks_forest_is_the_firs_decision_at_its_grid_points():
 	rng.seed = 41
 	var forest := 0
 	var open := 0
-	var chunks := 0
-	while chunks < 6:
+	var bare := {&"ice": 0, &"rock": 0, &"basalt": 0}
+	# Six chunks centred on firs, then two on ice and two on rock, which the forest never covers.
+	var wanted := {&"forest": 6, &"ice": 2, &"rock": 2}
+	var tries := 0
+	while wanted.values().max() > 0 and tries < 200000:
+		tries += 1
 		var d := WorldTerrain._direction(rng)
-		if not t.in_forest(d, t.slope_at(d)):
+		var kind := &"forest" if t.in_forest(d, t.slope_at(d)) else t.ground_at(d, t.slope_at(d), q4)
+		if int(wanted.get(kind, 0)) <= 0:
 			continue
-		chunks += 1
+		wanted[kind] -= 1
 		var key := CubeSphere.key_for(d, depth)
 		var c := TerrainChunkData.build(t, key)
 		assert_eq(c._forest_shares.size(), c.grid.size(), "a share a grid point")
@@ -520,9 +525,22 @@ func test_a_depth_4_chunks_forest_is_the_firs_decision_at_its_grid_points():
 				elif ground in [&"ground_low", &"ground_high", &"dust"]:
 					open += 1
 					assert_eq(share, 0.0, "open at grid point %d of %s" % [k, key])
-	gut.p("depth %d: %d grid points forest, %d open, all as ground_at" % [depth, forest, open])
+				elif bare.has(ground):
+					# Ice, rock and a cone come before the forest in ground_at (and a far chunk never
+					# tints them: test_far_chunks_never_tint_ice_or_rock_with_forest). The share is
+					# still the firs' decision there: never on rock (steeper than FOREST_SLOPE) or a
+					# cone; on a coarse chunk's widened ice (SNOW_ICE_WIDEN) it may be whole.
+					bare[ground] += 1
+					var near := t._forest(at.normalized(), c.grid_normals[k].angle_to(at), q4)
+					assert_eq(share, 1.0 if near else 0.0, "%s at grid point %d of %s" % [ground, k, key])
+					if ground != &"ice":
+						assert_eq(share, 0.0, "no forest on %s at grid point %d of %s" % [ground, k, key])
+	gut.p("depth %d: %d grid points forest, %d open, %s bare, all as ground_at" % [depth, forest, open, bare])
+	assert_eq(wanted.values().max(), 0, "chunks found on firs, ice and rock")
 	assert_gt(forest, 50)
 	assert_gt(open, 50)
+	assert_gt(bare[&"ice"], 0, "ice points")
+	assert_gt(bare[&"rock"], 0, "rock points")
 
 ## A far chunk never tints ice, rock or a cone's basalt with its forest (Task 15d
 ## fix round 1): as ground_at puts them before the forest, a triangle of one of

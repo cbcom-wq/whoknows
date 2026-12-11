@@ -727,12 +727,13 @@ func test_no_stones_or_shards_on_ice():
 const DESERT_DIGEST := "41b32089bf3d01ebad9f0f7cc5dd0c76fb20197d22305df8268ab4e25e8bfd8c"
 
 func test_a_desert_chunks_cover_is_unchanged():
-	var key := _stony_talus_key(400, 1)
+	var key := Vector4i(-1, -1, -1, -1)
 	for k in _keys(_desert_t, 400, 1, _talus):
 		var c := GroundCover.scatter(_desert_t, k)
 		if c.boulders.size() > 0 and c.grass.size() > 0:
 			key = k
 			break
+	assert_ne(key, Vector4i(-1, -1, -1, -1), "a talus chunk with stones and tufts")
 	var c := GroundCover.scatter(_desert_t, key)
 	assert_gt(c.boulders.size(), 0)
 	assert_gt(c.grass.size(), 0)

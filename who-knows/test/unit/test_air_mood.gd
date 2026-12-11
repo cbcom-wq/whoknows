@@ -448,7 +448,9 @@ func test_other_worlds_keep_todays_air():
 				assert_almost_eq(float(m.fog_sun_scatter), 0.25 * air * day, 1e-9, "scatter " + why)
 
 func test_the_sun_keeps_its_true_day_in_kindls_air():
-	var lit := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, true)
-	var plain := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, false)
-	assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9)
-	assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9)
+	# Just under the horizon and just over it.
+	for up in [-0.1, 0.1]:
+		var lit := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, true)
+		var plain := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, false)
+		assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9, "halo at sun_up %s" % up)
+		assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9, "scatter at sun_up %s" % up)
