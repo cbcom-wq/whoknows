@@ -163,7 +163,7 @@ func test_colours_come_only_from_the_palette():
 	var literal := RegEx.create_from_string("\\bColor8?\\s*\\(|\\bColor\\.[A-Z_]+\\b")
 	for path in PAINTING_FILES:
 		var hit := literal.search(_code(path))
-		assert_null(hit, "%s names a colour directly (%s): add it to InteriorPalette instead -- docs/design/visual-style.md §2.2"
+		assert_null(hit, "%s names a colour directly (%s): add it to its palette class instead -- docs/design/visual-style.md §0, §2.2"
 			% [path, hit.get_string() if hit != null else ""])
 
 func test_the_asset_library_never_sees_the_grid():
@@ -181,15 +181,36 @@ func test_the_interior_shader_budget_is_three():
 			shaders.append(file)
 	shaders.sort()
 	assert_eq(shaders, ["canopy_window.gdshader", "glow.gdshader", "screen.gdshader"],
-		"a new interior shader needs a reason no geometry can meet and the owner's approval -- docs/design/visual-style.md §2.5")
+		"the space style's interior shader budget is three: a fourth needs a reason no geometry can meet and the owner's approval -- docs/design/visual-style.md §2.5")
 
-func test_the_grounds_easing_shader_is_the_only_exterior_shader():
-	var shaders: Array = []
-	for file in DirAccess.get_files_at(EXTERIOR_SHADER_DIR):
+## Each shader outside the ship, mapped to the style sheet that allows it (the
+## guide, §8). A world's shader is named in its sheet, with the owner's approval.
+const WORLD_SHADERS := {
+	"ground_ease.gdshader": "docs/design/visual-style.md",
+}
+
+## File names of every .gdshader under dir, its subfolders included.
+static func _shaders_under(dir: String) -> Array[String]:
+	var out: Array[String] = []
+	for file in DirAccess.get_files_at(dir):
 		if file.ends_with(".gdshader"):
-			shaders.append(file)
-	assert_eq(shaders, ["ground_ease.gdshader"],
-		"an exterior shader needs the owner's approval -- docs/design/visual-style.md §3.9")
+			out.append(file)
+	for sub in DirAccess.get_directories_at(dir):
+		out.append_array(_shaders_under(dir.path_join(sub)))
+	return out
+
+## A file of the repository (outside the Godot project), by its repo-relative path.
+static func _repo_file(rel: String) -> String:
+	return ProjectSettings.globalize_path("res://").path_join("..").path_join(rel).simplify_path()
+
+func test_every_exterior_shader_is_allowed_by_a_style_sheet():
+	for file in _shaders_under(EXTERIOR_SHADER_DIR):
+		assert_true(WORLD_SHADERS.has(file),
+			"%s is not in WORLD_SHADERS: a world's shader is named in its style sheet, with the owner's approval -- docs/design/visual-style.md §8" % file)
+	for shader in WORLD_SHADERS:
+		var sheet := _repo_file(WORLD_SHADERS[shader])
+		assert_true(FileAccess.file_exists(sheet), "style sheet %s is missing" % sheet)
+		assert_string_contains(FileAccess.get_file_as_string(sheet), shader)
 
 ## A canyon's green floor draws the oasis's green linearised as the oasis kit does
 ## (InteriorKit.solid), so it matches it (the guide, §2.2).
