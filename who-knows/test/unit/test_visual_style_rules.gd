@@ -200,6 +200,7 @@ func test_the_interior_shader_budget_is_three():
 ## guide, §8). A world's shader is named in its sheet, with the owner's approval.
 const WORLD_SHADERS := {
 	"ground_ease.gdshader": "docs/design/visual-style.md",
+	"space_sky.gdshader": "docs/design/visual-style.md",
 }
 
 ## File names of every .gdshader under dir, its subfolders included.

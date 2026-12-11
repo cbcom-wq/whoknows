@@ -621,6 +621,13 @@ any world's air:
   showing it as puffs drew a white blob under every hovering ship. Thrusters show only what the
   pilot and the assist change (`RcsShow.HOLD_SHOW` is 0).
 
+### 3.10 The sky beyond
+
+Space's sky is `data/materials/exterior/space_sky.gdshader` (`SpaceSky`), allowed for space: the
+air and sun as the engine's procedural sky drew them, plus one painted nebula fixed to the
+universe, its light reaching the shade (`docs/superpowers/specs/2026-12-10-space-sky-design.md`).
+Being built: the rules are written here at the owner's checkpoint.
+
 ## 4. Adding something new
 
 **A new prop:**

@@ -18,6 +18,10 @@ extends Node
 ## light is taken out of the sky (SKY_MODE_LIGHT_ONLY) and StarHalo glows on the
 ## star instead. The turn and the mode change together, and only when the fog
 ## flips or the up has turned, so the sky is not baked again each tick.
+##
+## The sky is SpaceSky's (space sky spec): today's air and sun, plus the sky
+## beyond, the painted nebula, which shows in space, leaves with the air and is
+## read back through the sky's turn (universe_turn) so it never turns with it.
 
 ## No air: the values flight_test.gd always gave the outside.
 const SPACE_AMBIENT_ENERGY := 0.4
@@ -130,7 +134,7 @@ const TURN_STEP := deg_to_rad(0.2)
 var last_mood: Dictionary = {}
 
 var _env: Environment
-var _sky: ProceduralSkyMaterial
+var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _halo: StarHalo
 var _where: Whereabouts
@@ -144,7 +148,8 @@ var _sky_in_air := false
 func setup(env: Environment, sun: DirectionalLight3D, whereabouts: Whereabouts, system: SystemRecipe,
 		halo: StarHalo = null) -> void:
 	_env = env
-	_sky = env.sky.sky_material as ProceduralSkyMaterial
+	_sky = env.sky.sky_material as ShaderMaterial
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_sun = sun
 	_halo = halo
 	_where = whereabouts
@@ -224,6 +229,7 @@ func _turn_sky() -> void:
 	_sky_in_air = _in_air()
 	_turned_up = _where.up() if _sky_in_air else Vector3.ZERO
 	_env.sky_rotation = sky_basis(_turned_up).get_euler()
+	_sky.set_shader_parameter(&"universe_turn", sky_basis(_turned_up))
 	var mode := DirectionalLight3D.SKY_MODE_LIGHT_ONLY if _sky_in_air else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
 	if _sun.sky_mode != mode:
 		_sun.sky_mode = mode
@@ -235,8 +241,15 @@ func _turn_sky() -> void:
 ## the middle look in its air (on snow): the sky's light in the shade, with
 ## filmic tone and HDR glow where the fog is on. `snow_sun` is the share of the star's light
 ## turned toward SNOW_SUN (negative: SNOW_SUN_SHARE if `lit`, else none).
+## The sky beyond (space sky spec §5.3) shows in full with no air and leaves
+## with the top's black, to `nebula_in_air` in thick air (0: none, as on every
+## world today; a world's sheet may ask for more). The sky's light in the shade
+## (`sky_light`, the ambient's sky contribution) is 1 with no air and goes the
+## same way to the world's own: LIT_SKY in Kindl's air, 0 (today's colour
+## ambient) elsewhere, so Kindl's shade never dips at the edge of its air.
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
-		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0) -> Dictionary:
+		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0,
+		nebula_in_air := 0.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var sun_day := day
@@ -274,7 +287,8 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"bloom": lerpf(SPACE_BLOOM, BLOOM_IN_AIR, t),
 		&"sun_colour": sun_light.lerp(SpacePalette.SUN_LOW, air * SUN_WARMTH * (1.0 - clampf(minf(sun_up, warm_up), 0.0, 1.0))),
 		&"sun_energy": float(star[&"energy"]) * lerpf(1.0, SUN_IN_AIR, air),
-		&"sky_light": LIT_SKY * t if lit else 0.0,
+		&"sky_light": lerpf(1.0, LIT_SKY if lit else 0.0, t),
+		&"nebula_show": lerpf(1.0, nebula_in_air, t),
 		&"filmic": lit and air > 0.001,
 	}
 
@@ -290,9 +304,14 @@ static func sky_basis(up: Vector3) -> Basis:
 		return Basis(Vector3.RIGHT, PI)
 	return Basis(Quaternion(Vector3.UP, u))
 
-## True when `b` is empty, the haze switched, a colour channel moved by more
-## than `step`, or a number by more than `step` of its own size (so a fog
-## density of 4e-5 still counts).
+## Moods' shares, 0 to 1, that go to 0 in air: compared by `step` itself, as
+## a colour channel is, never by their own size (so a share near 0 does not
+## re-bake the sky at every breath of air).
+const SHARES: Array[StringName] = [&"nebula_show", &"sky_light"]
+
+## True when `b` is empty, the haze switched, a colour channel or a share moved
+## by more than `step`, or any other number by more than `step` of its own size
+## (so a fog density of 4e-5 still counts).
 static func differs(a: Dictionary, b: Dictionary, step: float) -> bool:
 	if b.is_empty():
 		return true
@@ -306,6 +325,9 @@ static func differs(a: Dictionary, b: Dictionary, step: float) -> bool:
 			var c: Color = y
 			if absf(x.r - c.r) > step or absf(x.g - c.g) > step or absf(x.b - c.b) > step:
 				return true
+		elif key in SHARES:
+			if absf(x - y) > step:
+				return true
 		else:
 			if absf(x - y) > step * maxf(absf(x), absf(y)):
 				return true
@@ -313,15 +335,16 @@ static func differs(a: Dictionary, b: Dictionary, step: float) -> bool:
 
 ## Writes every part of `m` where it lives; the star's `halo`, if given, glows
 ## halo_deg / HALO_DEG strong, and not at all with no air (today's space).
-static func apply(m: Dictionary, env: Environment, sky: ProceduralSkyMaterial, sun: DirectionalLight3D,
+static func apply(m: Dictionary, env: Environment, sky: ShaderMaterial, sun: DirectionalLight3D,
 		halo: StarHalo = null) -> void:
 	if halo != null:
 		halo.set_strength(float(m[&"halo_deg"]) / HALO_DEG if m[&"fog"] else 0.0)
-	sky.sky_top_color = m[&"sky_top"]
-	sky.sky_horizon_color = m[&"sky_horizon"]
-	sky.ground_horizon_color = m[&"ground_horizon"]
-	sky.ground_bottom_color = m[&"ground_bottom"]
-	sky.sun_angle_max = m[&"halo_deg"]
+	sky.set_shader_parameter(&"sky_top_color", m[&"sky_top"])
+	sky.set_shader_parameter(&"sky_horizon_color", m[&"sky_horizon"])
+	sky.set_shader_parameter(&"ground_horizon_color", m[&"ground_horizon"])
+	sky.set_shader_parameter(&"ground_bottom_color", m[&"ground_bottom"])
+	sky.set_shader_parameter(&"sun_angle_max", m[&"halo_deg"])
+	sky.set_shader_parameter(&"nebula_show", m[&"nebula_show"])
 	env.fog_enabled = m[&"fog"]
 	env.fog_density = m[&"fog_density"]
 	env.fog_light_color = m[&"fog_colour"]
@@ -335,9 +358,9 @@ static func apply(m: Dictionary, env: Environment, sky: ProceduralSkyMaterial, s
 	sun.light_color = m[&"sun_colour"]
 	sun.light_energy = m[&"sun_energy"]
 
-## The tone, the glow's mode and the ambient's source, which flip together, and
-## only when the look does (the tone cannot blend); the sky light then follows
-## the air smoothly.
+## The tone and the glow's mode, which flip together, and only when the look
+## does (the tone cannot blend). The ambient's source is the sky everywhere
+## (space sky spec §5.2); how much the sky gives follows the air smoothly.
 static func _apply_look(m: Dictionary, env: Environment) -> void:
 	var filmic: bool = m[&"filmic"]
 	var was := env.tonemap_mode == Environment.TONE_MAPPER_ACES
@@ -351,8 +374,5 @@ static func _apply_look(m: Dictionary, env: Environment) -> void:
 		var on: Array = FILMIC_GLOW_LEVELS if filmic else TODAY_GLOW_LEVELS
 		for i in 7:
 			env.set_glow_level(i, 1.0 if (i + 1) in on else 0.0)
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if filmic else Environment.AMBIENT_SOURCE_COLOR
-		if not filmic:
-			env.ambient_light_sky_contribution = 1.0
-	if filmic:
-		env.ambient_light_sky_contribution = m[&"sky_light"]
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = m[&"sky_light"]
