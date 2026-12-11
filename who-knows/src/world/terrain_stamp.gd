@@ -14,7 +14,9 @@ extends RefCounted
 ## A CLEAR changes no height: it keeps ground cover (firs, stones) off its ellipse
 ## and paints its `ground` (a forest track, a clearing round a landing pad). It is
 ## shaped as a stretched MESA's flat part, with no wobble.
-enum Kind { FLATTEN, BASIN, MESA, CLEAR }
+## A FOREST changes no height either: inside its ellipse (shaped as a CLEAR's) the
+## forest's noise test passes, so forest stands there; every other forest rule holds.
+enum Kind { FLATTEN, BASIN, MESA, CLEAR, FOREST }
 
 ## Ground cover is cleared this far past a stamp's flat part or rim (m).
 const CLEAR_MARGIN := 2.0
@@ -86,7 +88,7 @@ func reach() -> float:
 		return radius if is_round() else radius * (1.0 + wobble)
 	if kind == Kind.MESA and not is_round():
 		return radius * (1.0 + wobble) + edge
-	if kind == Kind.CLEAR:
+	if kind == Kind.CLEAR or kind == Kind.FOREST:
 		return radius
 	return radius + edge
 
@@ -133,7 +135,7 @@ func flat_radius(dir: Vector3) -> float:
 
 ## Whether the terrain finds this stamp a level (a FLATTEN or a MESA).
 func has_level() -> bool:
-	return kind != Kind.BASIN and kind != Kind.CLEAR
+	return kind != Kind.BASIN and kind != Kind.CLEAR and kind != Kind.FOREST
 
 ## A FLATTEN's pull toward its level at `m` metres from the centre: 1 within
 ## `radius`, easing to 0 over `edge`.

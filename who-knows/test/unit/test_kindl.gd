@@ -380,3 +380,35 @@ func test_kerzentals_clear_stamps_load_from_the_real_design():
 	assert_almost_eq(t.heading, 60.0, 1e-4)
 	assert_eq(t.ground, &"track")
 	assert_almost_eq(t.radius, 50.0, 1e-4)
+
+# --- Kerzental's forest belt (Task 6a) -------------------------------------------
+
+func test_kerzental_is_ringed_by_forest():
+	var s := SystemRecipe.from_seed(1337)
+	var place := _kindl_place(s, &"kerzental")
+	assert_not_null(place)
+	if place == null:
+		return
+	var terrain := WorldTerrain.new(s.body(&"p3.m1").recipe)
+	var samples: Array[Vector3] = []
+	for r in [165.0, 200.0, 250.0, 300.0, 350.0, 395.0]:
+		for a in 24:
+			var ang := TAU * float(a) / 24.0
+			samples.append(place.local_dir(cos(ang) * r, sin(ang) * r, terrain.radius))
+	var bearing := deg_to_rad(60.0)
+	for step in 70:
+		var t := 50.0 + 24.0 * step
+		for off: float in [-40.0, -30.0, -20.0, -10.0, 10.0, 20.0, 30.0, 40.0]:
+			var e: float = 96.0 + t * sin(bearing) + off * cos(bearing)
+			var n: float = 60.0 + t * cos(bearing) - off * sin(bearing)
+			samples.append(place.local_dir(e, n, terrain.radius))
+	var kept := 0
+	var forest := 0
+	for d in samples:
+		if terrain.slope_at(d) > deg_to_rad(30.0) or terrain.ground_at(d, 0.0) == &"ice" or terrain.stamp_clear(d):
+			continue
+		kept += 1
+		if terrain.in_forest(d, terrain.slope_at(d)):
+			forest += 1
+	assert_gt(kept, 100, "enough gentle, bare samples (%d)" % kept)
+	assert_gte(float(forest) / float(maxi(kept, 1)), 0.7, "%d of %d samples are forest" % [forest, kept])

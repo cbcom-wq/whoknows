@@ -63,7 +63,7 @@ the builder's, tuned from renders; what the owner decided is a rule.
   `ground_low` c8c3bb, creamy snow held well under white so the warm sun reads as snow and not
   glare; `dust` 8c97b4, the drifts' cool lee faces; `ground_high` b6b5b8, wind-packed;
   `rock` 4a4a4e only on faces over 60° (35° and 50° turned the mountains brown); `basalt` 1e1e23;
-  `ice` 6f9a9e; `forest` 0e1812 (below); `fir` 1f3a2a and `fir_snow` c8c0b2; `flake` f0ece4,
+  `ice` 6f9a9e; `forest` 030705 (below); `fir` 050b07 (black-green, darkened from 1f3a2a at Checkpoint A, 2026-12-11) and `fir_snow` c8c0b2; `flake` f0ece4,
   `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
   `SpacePalette.SNOW_SUN` fff2e2 is the sun's colour there.
 - **The sun stays golden.** On snow `AirMood` holds the sun's colour at what it is 30° up
@@ -95,8 +95,11 @@ the builder's, tuned from renders; what the owner decided is a rule.
   (each tier a cone; near you a collider, a 5-sided cone hull as wide as the lowest tier; shadows to
   80 m), one cone each (about every 16 m) to about 1.25 km, and beyond that the ground itself takes the `forest`
   colour. The 80 fps floor set those reaches (the range route reads 80-83 fps with the tall spruce, every 13 m before).
+  **Kerzental's belt:** a FOREST stamp kind (changes no height; the forest noise test passes inside its ellipse, every other
+  rule holds) plants a 450 m disc round the village and a 120 m wide band along the whole forest track (`kerzental_belt`,
+  `kerzental_belt_<n>`), so the track runs into dense dark forest; the spruce are `fir` 050b07, `forest` 030705.
 - **Forests from afar are dark bands** (the owner at Checkpoint C, 2026-12-06: "keep as is"). Far chunks and the far
-  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 0e1812 (near the
+  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 030705 (near the
   firs' green-black), on the ranges' lower slopes where conifers stand below the snow in the Alps
   (80% forest 50-100 m up a range, half at 200-250 m, a tenth on the valley floors, none over the
   treeline). One switch at about 2 km (`WorldTerrain.FOREST_AFAR_QUAD` (45, 85) m quads: a half-mix between

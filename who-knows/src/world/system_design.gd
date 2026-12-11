@@ -44,7 +44,8 @@ const PLAN_RANGES := {"sea": Vector2(0.0, 0.25), "seas": Vector2(0.0, 2.0), "mou
 	"open": Vector2(0.0, 0.5)}
 ## A stamp's kind as the file spells it.
 const KINDS := {"flatten": TerrainStamp.Kind.FLATTEN, "basin": TerrainStamp.Kind.BASIN,
-	"mesa": TerrainStamp.Kind.MESA, "clear": TerrainStamp.Kind.CLEAR}
+	"mesa": TerrainStamp.Kind.MESA, "clear": TerrainStamp.Kind.CLEAR,
+	"forest": TerrainStamp.Kind.FOREST}
 
 ## Every design in DIR by seed, filled on the first for_seed call (SystemRecipe
 ## makes the starting system on the main thread before any worker); workers
@@ -368,10 +369,10 @@ func _stamps(body_id: StringName, world_radius: float, errors: PackedStringArray
 		if s.stretch < 1.0 or s.wobble < 0.0 or s.wobble >= 0.5:
 			errors.append("%s: stamp %s needs a stretch of 1 or more and a wobble from 0 to under 0.5" % [body_id, s.id])
 			bad = true
-		elif s.kind == TerrainStamp.Kind.CLEAR and s.wobble != 0.0:
-			errors.append("%s: a clear takes a stretch but no wobble (%s)" % [body_id, s.id])
+		elif (s.kind == TerrainStamp.Kind.CLEAR or s.kind == TerrainStamp.Kind.FOREST) and s.wobble != 0.0:
+			errors.append("%s: a clear or a forest takes a stretch but no wobble (%s)" % [body_id, s.id])
 			bad = true
-		elif s.kind != TerrainStamp.Kind.MESA and s.kind != TerrainStamp.Kind.CLEAR and (s.stretch != 1.0 or s.wobble != 0.0):
+		elif s.kind != TerrainStamp.Kind.MESA and s.kind != TerrainStamp.Kind.CLEAR and s.kind != TerrainStamp.Kind.FOREST and (s.stretch != 1.0 or s.wobble != 0.0):
 			errors.append("%s: only a mesa takes a stretch or a wobble (%s)" % [body_id, s.id])
 			bad = true
 		if not bad and not s.is_round():
@@ -379,6 +380,10 @@ func _stamps(body_id: StringName, world_radius: float, errors: PackedStringArray
 		if not bad:
 			out.append(s)
 	return out
+
+## A stamp that changes no height (CLEAR, FOREST) may overlap any other.
+static func _free_kind(s: TerrainStamp) -> bool:
+	return s.kind == TerrainStamp.Kind.CLEAR or s.kind == TerrainStamp.Kind.FOREST
 
 ## Two stamps keep apart or the earlier holds the later wholly inside its
 ## `radius` (the plan's call 4); anything else is a problem. A CLEAR changes no
@@ -388,7 +393,7 @@ func _overlap_problems(body_id: StringName, stamps: Array[TerrainStamp], world_r
 		out: PackedStringArray) -> void:
 	for i in stamps.size():
 		for j in range(i + 1, stamps.size()):
-			if stamps[i].kind == TerrainStamp.Kind.CLEAR or stamps[j].kind == TerrainStamp.Kind.CLEAR:
+			if _free_kind(stamps[i]) or _free_kind(stamps[j]):
 				continue
 			if stamp_margin(stamps[i], stamps[j], world_radius) < 0.0:
 				out.append("%s: stamps %s and %s neither keep apart nor nest" % [body_id, stamps[i].id, stamps[j].id])
