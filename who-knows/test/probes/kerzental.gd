@@ -1,0 +1,244 @@
+extends "res://test/probes/kindl_render.gd"
+
+# Kerzental's spots (docs/superpowers/specs/2026-12-11-kindl-village-design.md §8): the render and
+# frame-rate probe every checkpoint of the village uses. Kindl is `p3.m1`, the place `kerzental`.
+# Run WITHOUT --headless, with no other Godot running:
+#
+#   godot --path who-knows --resolution 1280x720 \
+#     --script res://test/probes/kerzental.gd -- <abs out dir> spot=<name>[,<name>] [state=restored|attack] [shot=<abs png>]
+#   godot ... -- <abs out dir> sweep [state=...]
+#
+# Each spot is a PNG <out>/<name>.png (or `shot=` for a single spot), and a frame rate over
+# FPS_SECONDS at it. `sweep` runs every spot in SPOTS in turn and prints the table. `state=` is
+# which state the village is in (restored or attack); the town is built from Part B on, so for now
+# it is only printed. Spots, in the place's frame (east, north in metres; the concept's (x, z) is
+# east = x, north = -z), the eye 1.6 m over the ground unless the spot says:
+#
+#   square   at the foot of the market square looking north at the tree
+#   main     the main street from its south end, looking north to the square
+#   back     Hintergasse, the back street, looking north
+#   see      Seestrasse from its west end, looking east along it to the track's head
+#   hover    60 m over the square, looking down-north at 40 deg
+#   hill     the higher ground 300-500 m west of the village, looking east over it
+#   track_0 / _300 / _700 / _end   on the forest track at that distance, looking along it
+#   air      400 m over the track at 500 m (inside Kindl's air), looking along it 26 deg down: the spruce from the air
+#   range    2 km over the forest along the track, looking along it 52 deg down (Kindl is small: from 2 km its horizon dips 39 deg)
+#   orbit    25 km over Kindl, the site toward the sun side, the moon whole
+#   (Task 12 adds the rooms here: church, inn, rathaus, home)
+
+## The spots: name -> [from (east, north), toward (east, north), pitch deg, fov, height m over the ground].
+## `hill`, the track's and the aerial ones are worked out in `_spots`.
+const TOWN_SPOTS := {
+	"square": [[0.0, 12.0], [0.0, 28.0], 3.0, 80.0, 1.6],
+	"main": [[0.0, -40.0], [0.0, 28.0], 2.0, 80.0, 1.6],
+	"back": [[-40.0, 10.0], [-40.0, 100.0], 2.0, 80.0, 1.6],
+	"see": [[10.0, 60.0], [96.0, 60.0], 2.0, 80.0, 1.6],
+	"hover": [[0.0, 28.0], [0.0, 100.0], -40.0, 80.0, 60.0],
+	# Task 12: "church", "inn", "rathaus", "home" go here (inside, from the door).
+}
+const TRACK_STARTS := [96.0, 60.0]
+const TRACK_BEARING := 60.0
+const TRACK_LENGTH := 1800.0
+const TRACK_AT := {"track_0": 0.0, "track_300": 300.0, "track_700": 700.0, "track_end": 1800.0}
+const SWEEP := ["square", "main", "back", "see", "hover", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
+const ORBIT_HEIGHT := 25000.0
+const RANGE_HEIGHT := 2000.0
+const AIR_HEIGHT := 400.0
+
+var _kz: PlaceDesign
+var _state := "restored"
+var _spots_wanted := PackedStringArray()
+var _shot_file := ""
+var _table: Array[String] = []
+
+func _run() -> void:
+	await _frames(3)
+	_fleet = _scene.get("fleet")
+	_starter = _scene.get_node("Ship")
+	_director = _scene.get_node("CameraDirector")
+	_avatar = get_first_node_in_group(Avatar.GROUP)
+	_universe = _scene.get_node("Universe")
+	_gravity = _scene.get("world_gravity")
+	_stars = _scene.get("star_system")
+	_scene.set("reload", func() -> void: pass)
+	for a in OS.get_cmdline_user_args().slice(1):
+		if a == "sweep":
+			_spots_wanted = PackedStringArray(SWEEP)
+		elif a.begins_with("spot="):
+			_spots_wanted = a.substr(5).split(",")
+		elif a.begins_with("state="):
+			_state = a.substr(6)
+		elif a.begins_with("shot="):
+			_shot_file = a.substr(5)
+		elif a.begins_with("hide="):
+			_hide = a.substr(5).split(",")
+	if _spots_wanted.is_empty():
+		print("kerzental  say spot=<name>[,<name>] or sweep; spots: %s" % ", ".join(SWEEP))
+		quit(1)
+		return
+	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
+	print("kerzental  state %s (no town yet: the site, pad and track)" % _state)
+	var system: SystemRecipe = _scene.get("system")
+	_kindl = system.body(KINDL_ID)
+	_wadis = system.body(&"p3")
+	for p in system.places():
+		if p.id == &"kerzental" and p.body_id == _kindl.id:
+			_kz = p
+	if _kz == null:
+		print("kerzental  no place kerzental on Kindl")
+		quit(1)
+		return
+	if not await _to_the_planet():
+		quit(1)
+		return
+	_terrain = WorldTerrain.new(_planet.recipe)
+	_starter.flight_computer.assist_enabled = true
+	await _sit(_starter)
+	await _hide_the_card()
+	if not await _to_kindl_world():
+		quit(1)
+		return
+	print("kerzental  sun %.1f deg up at the site; sun bearing in the place frame %.0f" % [_elev(_kz.dir(), _to_star()), _sun_bearing_in_place()])
+	for name in _spots_wanted:
+		await _visit(name)
+	_let_go()
+	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
+	for line in _readings:
+		print("        %s" % line)
+	print("kerzental  %s" % ("ALL OK" if _fails == 0 else "%d FAILED" % _fails))
+	quit(0 if _fails == 0 else 1)
+
+# --- the spots --------------------------------------------------------------------
+
+## The direction of the place's layout point (east, north), on Kindl.
+func _at(en: Array) -> Vector3:
+	return _kz.local_dir(float(en[0]), float(en[1]), _kindl.radius)
+
+## The point `m` metres along the track from its head.
+func _track_point(m: float) -> Array:
+	return [TRACK_STARTS[0] + sin(deg_to_rad(TRACK_BEARING)) * m, TRACK_STARTS[1] + cos(deg_to_rad(TRACK_BEARING)) * m]
+
+## The sun's bearing in the place frame, deg clockwise from north.
+func _sun_bearing_in_place() -> float:
+	var up := _kz.dir()
+	var north := _flat_to(up, _at([0.0, 1000.0]))
+	var east := _flat_to(up, _at([1000.0, 0.0]))
+	var s := _flat_to(up, _to_star())
+	return fposmod(rad_to_deg(atan2(s.dot(east), s.dot(north))), 360.0)
+
+func _visit(spot: String) -> void:
+	print("kerzental  --- %s" % spot)
+	if TOWN_SPOTS.has(spot):
+		var s: Array = TOWN_SPOTS[spot]
+		await _stand(spot, _at(s[0]), _at(s[1]), s[2], s[3], s[4])
+	elif TRACK_AT.has(spot):
+		var m: float = TRACK_AT[spot]
+		await _stand(spot, _at(_track_point(m)), _at(_track_point(m + 60.0)), 1.0, 80.0, EYE)
+	elif spot == "hill":
+		var h := _hill()
+		await _stand(spot, h[0], h[1], h[2], 80.0, EYE)
+	elif spot == "range":
+		var over := _at(_track_point(900.0))
+		await _aerial_spot(spot, over, RANGE_HEIGHT, _flat_to(over, _at(_track_point(960.0))), -52.0)
+	elif spot == "air":
+		var over := _at(_track_point(500.0))
+		await _aerial_spot(spot, over, AIR_HEIGHT, _flat_to(over, _at(_track_point(560.0))), -26.0)
+	elif spot == "orbit":
+		await _orbit()
+	else:
+		print("kerzental  no spot called %s" % spot)
+		_fails += 1
+
+## At `height` m over the ground at `from`, looking toward `to` (both directions on Kindl), `pitch` deg up:
+## the hull held 60 m behind (out of the lens, its layer off), a render and the frame rate from there.
+func _stand(view: String, from: Vector3, to: Vector3, pitch: float, fov: float, height: float) -> void:
+	var fwd := _flat_to(from, to)
+	var back := _step(from, -fwd, 60.0)
+	await _hold_at(back if height < 10.0 else from, 3.0 if height < 10.0 else height, fwd)
+	await _seconds(1.5)
+	var at := _centre() + from * (_ground_r(from) + height)
+	var look := fwd.rotated(fwd.cross(from).normalized(), deg_to_rad(pitch))
+	_cam_on(at, look, from, fov)
+	# The parked hull would throw its shadow across a ground view: hide it for the render.
+	_starter.exterior.visible = height >= 10.0
+	await _seconds(1.0)
+	await _shot(view)
+	await _reading("at %s, eye %.1f m over the ground, state %s" % [view, height, _state])
+	_cam_off()
+	_starter.exterior.visible = true
+	_keep(view)
+	print("kerzental  %s: ground %.1f m, sun %.1f deg up" % [view, _terrain.height_at(from), _elev(from, _to_star())])
+
+## 2 km up and the like: a probe camera 40 m off the hull, looking `pitch` deg up of the way `forward`.
+func _aerial_spot(view: String, dir: Vector3, height: float, forward: Vector3, pitch: float) -> void:
+	await _hold_at(dir, height, forward)
+	await _seconds(1.5)
+	var hull := _starter.exterior
+	var at := hull.global_position + hull.global_basis.x * 40.0
+	var look := forward.rotated(forward.cross(dir).normalized(), deg_to_rad(pitch))
+	_cam_on(at, look, dir, 80.0)
+	print("kerzental  %s: camera %.0f m over the centre-radius, look %.1f deg from the horizon, hull %.0f m over its ground" % [view, (at - _centre()).length() - _kindl.radius, rad_to_deg(asin(look.normalized().dot(_up(at)))), _alt(_starter)])
+	await _seconds(1.0)
+	await _shot(view)
+	await _reading("at %s, %.0f m over the ground, state %s" % [view, height, _state])
+	_cam_off()
+	_keep(view)
+
+## 25 km over Kindl, the site on the sun's side, the moon whole.
+func _orbit() -> void:
+	var star := _to_star()
+	var site := _kz.dir()
+	var dir := (site * 0.6 + star * 0.5).normalized()
+	await _hold_at(dir, ORBIT_HEIGHT, _flat_to(dir, star))
+	await _seconds(1.5)
+	var hull := _starter.exterior
+	var at := hull.global_position + hull.global_basis.x * 40.0
+	_cam_on(at, _centre() - at, _flat_to(dir, star), 40.0)
+	await _seconds(1.0)
+	await _shot("orbit")
+	await _reading("at orbit, %.0f km over the ground, the site %.0f deg off straight down, state %s" % [ORBIT_HEIGHT / 1000.0, rad_to_deg(dir.angle_to(site)), _state])
+	_cam_off()
+	_keep("orbit")
+
+## The hillside: the highest open (forest-free) ground up to 180 m over the floor (the village stands on the high ground, so a gentle hill is not there), 300-600 m from the square, in the sun's half
+## (place bearings 190-330, the sun at 258 behind the camera), from which the square's ground is in
+## sight over the terrain between (the floor is the high ground to the west, so there may be only
+## a modest rise): [from, toward, pitch]. What it found is printed.
+func _hill() -> Array:
+	var village := _at([0.0, 0.0])
+	var h_village := _terrain.height_at(village) + 4.0
+	var best := Vector3.ZERO
+	var best_h := -INF
+	var best_en := [0.0, 0.0]
+	for r in range(300, 601, 20):
+		for bearing in range(190, 331, 5):
+			var en := [sin(deg_to_rad(bearing)) * r, cos(deg_to_rad(bearing)) * r]
+			var d := _at(en)
+			var h := _terrain.height_at(d)
+			if h <= best_h or h > h_village + 180.0 or _terrain.in_forest(d, _terrain.slope_at(d)) or _terrain.ground_at(d, 0.0) == &"ice":
+				continue
+			var clear := true
+			for k in range(1, 40):
+				var f := float(k) / 40.0
+				var mid := d.slerp(village, f)
+				if _terrain.height_at(mid) > lerpf(h + EYE, h_village, f) - 2.0:
+					clear = false
+					break
+			if clear:
+				best_h = h
+				best = d
+				best_en = en
+	if best == Vector3.ZERO:
+		print("kerzental  hill: no open ground with the village in sight")
+		_fails += 1
+		best = _at([-400.0, 0.0])
+		best_h = _terrain.height_at(best)
+	var run := best.angle_to(village) * _kindl.radius
+	print("kerzental  hill: at (%.0f, %.0f), %.0f m from the village, ground %.1f m (the square's %.1f m)" % [
+		best_en[0], best_en[1], run, best_h, _terrain.height_at(village)])
+	return [best, village, rad_to_deg(atan2(h_village - best_h - EYE, run))]
+
+## The shot's file also goes to `shot=` when a single spot is wanted.
+func _keep(view: String) -> void:
+	if _shot_file != "" and _spots_wanted.size() == 1:
+		DirAccess.copy_absolute("%s/%s.png" % [_out, view], _shot_file)
