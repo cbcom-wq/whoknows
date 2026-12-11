@@ -17,6 +17,7 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
 
 - **Palettes:** `SpacePalette.WORLDS` entry `snow` (index 9), for everything on Kindl. Every
   colour is the owner's to approve from renders.
+- **Kerzental's palette:** `KerzentalPalette` (`src/world/kerzental_palette.gd`) is the town's palette: tile, timber, plaster, shutters, gold, copper, window and lamp glow, bulbs.
 - **Light and environment:** the middle look (below) wherever you are in Kindl's air; above it,
   and on every other world and in space, the outside keeps today's look. The cabin keeps its own.
 - **Shaders:** none of its own yet. `ground_ease.gdshader` as every world (§8.2). The Christmas
