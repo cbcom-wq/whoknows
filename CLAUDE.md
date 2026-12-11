@@ -2,23 +2,33 @@
 
 Repo-wide conventions and gotchas for Claude Code / agents working in this project.
 
-## Visual style: `docs/design/visual-style.md` is binding
+## Visual style: `docs/design/visual-style.md` and the world sheets are binding
 
-**Read it before any visual work**: interiors, props, rooms, lighting, materials, shaders,
-palettes, screens. The look is **stylized, warm and dim**: chunky bevelled low-poly shapes in flat
-colour, lit by warm practical lights, "fun and real enough" (think *Astroneer*, a little more
-serious). It was chosen by the owner on 2026-09-23 after three prototyped directions. Do not drift
-back toward realism, procedural surface detail, dark blue sci-fi or bright lighting; §7 of the
-guide records why each was rejected.
+**Read them before any visual work**: interiors, props, rooms, lighting, materials, shaders,
+palettes, screens, worlds. Since 2026-12-10 (the owner's call) the game has a house style for
+space and a style per world:
+- **The space style** (guide §1–§7): ships inside and out, wherever they are, parked on a world
+  included; asteroids; stations, derelicts, space. **Stylized, warm and dim**: chunky bevelled
+  low-poly shapes in flat colour, lit by warm practical lights, "fun and real enough" (think
+  *Astroneer*, a little more serious), chosen on 2026-09-23 after three prototyped directions. Do
+  not drift it back toward realism, procedural surface detail, dark blue sci-fi or bright
+  lighting; §7 of the guide records why each was rejected.
+- **Each world's style** is its own sheet in `docs/design/worlds/` (guide §8): its ground, sky,
+  plants, towns, building interiors and people. A world may look nothing like space; its sheet,
+  approved by the owner from concept renders, says how. A world with no sheet keeps today's look.
+- **Ground rules for both** (guide §0): the 80 fps floor, the floating origin, colours in palette
+  classes, renders shown to the owner.
 
 - **Colours come only from the palettes:** `InteriorPalette` inside, `HullPalette` on the hull,
-  `SpacePalette` for rocks and worlds, `OasisPalette` for the oasis's outside (palms, water, brick).
-  Props build from `(kit, frame, variety)` and never
-  see the grid. The interior shader budget is three. `test_visual_style_rules.gd` enforces all
-  three rules. If it fails, fix the code, not the test.
+  `SpacePalette` for rocks and worlds, `OasisPalette` for the oasis's outside (palms, water, brick);
+  a world may bring palette classes of its own. Props build from `(kit, frame, variety)` and never
+  see the grid. The interior shader budget is three; a shader outside the ship must be named in the
+  world sheet that allows it (`WORLD_SHADERS`). `test_visual_style_rules.gd` enforces all of this.
+  If it fails, fix the code, not the test.
 - **Verify visual work by rendering the real scene** at eye height (1.6 m) and showing the owner.
   Green tests prove structure, not looks.
-- **Changing a rule needs the owner's approval**, and the guide, code and tests change together.
+- **Changing a rule, or a world's style, needs the owner's approval**, and the guide or sheet, code
+  and tests change together.
 
 ## Ship building: keep the `building-a-ship` skill current
 

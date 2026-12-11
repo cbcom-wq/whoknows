@@ -57,11 +57,13 @@ locomotor, the senses, the needs, how it is found, what can be done to it.
 | A creature in space or on a rock | flat facets in `SpacePalette` | `NpcLooks`, `building-an-npc` |
 | A person, or anything with a face seen close up | a model made in Blender from CC0 base meshes, changed in a script that can be re-run | `tools/blender/` (`wadee_base.py`, `README.md`) |
 
-- **Style:** `docs/design/visual-style.md` is binding. The owner has said WhoKnows means "you
-  don't really know what you're going to get", so a world's people may have a style of their own.
-  The Wadees are smooth and lifelike, not chunky. A look outside the guide needs the owner's
-  approval, and then the guide, the code and the tests change together (`CLAUDE.md`). Until then it
-  is a spike. Ask whether a new people keeps the guide's style, and offer a spike of each.
+- **Style:** in space, `docs/design/visual-style.md` is binding. On a world, its sheet in
+  `docs/design/worlds/` is (guide §8; the owner's call, 2026-12-10, since WhoKnows means "you
+  don't really know what you're going to get"). The Wadees are smooth and lifelike, not chunky,
+  and that is WADIS's sheet. A new people's look is settled with the owner and written into their
+  world's sheet, and then the sheet, the code and the tests change together (`CLAUDE.md`). Until
+  then it is a spike. Ask whether a new people keeps the space style or their world's, and offer a
+  spike of each.
 - **People:** start from a sculpted base mesh, never from code shapes. Shape it, then add hair,
   clothes and jewellery, in a script.
 - **Concept art:** put the renders beside it and name every difference before showing them.

@@ -33,7 +33,7 @@ extends GPUParticles3D
 ## Transparent and close to the camera (style guide §2.6): kept to
 ## SAND_AMOUNT thin quads, faded out within FADE_WHOLE of the eye. Its one
 ## colour is the desert palette's `streak`; the fade over a streak's life is
-## its alpha only. No shader (§3.9).
+## its alpha only. No shader (the style guide, §8.2).
 
 ## Whether the focus is under a roof (a Wadee room, Wadoo spec §10): no sand
 ## blows while it is, and those blowing fade out. Set by the flight scene;
