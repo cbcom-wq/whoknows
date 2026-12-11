@@ -80,6 +80,7 @@ func _run() -> void:
 				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
 		_show("all")
 		_fir_report("cost_" + where)
+		_tri_report(where)
 	_let_go()
 	quit(0)
 
@@ -103,3 +104,25 @@ func _show(variant: String) -> void:
 				"none":
 					on = false
 			m.visible = on
+
+## The triangles in one of each kind of fir mesh the blocks are drawing (the spruce is about
+## 1.7 times the old fir's): `tris <where> <node kind> <triangles each> x <instances>`.
+func _tri_report(where: String) -> void:
+	var seen := {}
+	for k in _surface.cover.fir_keys():
+		var block: Node3D = _surface.cover._firs[k]
+		var far := String(block.name).begins_with("FarFirs")
+		for m: MultiMeshInstance3D in block.get_children():
+			if m.multimesh == null or m.multimesh.mesh == null:
+				continue
+			var kind := ("far " if far else "near ") + String(m.name).rstrip("0123456789")
+			var tris := 0
+			for s in m.multimesh.mesh.get_surface_count():
+				var arrays := m.multimesh.mesh.surface_get_arrays(s)
+				var idx = arrays[Mesh.ARRAY_INDEX]
+				tris += (idx.size() if idx != null else arrays[Mesh.ARRAY_VERTEX].size()) / 3
+			if not seen.has(kind):
+				seen[kind] = [tris, 0]
+			seen[kind][1] += m.multimesh.instance_count
+	for kind in seen:
+		print("tris    %s %s: %d triangles each x %d instances" % [where, kind, seen[kind][0], seen[kind][1]])

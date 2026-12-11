@@ -129,6 +129,10 @@ const MEMO_KEPT := 4096
 ## widened FAR_FIR_SPACING from 11, and drew the near firs past
 ## FIR_DETAIL_REACH as cones, for the range route flown low (kindl_trip.gd
 ## range) at 83-85 fps (89-91 with no firs); the near spacing is the concept's.
+## Task 3 of the Kerzental plan (the tall spruce, 215 triangles a fir) widened FAR_FIR_SPACING
+## from 13 to 16; FAR_FIR_REACH cannot go under about 1180 m, the forest ground's start (the
+## test_cover_field test), so only the spacing was cut. Range route 79-82 fps before, 80-83 after
+## (87.9 with the old firs).
 const FIR_BLOCK_UP := 3
 const FIR_DETAIL_REACH := 220.0
 const FIR_DETAIL_FADE := 40.0
@@ -136,7 +140,7 @@ const FIR_REACH := 500.0
 const FIR_FADE := 100.0
 const FIR_SHADOW_REACH := 80.0
 const FAR_FIR_BLOCK_UP := 4
-const FAR_FIR_SPACING := 13.0
+const FAR_FIR_SPACING := 16.0
 const FAR_FIR_REACH := 1250.0
 const FAR_FIR_FADE := 150.0
 ## Fir block builds in flight at once, besides the stones' MAX_JOBS.
