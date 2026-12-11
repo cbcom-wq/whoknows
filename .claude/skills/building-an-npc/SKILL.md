@@ -50,7 +50,8 @@ Worked examples, inside and outside. Read the one nearest to what you are making
 
 **Read first:** `CLAUDE.md` (style guide binding; floating origin; no `#` in `.tscn`/`.tres`),
 `docs/superpowers/specs/2026-09-26-npc-foundation-design.md` (§2 the layers, §21 *As built*: why
-the code differs from the text), `docs/design/visual-style.md` §3.6, and `reference.md` beside
+the code differs from the text), `docs/design/visual-style.md` §3.6 (space NPCs; a world's people and fauna follow that world's sheet,
+`docs/design/worlds/`, guide §8), and `reference.md` beside
 this file (every API, number and test pattern). `templates/` has starting files.
 
 ## Decide before you build

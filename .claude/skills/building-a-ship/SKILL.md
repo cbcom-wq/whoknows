@@ -181,7 +181,7 @@ Do these in order. Each one names the check that proves it.
    - **nothing outside gets a shader or a colour literal.** Sky, rim and entry glow use engine
      materials only (`Environment`, `ProceduralSkyMaterial`, `StandardMaterial3D`, particles),
      colours from `SpacePalette`, files in `PAINTING_FILES`; a fourth shader needs the owner
-     (visual-style §3.9);
+     (visual-style §3.9 and §8.2; a world's own shader is named in its sheet, §8.1);
    - `torque_imbalance` within a few % of `torque_budget` on each axis. Fix it by moving mass or
      thrust, not by weakening the RCS. Fairings above the thrust line count: the reshaped
      starter's spine and fins put pitch at **4.77% of the 5% limit** (4.91% before its two turrets), so leave headroom;
