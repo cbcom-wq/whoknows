@@ -1700,6 +1700,48 @@ func test_the_forest_where_the_firs_hand_over_is_unchanged():
 	assert_eq(t.forest_share(Vector3.UP, 0.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01), 0.0,
 		"no forest ground where single trees are drawn")
 
+## A far chunk hands forest_share the ground its height_at already worked out (forest_ground, the
+## final review's I3b), and the share is the same to the bit as working it out again: at depths 2-4,
+## 2000 seeded dirs (seed 73), at slope and at level. forest_ground is NAN for any other point or
+## detail, and off snow.
+func test_the_forest_share_from_a_known_ground_is_the_same():
+	var t := _snow()
+	var fresh := _snow()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 73
+	var known := 0
+	var some := 0
+	for i in 2000:
+		var d := _dir(rng)
+		for k in 3:
+			var q := TerrainChunkData.quad_m_of(t, depth - k)
+			t.height_at(d, q)
+			var g := t.forest_ground(d, q)
+			assert_false(is_nan(g), "known right after height_at")
+			if is_nan(g):
+				continue
+			known += 1
+			for s in [t.slope_at(d), 0.0]:
+				t.height_at(d, q)
+				g = t.forest_ground(d, q)
+				var share := t.forest_share(d, s, q, g)
+				var want := fresh.forest_share(d, s, q)
+				if share != want:
+					assert_eq(share, want, "dir %s depth %d slope %.2f" % [d, depth - k, s])
+				if want > 0.0:
+					some += 1
+	assert_gt(known, 5000)
+	assert_gt(some, 500, "forest enough to compare")
+	t.height_at(Vector3.UP, 100.0)
+	assert_true(is_nan(t.forest_ground(Vector3.RIGHT, 100.0)), "another point")
+	assert_true(is_nan(t.forest_ground(Vector3.UP, 200.0)), "another detail")
+	var desert := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3").recipe)
+	desert.height_at(Vector3.UP, 100.0)
+	assert_true(is_nan(desert.forest_ground(Vector3.UP, 100.0)), "off snow")
+
 ## From afar Kindl's forests gather in dark bands on the ranges' lower slopes, as the conifers stand
 ## below the snow in the Alps (Task 15d, the owner on 2026-12-06): over 6000 seeded dirs, the far share
 ## (forest_afar) is at least 0.55 on the lower slopes (mask over 0.1, under 0.8 of TREELINE), at most

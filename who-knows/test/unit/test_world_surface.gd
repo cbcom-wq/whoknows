@@ -409,6 +409,9 @@ func test_the_roots_can_be_built_in_stages_and_match_the_synchronous_ones():
 	assert_eq(s.chunk_count(), 6)
 	assert_true(s.visible)
 	assert_eq(s.visible_chunks().size(), 6)
+	# Each root job gives its terrain back, for the chunk jobs after it.
+	assert_between(s.terrains_made, 1, 6)
+	assert_eq(s._spare_terrains.size(), s.terrains_made, "every root's terrain is spare again")
 
 func test_every_leaf_is_drawn_once_and_nothing_overlaps():
 	var s := _surface(500.0)

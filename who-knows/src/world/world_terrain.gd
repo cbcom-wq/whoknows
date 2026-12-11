@@ -715,6 +715,12 @@ var _lake_dirs := PackedVector3Array()
 var _lake_cos := PackedFloat64Array()
 var _lake_radius := PackedFloat64Array()
 var _lake_level := PackedFloat64Array()
+## Per-call state. height_at, ground_at, colour_at, forest_share and the rest
+## write the members below on a snow world as they go, so a terrain is safe on
+## one thread at a time only: each worker job owns its own (WorldSurface's,
+## CoverField's _take_terrain). What they hold after a call returns is
+## unspecified, except where a member's doc says otherwise.
+##
 ## What _snow_stream found at the last point it was asked (this terrain's own,
 ## as its noises are): the channel's share of the ground there (0 to 1, at that
 ## detail), whether it is the stream's ice, and how much of the rolling floor
@@ -724,6 +730,12 @@ var _stream_ice := false
 var _stream_plain := 1.0
 ## Whether the last _snow_height stood on a volcano's cone.
 var _on_cone := false
+## The last _snow_height's unit direction and detail, and what the forest makes
+## of its ground (_forest_ground): its height, or INF on a cone or a stream's
+## banks. Read by forest_ground right after height_at.
+var _snow_last_dir := Vector3.ZERO
+var _snow_last_q := NAN
+var _snow_last_forest := 0.0
 ## Whether the ground the last ground_at or colour_at found on a snow world is
 ## one a forest stands on and may cover (snow, packed snow, dust), not rock, a
 ## stamp's, a cone's or ice, which come before the forest (_snow_ground): what a
@@ -1111,19 +1123,38 @@ func _forest_noise_passes(d: Vector3, m: float) -> bool:
 ## shore. Rock is steeper than FOREST_SLOPE, and the ice lies within the banks
 ## and the shores. Where the firs stand, and the forest ground where they hand
 ## over to it; from afar forest_share blends in _forest_far.
-func _forest(d: Vector3, slope: float, q: float) -> bool:
+func _forest(d: Vector3, slope: float, q: float, known := NAN) -> bool:
 	if slope >= FOREST_SLOPE:
 		return false
 	if not _forest_noise_passes(d, _snow_mask(d)):
 		return false
 	if not _forest_clear(d):
 		return false
-	var h := _snow_height(d, q)
-	if _on_cone or _stream_carve > 0.0:
-		return false
+	# INF (over any treeline) on a cone or a stream's banks.
+	var h := _forest_ground(d, q, known)
 	if h >= TREELINE * (FOREST_RAG.x + FOREST_RAG.y * _rag(d)):
 		return false
 	return _off_the_lakes(d)
+
+## The snow world's height at the unit direction `d`, at the detail `q`, as the
+## forest reads it: INF where a cone or a stream's banks stand (no forest
+## there). `known` if given (forest_ground's, from the height_at that already
+## worked it out), else worked out now (_snow_height).
+func _forest_ground(d: Vector3, q: float, known: float) -> float:
+	if not is_nan(known):
+		return known
+	_snow_height(d, q)
+	return _snow_last_forest
+
+## What forest_share needs of the ground at `dir`, at the detail `quad_m`, if the
+## last height worked out on this terrain was there (height_at(dir, quad_m), on
+## a snow world, nothing since): pass it to forest_share as `known`, and the
+## height is not worked out again. NAN otherwise, which forest_share takes as
+## unknown.
+func forest_ground(dir: Vector3, quad_m: float) -> float:
+	if archetype != WorldRecipe.Archetype.SNOW or quad_m != _snow_last_q or dir.normalized() != _snow_last_dir:
+		return NAN
+	return _snow_last_forest
 
 ## Whether no stamp's flat lies at the unit direction `d` (a forest may stand).
 func _forest_clear(d: Vector3) -> bool:
@@ -1141,29 +1172,31 @@ func _off_the_lakes(d: Vector3) -> bool:
 ## `forest` over a half): none where single trees are drawn (quads under
 ## FOREST_GROUND_QUAD), whole or nothing where they hand over to it (_forest, to
 ## the bit as it was), and from afar (_forest_afar) the dark bands of _forest_far
-## blended in. 0 on any other world. Writes this terrain's per-call state, as
-## height_at does on snow.
-func forest_share(dir: Vector3, slope: float, quad_m: float) -> float:
+## blended in. 0 on any other world. `known`, if not NAN, is forest_ground's for
+## `dir` and `quad_m`: the same result, without working out the height again.
+## Writes this terrain's per-call state, as height_at does on snow; which
+## stream or cone state it leaves is unspecified.
+func forest_share(dir: Vector3, slope: float, quad_m: float, known := NAN) -> float:
 	if archetype != WorldRecipe.Archetype.SNOW:
 		return 0.0
-	return _forest_share(dir.normalized(), slope, quad_m)
+	return _forest_share(dir.normalized(), slope, quad_m, known)
 
 ## forest_share at the unit direction `d`.
-func _forest_share(d: Vector3, slope: float, q: float) -> float:
+func _forest_share(d: Vector3, slope: float, q: float, known := NAN) -> float:
 	if q < FOREST_GROUND_QUAD:
 		return 0.0
 	var w := _forest_afar(q)
-	var near := 1.0 if w < 1.0 and _forest(d, slope, q) else 0.0
+	var near := 1.0 if w < 1.0 and _forest(d, slope, q, known) else 0.0
 	if w <= 0.0:
 		return near
-	return lerpf(near, _forest_far(d, slope, q), w)
+	return lerpf(near, _forest_far(d, slope, q, known), w)
 
 ## The forest's share from afar at the unit direction `d` (FOREST_AFAR_WAVE and
 ## the rest): its noise read coarse over a threshold that falls from FOREST_OPEN
 ## to FOREST_BAND on the ranges' lower slopes, ramped over FOREST_EDGE, gone
 ## toward the treeline; none on steep ground, a stamp's flat, a cone, a stream's
 ## banks or a lake's shore, as near. The heights at the detail `q`.
-func _forest_far(d: Vector3, slope: float, q: float) -> float:
+func _forest_far(d: Vector3, slope: float, q: float, known := NAN) -> float:
 	if slope >= FOREST_SLOPE:
 		return 0.0
 	var n := _snow_forest.get_noise_3dv(d * (radius / FOREST_AFAR_WAVE))
@@ -1175,8 +1208,9 @@ func _forest_far(d: Vector3, slope: float, q: float) -> float:
 	# foot): none, without the height (most of the open floors).
 	if n <= lerpf(FOREST_OPEN, FOREST_BAND, foot) - FOREST_EDGE * 0.5:
 		return 0.0
-	var h := _snow_height(d, q)
-	if _on_cone or _stream_carve > 0.0 or h >= TREELINE or not _off_the_lakes(d):
+	# INF (over the treeline) on a cone or a stream's banks.
+	var h := _forest_ground(d, q, known)
+	if h >= TREELINE or not _off_the_lakes(d):
 		return 0.0
 	var band := foot * (1.0 - smoothstep(TREELINE * FOREST_BAND_TOP.x, TREELINE * FOREST_BAND_TOP.y, h))
 	var from := lerpf(FOREST_OPEN, FOREST_BAND, band)
@@ -1393,7 +1427,8 @@ func _place_snow_features() -> void:
 			var a := TAU * float(i) / float(SNOW_LAKE_RIM)
 			var way := e1 * cos(a) + e2 * sin(a)
 			var p := (d + way * (r / radius)).normalized()
-			if _snow_mask(p) >= SNOW_STREAM_VALLEY.y 					or _snow_mask((d + way * ((r + SNOW_LAKE_SHORE) / radius)).normalized()) >= SNOW_LAKE_GUARD:
+			if _snow_mask(p) >= SNOW_STREAM_VALLEY.y \
+					or _snow_mask((d + way * ((r + SNOW_LAKE_SHORE) / radius)).normalized()) >= SNOW_LAKE_GUARD:
 				walled = true
 				break
 			low = minf(low, _snow_height(p))
@@ -1509,7 +1544,11 @@ func _snow_height(d: Vector3, q := 0.0) -> float:
 				continue
 			var sd := acos(minf(c, 1.0)) * radius
 			h = lerpf(_lake_level[i], h, smoothstep(_lake_radius[i], _lake_radius[i] + SNOW_LAKE_SHORE, sd))
-	return clampf(h, lowest, highest)
+	h = clampf(h, lowest, highest)
+	_snow_last_dir = d
+	_snow_last_q = q
+	_snow_last_forest = INF if _on_cone or _stream_carve > 0.0 else h
+	return h
 
 ## The stream noise at the unit direction `d`, its domain warped: 0 along a
 ## stream's line. Every octave at every detail, so a stream's line never moves.

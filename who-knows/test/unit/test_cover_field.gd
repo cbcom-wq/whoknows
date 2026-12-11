@@ -370,6 +370,16 @@ func test_far_blocks_go():
 		var n := s.cover.get_node_or_null(_name(b))
 		assert_true(n == null or n.is_queued_for_deletion(), "%s's node goes" % b)
 
+## A block job takes a spare terrain and gives it back, as a fir job does: a
+## Kindl terrain takes some 9 ms to make, most of a block's build. So the jobs
+## never hold more terrains than run at once, however many blocks they build.
+func test_the_block_jobs_use_their_terrains_again():
+	var s := _surface(2.0)
+	s.cover.finish()
+	assert_gt(s.cover.block_count(), CoverField.MAX_JOBS + CoverField.FIR_JOBS, "many blocks built")
+	s.cover.wait_for_jobs()
+	assert_between(s.cover._spare_terrains.size(), 1, CoverField.MAX_JOBS + CoverField.FIR_JOBS)
+
 func test_blocks_follow_a_shift():
 	var s := _surface(2.0)
 	s.cover.finish()

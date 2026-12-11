@@ -135,6 +135,12 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	c.grid.resize((n + 1) * (n + 1))
 	var heights := PackedFloat64Array()
 	heights.resize((n + 1) * (n + 1))
+	# What the forest needs of each grid point's ground, kept from its height_at
+	# (WorldTerrain.forest_ground) so _forest_at_grid never works it out again.
+	var forests := not p_solid_only and blends_forest(terrain, c.quad_m)
+	var forest_grounds := PackedFloat64Array()
+	if forests:
+		forest_grounds.resize((n + 1) * (n + 1))
 	# corner_dir and ground_point, written out (this runs per grid point): the
 	# same numbers to the bit, which GroundCover relies on.
 	for j in n + 1:
@@ -144,6 +150,8 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 			var r := terrain.radius + h
 			dirs[j * (n + 1) + i] = d
 			heights[j * (n + 1) + i] = h
+			if forests:
+				forest_grounds[j * (n + 1) + i] = terrain.forest_ground(d, c.quad_m)
 			c.grid[j * (n + 1) + i] = Vector3(d.x * r - cx, d.y * r - cy, d.z * r - cz)
 	for g in c.grid:
 		c.reach = maxf(c.reach, g.length())
@@ -169,7 +177,7 @@ static func build(terrain: WorldTerrain, p_key: Vector4i, p_solid_only := false,
 	var quad := CubeSphere.edge_m(terrain.radius, p_key.y) / n
 	var patch := quad * WorldTerrain.PATCH_QUADS
 	if not c.grid_normals.is_empty() and blends_forest(terrain, c.quad_m):
-		c._forest_at_grid(terrain, dirs, patch)
+		c._forest_at_grid(terrain, dirs, patch, forest_grounds)
 	for j in (0 if c.seabed_left_out else n):
 		for i in n:
 			var i00 := j * (n + 1) + i
@@ -311,12 +319,14 @@ static func blends_forest(terrain: WorldTerrain, quad_m: float) -> bool:
 
 ## The forest's share (WorldTerrain.forest_share) at each grid point, on ground as
 ## steep as its own normal (grid_normals) shows, and where there is any, the
-## forest's colour there (patches about `patch` metres across).
-func _forest_at_grid(terrain: WorldTerrain, dirs: PackedVector3Array, patch: float) -> void:
+## forest's colour there (patches about `patch` metres across). `grounds` is
+## each point's WorldTerrain.forest_ground, from its height_at.
+func _forest_at_grid(terrain: WorldTerrain, dirs: PackedVector3Array, patch: float,
+		grounds: PackedFloat64Array) -> void:
 	_forest_shares.resize(grid.size())
 	_forest_colours.resize(grid.size())
 	for k in grid.size():
-		var s := terrain.forest_share(dirs[k], grid_normals[k].angle_to(dirs[k]), quad_m)
+		var s := terrain.forest_share(dirs[k], grid_normals[k].angle_to(dirs[k]), quad_m, grounds[k])
 		_forest_shares[k] = s
 		if s > 0.0:
 			_forest_colours[k] = terrain.forest_colour(dirs[k], patch)

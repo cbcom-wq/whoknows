@@ -18,6 +18,9 @@ var _all: Array[Contact] = []
 var _wells := {}   # StringName -> [UniversePoint, float]
 
 func _init(system: SystemRecipe) -> void:
+	# One terrain per world, however many of its places have a beacon (a snow
+	# world's takes some 9 ms to make).
+	var terrains := {}   # StringName -> WorldTerrain
 	for place in system.places():
 		if not place.beacon:
 			continue
@@ -25,7 +28,9 @@ func _init(system: SystemRecipe) -> void:
 		if body == null or body.recipe == null:
 			continue
 		var dir := place.dir()
-		var ground := body.radius + WorldTerrain.new(body.recipe).height_at(dir)
+		if not terrains.has(place.body_id):
+			terrains[place.body_id] = WorldTerrain.new(body.recipe)
+		var ground := body.radius + (terrains[place.body_id] as WorldTerrain).height_at(dir)
 		var c := Contact.new()
 		c.id = id_of(place)
 		c.kind = KIND

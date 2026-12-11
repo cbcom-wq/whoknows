@@ -189,8 +189,9 @@ var _fir_jobs := {}
 var _fir_done := {}
 var _fir_memo := {}
 var _far_fir_memo := {}
-## Terrains the fir jobs have given back (a Kindl terrain takes some 5 ms to
-## make): one is made only when none is spare. Under _mutex.
+## Terrains the cover and fir jobs have given back (a Kindl terrain takes some
+## 9 ms to make): one is made only when none is spare, so there are never more
+## than MAX_JOBS + FIR_JOBS. Under _mutex.
 var _spare_terrains: Array[WorldTerrain] = []
 ## Each fir block built: its build's microseconds, on its worker (fir_stats).
 var _fir_usec := PackedInt64Array()
@@ -585,12 +586,23 @@ func _request(missing: Array[Vector4i]) -> void:
 			return
 		_jobs[k] = WorkerThreadPool.add_task(_job.bind(k, body.recipe), false, "ground cover")
 
-## On a worker: its own terrain, one block.
+## On a worker: a spare terrain (or a new one; see _fir_job), one block.
 func _job(key: Vector4i, recipe: WorldRecipe) -> void:
-	var data := _build(key, WorldTerrain.new(recipe))
+	var t := _take_terrain(recipe)
+	var data := _build(key, t)
 	_mutex.lock()
 	_done[key] = data
+	_spare_terrains.append(t)
 	_mutex.unlock()
+
+## On a worker: a terrain no other job is using, a spare one if there is one
+## (_spare_terrains), else a new one. Give it back to _spare_terrains, under
+## _mutex, when done.
+func _take_terrain(recipe: WorldRecipe) -> WorldTerrain:
+	_mutex.lock()
+	var t: WorldTerrain = _spare_terrains.pop_back() if not _spare_terrains.is_empty() else null
+	_mutex.unlock()
+	return t if t != null else WorldTerrain.new(recipe)
 
 ## Block `key`'s cover on `terrain`: its finest keys' scatters, packed as
 ## MultiMesh buffers, each sized once. Boulders per shape, each moved by the
@@ -680,11 +692,7 @@ func _request_firs(missing: Array[Vector4i]) -> void:
 
 ## On a worker: a spare terrain (or a new one), one fir block.
 func _fir_job(key: Vector4i, recipe: WorldRecipe) -> void:
-	_mutex.lock()
-	var t: WorldTerrain = _spare_terrains.pop_back() if not _spare_terrains.is_empty() else null
-	_mutex.unlock()
-	if t == null:
-		t = WorldTerrain.new(recipe)
+	var t := _take_terrain(recipe)
 	var t0 := Time.get_ticks_usec()
 	var data := _build_firs(key, t)
 	var us := Time.get_ticks_usec() - t0

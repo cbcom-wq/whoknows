@@ -428,11 +428,14 @@ func start_roots() -> void:
 		var key := Vector4i(f, 0, 0, 0)
 		_root_jobs[key] = WorkerThreadPool.add_task(_root_job.bind(key, body.recipe), false, "world root")
 
-## On a worker: one root chunk's data, on a terrain of its own (see _job).
+## On a worker: one root chunk's data, on a terrain of its own, given back after
+## (see _job).
 func _root_job(key: Vector4i, recipe: WorldRecipe) -> void:
-	var data := TerrainChunkData.build(_take_terrain(recipe), key)
+	var t := _take_terrain(recipe)
+	var data := TerrainChunkData.build(t, key)
 	_mutex.lock()
 	_roots_done[key] = data
+	_spare_terrains.append(t)
 	_mutex.unlock()
 
 ## Turns finished roots into chunks, until `deadline` and at least one a call;
