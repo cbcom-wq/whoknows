@@ -1,6 +1,6 @@
-# Kindl's village and its forest
+# Kerzental: Kindl's village and its forest
 
-**Status:** draft for the owner, 2026-12-11. The first of four designs from the owner's brief
+**Status:** approved by the owner, 2026-12-11. The first of four designs from the owner's brief
 *Christmas Moon: The Krampus Awakening* (2026-12-11). The order the owner agreed: (1) this one, the
 village and its forest; (2) the Krampus; (3) the villagers; (4) the mission.
 
@@ -88,7 +88,7 @@ The owner asked, 2026-12-11, "what's the best way to get to our original approve
   light, wall, forest slope and ice). *Starting point:* the sun 5-12° up behind the village's west, so
   it is golden and low; a lake or stream on the Seestraße side; forested slopes to the east. **The
   builder picks it, renders it at eye height, and the owner approves it at Checkpoint A** (§9).
-- **The place:** `data/places/kindl_village.json` and a `PlaceDesign` entry for body Kindl
+- **The place:** `data/places/kerzental.json` and a `PlaceDesign` entry for body Kindl
   (`p3.m1`) in `data/systems/kesdra.json`, as the oasis's, with `beacon: true` and a name. Its
   stamps (`flatten` under the streets and square, gentle fall toward the water) are in the system's
   `places` list as the oasis's are. Layout in metres round the place's frame, the concept's
@@ -98,8 +98,8 @@ The owner asked, 2026-12-11, "what's the best way to get to our original approve
 - **Arriving:** *the designer's call:* the village has its **own landing pad** outside the south gate (a
   `flatten` with `ground: pad`, as Wadoo's), so a ship sets down beside it; Kindl's first landing
   (`landing`, in the afternoon light about 1.7 km off) stays as it is.
-- **Name:** the village needs a German-sounding name (the concept calls the streets Hauptstraße,
-  Hintergasse, Seestraße). *Placeholder:* `kindl_village`; **the owner names it**.
+- **Name: Kerzental** ("candle valley"; the owner, 2026-12-11), id `kerzental`. Its streets are
+  Hauptstraße, Hintergasse and Seestraße.
 - **Kindl's forest keeps off** the village's ring (concept `VR` 135 m + 6) and the track (below), as it
   keeps off town sites today.
 
@@ -153,7 +153,7 @@ together (CLAUDE.md).
   ground floor sometimes a shop.
 
 The concept's exact positions, sizes and rows are the layout; the builder ports them into
-`kindl_village.json` (as the oasis's came from its concept).
+`kerzental.json` (as the oasis's came from its concept).
 
 ### 6.2 What is built
 
@@ -207,7 +207,7 @@ One layout, one seed; the state picks what is built (the concept's choices, seed
 | Snowman | whole | head and hat knocked off |
 | Lights | all | about half the warm and 90% of the coloured omni lights off |
 
-- **The state is saved** with the place (a save part `"kindl_village"` on the pattern of `WadooState`). It **starts
+- **The state is saved** with the place (a save part `"kerzental"` on the pattern of `WadooState`). It **starts
   under attack**: the player is drawn there by the distress signal. Until the mission exists, a debug
   key or the console flips it; the mission design will own the flip.
 - Switching rebuilds the village's dressing; the houses' shells and solids do not change.
@@ -233,7 +233,7 @@ their crowns overhanging it. Walking it is the dusk-into-night walk.
 This design makes the village findable; the mission (design 4) says what the call is.
 
 - The place has `beacon: true`, so it shows as a contact from space, as Wadoo does (`PlaceContacts`).
-  Its name on the scanner is the mission's; *placeholder:* the village's name.
+  Its name on the scanner is the mission's; *placeholder:* Kerzental.
 - The town hall's mast blinks red (a 1.6 s cycle, as the concept). It is the visible source.
 
 ## 8. Budgets and verification
