@@ -698,11 +698,8 @@ static func _beacon_mesh() -> SphereMesh:
 
 ## The beacon: shown on the first BLINK_ON ms of each BLINK_MS (posmod of the clock).
 class Blinker extends MeshInstance3D:
-	const CYCLE := 1600
-	const ON := 700
-
 	func _process(_delta: float) -> void:
-		visible = posmod(Time.get_ticks_msec(), CYCLE) < ON
+		visible = KerzentalBuild.beacon_lit(Time.get_ticks_msec())
 
 ## What a build carries: its node, ground, layout, state, the kit and solids being
 ## built into, the bulbs by kind and the mast's top.
@@ -738,25 +735,9 @@ class _Town:
 			_counted += 1
 			if dead:
 				continue
-			if attack and _hash(_counted, 97) < 0.18:
+			if attack and KerzentalBuild.concept_hash(_counted, 97) < KerzentalBuild.BULB_OUT:
 				continue
 			p.append(pts[i])
 			c.append(cols[i % cols.size()])
 		points[kind] = p
 		colours[kind] = c
-
-	## The concept's hash (as concept_hash; an inner class does not name its outer one).
-	static func _hash(i: int, j: int) -> float:
-		var h := _wrap(_mul(i, 374761393) + _mul(j, 668265263) + 1337)
-		h = _mul(h ^ ((h & 0xFFFFFFFF) >> 13), 1274126177)
-		h = h ^ ((h & 0xFFFFFFFF) >> 16)
-		return float(h & 0xFFFFFFFF) / 4294967296.0
-
-	static func _mul(a: int, b: int) -> int:
-		var au := a & 0xFFFFFFFF
-		var bu := b & 0xFFFFFFFF
-		return _wrap(au * (bu & 0xFFFF) + (((au * (bu >> 16)) & 0xFFFF) << 16))
-
-	static func _wrap(x: int) -> int:
-		var u := x & 0xFFFFFFFF
-		return u - 0x100000000 if u >= 0x80000000 else u
