@@ -121,6 +121,8 @@ const PAINTING_FILES := [
 	"res://src/ui/hurt_edge.gd",
 	"res://src/ui/hull_panel.gd",
 	"res://src/ui/lost_screen.gd",
+	"res://tools/space_sky/paint_space_sky.gd",
+	"res://tools/space_sky/paint_space_sky.gdshader",
 ]
 
 ## The reusable asset library and what it builds with. Ships are generated

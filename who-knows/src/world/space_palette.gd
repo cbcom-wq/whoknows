@@ -143,6 +143,17 @@ const WORLDS: Array[Dictionary] = [
 const SPACE_SKY_TOP := Color(0.02, 0.02, 0.05)
 const SPACE_SKY_HORIZON := Color(0.05, 0.05, 0.09)
 const SPACE_GROUND_BOTTOM := Color(0.01, 0.01, 0.02)
+
+## The sky beyond (space sky spec §5.1): the "Nebula clouds" the owner chose
+## from the concept on 2026-12-10, painted once into data/sky/space_sky.exr by
+## tools/space_sky/paint_space_sky.gd. The space between, the two cloud
+## colours, the orange where the clouds are thickest, and the blue heart. The
+## painter linearises them, as the concept page did.
+const NEBULA_BASE := Color("05030c")
+const NEBULA_A := Color("c2307a")
+const NEBULA_B := Color("5a2aa0")
+const NEBULA_C := Color("ff8a4a")
+const NEBULA_CORE := Color("4fb4ff")
 ## A world's sky at night, the warm band at dusk, and the sun low in thick
 ## air (spec §6.2). Tuned by rendering.
 const NIGHT_SKY := Color("0b1020")
