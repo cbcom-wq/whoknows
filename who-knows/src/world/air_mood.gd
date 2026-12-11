@@ -101,6 +101,14 @@ const KINDL_HAZE := 10.0
 ## smoothly to nothing at KINDL_MIST_TOP metres, so valleys and lakes sit in a soft low band.
 const KINDL_MIST := 2.5
 const KINDL_MIST_TOP := 120.0
+## Kindl does not spin, so night comes by walking east: the mist thickens as the true sun sinks
+## below the horizon, from KINDL_MIST at 0 degrees to KINDL_MIST_NIGHT by 12 degrees down.
+const KINDL_MIST_NIGHT := 4.0
+const KINDL_MIST_NIGHT_DEG := 12.0
+
+## Kindl's low-mist factor for a sun `sun_elevation_deg` degrees above the horizon (negative: below).
+static func kindl_mist(sun_elevation_deg: float) -> float:
+	return lerpf(KINDL_MIST, KINDL_MIST_NIGHT, smoothstep(0.0, -KINDL_MIST_NIGHT_DEG, sun_elevation_deg))
 ## Twilight sky: on a small world the horizon dips about 34 degrees at the top of the air, so the
 ## air overhead stays sunlit after the sun has left your horizon. The sky's day starts
 ## TWILIGHT_DIP earlier (in sun_up) and ends TWILIGHT_LATE later, and its dusk warmth centres
@@ -237,7 +245,7 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 	if lit:
 		day = smoothstep(DAY_FROM - TWILIGHT_DIP, DAY_TO + TWILIGHT_LATE, sun_up)
 		dusk = 1.0 - clampf(absf(sun_up + TWILIGHT_DIP * 0.5) / TWILIGHT_DUSK_BAND, 0.0, 1.0)
-		haze *= KINDL_HAZE * (1.0 + KINDL_MIST * (1.0 - smoothstep(0.0, KINDL_MIST_TOP, altitude)))
+		haze *= KINDL_HAZE * (1.0 + kindl_mist(rad_to_deg(asin(clampf(sun_up, -1.0, 1.0)))) * (1.0 - smoothstep(0.0, KINDL_MIST_TOP, altitude)))
 		shade *= KINDL_SOFT_SHADE
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
 	var low: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_low"], day) \

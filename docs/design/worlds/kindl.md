@@ -136,6 +136,8 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
     hills fade.
   - **A low mist:** `KINDL_MIST` 2.5, a further 2.5 times as thick near the ground, thinning smoothly to nothing
     by `KINDL_MIST_TOP` 120 m, so valleys and lakes sit in a soft band.
+    It thickens to `KINDL_MIST_NIGHT` 4.0 by the sun 12° down (the true sun, not the twilight sky's), so night
+    comes in thick as you walk east (proposed, shown to the owner at Checkpoint A).
   - **A twilight sky:** the air overhead stays sunlit after the sun has left your horizon. The sky's
     day starts `TWILIGHT_DIP` 0.29 earlier (in sun elevation, sine) and ends `TWILIGHT_LATE` 0.15 later, and its dusk warmth
     is centred half a dip below the horizon, `TWILIGHT_DUSK_BAND` 0.55 wide. Only the sky's colours, ambient and

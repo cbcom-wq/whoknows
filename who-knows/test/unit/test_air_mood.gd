@@ -396,6 +396,21 @@ func test_far_from_any_snow_moon_the_suns_light_is_exactly_todays():
 	var cream := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, AirMood.SNOW_SUN_SHARE)
 	assert_false((today.sun_colour as Color).is_equal_approx(cream.sun_colour), "a share turns it")
 
+## Task 4 (Kerzental): Kindl's low mist thickens as the sun sinks, to KINDL_MIST_NIGHT by 12 degrees down.
+func test_kindl_mist_thickens_toward_night():
+	assert_almost_eq(AirMood.kindl_mist(10.0), 2.5, 1e-9)
+	assert_almost_eq(AirMood.kindl_mist(0.0), 2.5, 1e-9)
+	assert_almost_eq(AirMood.kindl_mist(-12.0), 4.0, 1e-9)
+	assert_almost_eq(AirMood.kindl_mist(-30.0), 4.0, 1e-9)
+	var last := AirMood.kindl_mist(0.0)
+	for i in range(1, 13):
+		var m := AirMood.kindl_mist(-float(i))
+		assert_gt(m, last, "rises at -%d deg" % i)
+		last = m
+	var day: float = AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true).fog_density
+	var night: float = AirMood.mood(1.0, -1.0, P, S, 0.0, AirMood.WARM_CAP, true).fog_density
+	assert_gt(night, day, "the mood's mist follows the true sun")
+
 ## Task 15b: Kindl's air reads as air (look D). Only where `lit`; every other world is today's.
 func test_kindls_haze_is_to_its_scale():
 	var plain: float = AirMood.mood(1.0, 1.0, P, S, 500.0).fog_density
