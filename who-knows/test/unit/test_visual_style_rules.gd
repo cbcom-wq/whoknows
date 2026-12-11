@@ -81,6 +81,7 @@ const PAINTING_FILES := [
 	"res://src/world/place_field.gd",
 	"res://src/world/oasis_looks.gd",
 	"res://src/world/brick_shell.gd",
+	"res://src/world/town_house.gd",
 	"res://src/world/ring_look.gd",
 	"res://src/world/belt_look.gd",
 	"res://src/world/space_dust.gd",
@@ -149,6 +150,7 @@ const REUSABLE_FILES := [
 	"res://src/ship/computer/ship_computer.gd",
 	"res://src/ship/computer/computer_station.gd",
 	"res://src/world/brick_shell.gd",
+	"res://src/world/town_house.gd",
 ]
 const GRID_SIDE := ["ShipGrid", "BlockCatalog", "DeckGraph", "InteriorLayout", "InteriorBuilder",
 	"InteriorDressing"]
