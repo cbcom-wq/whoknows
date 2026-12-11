@@ -44,7 +44,9 @@ extends "res://test/probes/desert_render.gd"
 #   landing_water / landing_wall   at eye height on the landing (Task 9b), toward the nearest ice and toward
 #                    the highest wall within 1.5 km (Task 11b)
 #   lake_eye         at eye height on a seeded lake's shore, across the ice
-#   snow_stones / snow_shards   at eye height 8 m from the biggest capped stone and from the thickest clump of ice\n#                    shards within 1.5 km of the landing (Task 12)\n#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
+#   snow_stones / snow_shards   at eye height 8 m from the biggest capped stone and from the thickest clump of ice
+#                    shards within 1.5 km of the landing (Task 12)
+#   volcano_eye      at eye height 1950 m from a volcano's centre on its lowest side,
 #                    toward it; volcano_seated [fps]; volcano_2km [fps seated] 2 km up,
 #                    3 km off it
 #   terminator / terminator_zoom   on foot on a valley floor with the sun 0.5-4 deg up, toward the
@@ -756,10 +758,50 @@ func _eye_view(view: String, dir: Vector3, forward: Vector3, pitch: float, fov: 
 	await _hold_at(dir, 3.0, fwd)
 	await _seconds(1.0)
 	var side := fwd.cross(dir).normalized()
-	var spot := (dir + side * (EYE_OFF / _kindl.radius)).normalized()
+	var spot := _fir_free((dir + side * (EYE_OFF / _kindl.radius)).normalized(), side, view)
 	var at := _centre() + spot * (_ground_r(spot) + (over if over > 0.0 else EYE))
 	var look := fwd.rotated(fwd.cross(spot).normalized(), deg_to_rad(pitch))
 	await _bare_look(view, at, look, spot, fov)
+
+## A fir's lowest tier reaches this far from its trunk at the tallest, m, and a
+## little more: an eye this near one may stand under it, its closed base over the
+## lens (final review M6: the flat dark block over valley_dusk_eye).
+const FIR_CLEAR := 4.0
+## _fir_free's step along the side, m.
+const FIR_CLEAR_STEP := 2.0
+
+## `spot`, or the nearest point FIR_CLEAR_STEP m steps along `side` from it (either
+## way) with no fir within FIR_CLEAR of it (GroundCover.firs_of round it).
+func _fir_free(spot: Vector3, side: Vector3, view: String) -> Vector3:
+	for k in 40:
+		var m := FIR_CLEAR_STEP * floorf((k + 1) * 0.5) * (1.0 if k % 2 == 0 else -1.0)
+		var p := _step(spot, side, m) if m != 0.0 else spot
+		if _fir_near(p) == INF:
+			if m != 0.0:
+				print("eye     %s: moved %.0f m along the side, off a fir" % [view, m])
+			return p
+	print("eye     %s: no fir-free spot within %.0f m" % [view, FIR_CLEAR_STEP * 20.0])
+	return spot
+
+## The distance along the ground from `dir` to the nearest fir within FIR_CLEAR, or
+## INF: the firs of the finest chunks round it.
+func _fir_near(dir: Vector3) -> float:
+	var depth := CubeSphere.depth_for(_kindl.radius)
+	var r := _kindl.radius + _terrain.height_at(dir)
+	var here := dir * r
+	var keys := {}
+	for way: Vector3 in [Vector3.ZERO, Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD, Vector3.BACK]:
+		keys[CubeSphere.key_for((dir + way * (FIR_CLEAR / _kindl.radius)).normalized(), depth)] = true
+	var best := INF
+	for key: Vector4i in keys:
+		var centre := TerrainChunkData.centre_of(_terrain, key)
+		for f: Array in GroundCover.firs_of(_terrain, key, GroundCover.FIR_SPACING, centre):
+			var at := Vector3(centre) + (f[0] as Transform3D).origin
+			var flat := at - dir * at.dot(dir)
+			var d := flat.distance_to(here - dir * here.dot(dir))
+			if d < FIR_CLEAR:
+				best = minf(best, d)
+	return best
 
 ## The mean luminance of a saved render, to compare either side of the switch.
 func _print_mean(view: String) -> void:
@@ -933,8 +975,13 @@ func _apply_hide() -> void:
 					if (n is GPUParticles3D or n is CPUParticles3D) and n.visible:
 						print("dump    %s %s emitting=%s at %s amount=%s" % [n.get_class(), n.get_path(), n.emitting, n.global_position, n.amount])
 			"cover":
-				if _surface != null and _surface.cover != null:
-					_surface.cover.visible = false
+				# Every world's ground cover (stones, tufts, shards, firs): Kindl's surface, not
+				# only the probe's own _surface (which may be WADIS's, or none).
+				for id: StringName in [_kindl.id, _wadis.id]:
+					var proxy: BodyProxy = _stars.proxy(id)
+					var s: WorldSurface = proxy.surface() if proxy != null else null
+					if s != null and s.cover != null:
+						s.cover.visible = false
 
 ## Snow-capped stones and ice shards (Task 12): the chunk within 1.5 km of the landing with the most
 ## capped stone, and the one with the most shards, each seen from 8 m at eye height.
