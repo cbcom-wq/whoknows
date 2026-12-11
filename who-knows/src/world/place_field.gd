@@ -214,6 +214,9 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	if not place.generated_layout.is_empty():
 		_growing.append(_wild_job(place, terrain, layout, node))
 		return
+	if bool(layout.get("town", false)):
+		_build_town(place, terrain, layout, node)
+		return
 	var water_radius := 0.0
 	if layout.has("pool"):
 		water_radius = _build_pool(place, terrain, layout["pool"], node)
@@ -224,6 +227,14 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	if layout.has("ledge"):
 		_build_ledge(place, terrain, layout["ledge"], node)
 	_build_tracks(place, terrain, layout, node)
+	_build_items(place, terrain, layout, node)
+
+## A town (a layout with `"town": true`: Kerzental, Kindl's village), built whole by
+## KerzentalBuild in its restored state (Task 11 gives it its saved one), then the
+## layout's items.
+func _build_town(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> void:
+	node.set_meta(&"water_radius", 0.0)
+	KerzentalBuild.build(node, terrain, place, layout, false)
 	_build_items(place, terrain, layout, node)
 
 ## A grove (a place with its own `load_within`): palms and nothing else, standing on

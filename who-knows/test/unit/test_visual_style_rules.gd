@@ -79,6 +79,7 @@ const PAINTING_FILES := [
 	"res://src/world/body_proxy.gd",
 	"res://src/world/star_system.gd",
 	"res://src/world/place_field.gd",
+	"res://src/world/kerzental_build.gd",
 	"res://src/world/oasis_looks.gd",
 	"res://src/world/brick_shell.gd",
 	"res://src/world/town_house.gd",

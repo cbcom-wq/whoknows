@@ -10,13 +10,16 @@ extends "res://test/probes/kindl_render.gd"
 #
 # Each spot is a PNG <out>/<name>.png (or `shot=` for a single spot), and a frame rate over
 # FPS_SECONDS at it. `sweep` runs every spot in SPOTS in turn and prints the table. `state=` is
-# which state the village is in (restored or attack); the town is built from Part B on, so for now
-# it is only printed. Spots, in the place's frame (east, north in metres; the concept's (x, z) is
+# which state the village is in (restored, the default, or attack): PlaceField builds it restored, and
+# for attack the probe re-paints it with KerzentalBuild.rebuild_dressing each time the place is built
+# (Task 11 replaces this with the saved KerzentalState). Each spot also prints the frame's draw calls and
+# primitives, and the town's own triangles are counted once. Spots, in the place's frame (east, north in metres; the concept's (x, z) is
 # east = x, north = -z), the eye 1.6 m over the ground unless the spot says:
 #
-#   square   at the foot of the market square looking north at the tree
-#   main     the main street from its south end, looking north to the square
-#   back     Hintergasse, the back street, looking north
+#   square   where the main street comes into the market square (north 44), looking at the tree; the
+#            fallen tree (under attack) lies away from you, toward the forks, as in the concept
+#   main     the concept's walk: the main street's far end, 80 m off, looking up it to the square
+#   back     Hintergasse, the back street, on its middle line (east -38), looking north
 #   see      Seestrasse from its west end, looking east along it to the track's head
 #   hover    60 m over the square, looking down-north at 40 deg
 #   hill     the higher ground 300-500 m west of the village, looking east over it
@@ -29,9 +32,9 @@ extends "res://test/probes/kindl_render.gd"
 ## The spots: name -> [from (east, north), toward (east, north), pitch deg, fov, height m over the ground].
 ## `hill`, the track's and the aerial ones are worked out in `_spots`.
 const TOWN_SPOTS := {
-	"square": [[0.0, 12.0], [0.0, 28.0], 3.0, 80.0, 1.6],
-	"main": [[0.0, -40.0], [0.0, 28.0], 2.0, 80.0, 1.6],
-	"back": [[-40.0, 10.0], [-40.0, 100.0], 2.0, 80.0, 1.6],
+	"square": [[0.0, 44.0], [0.0, 28.0], 3.0, 80.0, 1.6],
+	"main": [[0.0, 80.0], [0.0, 28.0], 4.0, 80.0, 1.6],
+	"back": [[-38.0, 10.0], [-38.0, 100.0], 2.0, 80.0, 1.6],
 	"see": [[10.0, 60.0], [96.0, 60.0], 2.0, 80.0, 1.6],
 	"hover": [[0.0, 28.0], [0.0, 100.0], -40.0, 80.0, 60.0],
 	# Task 12: "church", "inn", "rathaus", "home" go here (inside, from the door).
@@ -50,6 +53,7 @@ var _state := "restored"
 var _spots_wanted := PackedStringArray()
 var _shot_file := ""
 var _table: Array[String] = []
+var _counted := false
 
 func _run() -> void:
 	await _frames(3)
@@ -68,6 +72,10 @@ func _run() -> void:
 			_spots_wanted = a.substr(5).split(",")
 		elif a.begins_with("state="):
 			_state = a.substr(6)
+			if _state != "restored" and _state != "attack":
+				print("kerzental  state=%s: say restored or attack" % _state)
+				quit(1)
+				return
 		elif a.begins_with("shot="):
 			_shot_file = a.substr(5)
 		elif a.begins_with("hide="):
@@ -77,7 +85,7 @@ func _run() -> void:
 		quit(1)
 		return
 	print("gpu     %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
-	print("kerzental  state %s (no town yet: the site, pad and track)" % _state)
+	print("kerzental  state %s" % _state)
 	var system: SystemRecipe = _scene.get("system")
 	_kindl = system.body(KINDL_ID)
 	_wadis = system.body(&"p3")
@@ -98,6 +106,10 @@ func _run() -> void:
 	if not await _to_kindl_world():
 		quit(1)
 		return
+	var places: PlaceField = _scene.get("places")
+	places.place_built.connect(_on_built)
+	if places.loaded(&"kerzental") != null:
+		_on_built(&"kerzental", places.loaded(&"kerzental"))
 	print("kerzental  sun %.1f deg up at the site; sun bearing in the place frame %.0f" % [_elev(_kz.dir(), _to_star()), _sun_bearing_in_place()])
 	for name in _spots_wanted:
 		await _visit(name)
@@ -107,6 +119,50 @@ func _run() -> void:
 		print("        %s" % line)
 	print("kerzental  %s" % ("ALL OK" if _fails == 0 else "%d FAILED" % _fails))
 	quit(0 if _fails == 0 else 1)
+
+# --- the state and the town's numbers --------------------------------------------
+
+## The place was built (restored, by PlaceField): under `state=attack` it is re-painted
+## under attack; the town's triangles are counted the first time.
+func _on_built(id: StringName, node: Node3D) -> void:
+	if id != &"kerzental":
+		return
+	var places: PlaceField = _scene.get("places")
+	if _state == "attack":
+		var t0 := Time.get_ticks_usec()
+		KerzentalBuild.rebuild_dressing(node, places.terrain_of_place(id), _kz, _kz.layout(), true)
+		print("kerzental  re-painted under attack in %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	if not _counted:
+		_counted = true
+		_census(node)
+
+## The town's triangles: each mesh's and each MultiMesh's (instances times its mesh's).
+func _census(node: Node3D) -> void:
+	var meshes := 0
+	var tris := 0
+	var bulbs := 0
+	var bulb_tris := 0
+	for c in node.find_children("*", "GeometryInstance3D", true, false):
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			var m: Mesh = (c as MeshInstance3D).mesh
+			for k in m.get_surface_count():
+				tris += _tris_of(m, k)
+			meshes += 1
+		elif c is MultiMeshInstance3D:
+			var mm: MultiMesh = (c as MultiMeshInstance3D).multimesh
+			bulbs += mm.instance_count
+			bulb_tris += mm.instance_count * _tris_of(mm.mesh, 0)
+			meshes += 1
+	var lights := node.find_children("*", "OmniLight3D", true, false).size()
+	print("town    %d triangles in meshes, %d bulbs (%d triangles), %d mesh nodes (draws before culling), %d real lights" % [
+		tris, bulbs, bulb_tris, meshes, lights])
+
+static func _tris_of(m: Mesh, surface: int) -> int:
+	var arrays := m.surface_get_arrays(surface)
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	if not index.is_empty():
+		return index.size() / 3
+	return (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
 
 # --- the spots --------------------------------------------------------------------
 
@@ -163,6 +219,7 @@ func _stand(view: String, from: Vector3, to: Vector3, pitch: float, fov: float, 
 	_starter.exterior.visible = height >= 10.0
 	await _seconds(1.0)
 	await _shot(view)
+	_frame_info(view)
 	await _reading("at %s, eye %.1f m over the ground, state %s" % [view, height, _state])
 	_cam_off()
 	_starter.exterior.visible = true
@@ -180,6 +237,7 @@ func _aerial_spot(view: String, dir: Vector3, height: float, forward: Vector3, p
 	print("kerzental  %s: camera %.0f m over the centre-radius, look %.1f deg from the horizon, hull %.0f m over its ground" % [view, (at - _centre()).length() - _kindl.radius, rad_to_deg(asin(look.normalized().dot(_up(at)))), _alt(_starter)])
 	await _seconds(1.0)
 	await _shot(view)
+	_frame_info(view)
 	await _reading("at %s, %.0f m over the ground, state %s" % [view, height, _state])
 	_cam_off()
 	_keep(view)
@@ -237,6 +295,13 @@ func _hill() -> Array:
 	print("kerzental  hill: at (%.0f, %.0f), %.0f m from the village, ground %.1f m (the square's %.1f m)" % [
 		best_en[0], best_en[1], run, best_h, _terrain.height_at(village)])
 	return [best, village, rad_to_deg(atan2(h_village - best_h - EYE, run))]
+
+## The whole frame's draw calls and primitives at `view` (everything drawn, not the town alone).
+func _frame_info(view: String) -> void:
+	print("frame   %s: %d draw calls, %d primitives, %d objects" % [view,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 
 ## The shot's file also goes to `shot=` when a single spot is wanted.
 func _keep(view: String) -> void:
