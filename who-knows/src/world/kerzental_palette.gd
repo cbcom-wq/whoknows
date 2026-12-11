@@ -27,6 +27,9 @@ const GARLAND := Color("2d4a32")
 ## A window that is lit, and a street lamp: the concept's WARM.
 const WINDOW_GLOW := Color(1, 0.76, 0.42)
 const LAMP_GLOW := Color(1, 0.76, 0.42)
+## The market tree's green: the friendly fir's, as Kindl's firs were painted before
+## its forests went to a darker spruce (the concept's `xfir`).
+const XFIR := Color("1f3a2a")
 ## A window that is dark.
 const DEAD_GLASS := Color("0c0f1c")
 ## Festive bulbs: red, gold, green, blue, pink, teal, orange.
