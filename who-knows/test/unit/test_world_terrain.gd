@@ -1187,3 +1187,629 @@ func test_a_coarse_chunk_s_plateau_stays_within_the_bounds():
 					var h := t.height_at(at, TerrainChunkData.quad_m_of(t, depth))
 					worst = maxf(worst, maxf(t.lowest - h, h - t.highest))
 	assert_lte(worst, 1.0, "no coarse ground past the bounds (worst %.1f m past)" % worst)
+
+# Kindl's alpine ground (the snow moon spec §7.1, revised at Checkpoint B): broad
+# winding ranges over rolling valley floors, frozen streams strung with lakes,
+# lakes of their own and two lone volcanoes; rock only on its steepest faces.
+
+## Kindl's terrain as its design makes it: SNOW, its ranges `relief` 600 m.
+func _snow() -> WorldTerrain:
+	return WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3.m1").recipe)
+
+## The mean of an 8 x 8 grid of full-detail heights over the `quad` metres square round `d`.
+static func _quad_mean(t: WorldTerrain, d: Vector3, quad: float) -> float:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var sum := 0.0
+	for i in 8:
+		for j in 8:
+			var x := ((i + 0.5) / 8.0 - 0.5) * quad
+			var y := ((j + 0.5) / 8.0 - 0.5) * quad
+			sum += t.height_at((d + (e1 * x + e2 * y) / t.radius).normalized())
+	return sum / 64.0
+
+## The unit direction `m` metres from `d` along the bearing `angle` (radians) on the ground.
+static func _off(t: WorldTerrain, d: Vector3, angle: float, m: float) -> Vector3:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	return (d + (e1 * cos(angle) + e2 * sin(angle)) * (m / t.radius)).normalized()
+
+## Metres round the ground from `a` to `b`.
+static func _apart(t: WorldTerrain, a: Vector3, b: Vector3) -> float:
+	return a.angle_to(b) * t.radius
+
+## True if `d` is within `margin` m of any seeded lake's shore.
+static func _by_a_lake(t: WorldTerrain, d: Vector3, margin: float) -> bool:
+	for lake: Dictionary in t.lakes():
+		if _apart(t, d, lake.dir) < float(lake.radius) + margin:
+			return true
+	return false
+
+## The ground's slope (radians) at `d`, by differences 2 m apart.
+static func _slope(t: WorldTerrain, d: Vector3) -> float:
+	var h := t.height_at(d)
+	var gx := t.height_at(_off(t, d, 0.0, 2.0)) - h
+	var gy := t.height_at(_off(t, d, PI * 0.5, 2.0)) - h
+	return atan(sqrt(gx * gx + gy * gy) / 2.0)
+
+## The narrowest run of `ice` through `d` over 16 bearings: Vector2(its length,
+## m to 0.5 m, its bearing): across a stream, its width.
+static func _ice_run(t: WorldTerrain, d: Vector3) -> Vector2:
+	var least := Vector2(INF, 0.0)
+	for b in 16:
+		var angle := PI * float(b) / 16.0
+		var run := 0.0
+		for way in [1.0, -1.0]:
+			var m := 0.5
+			while m < 400.0 and t.ground_at(_off(t, d, angle, m * way), 0.0) == &"ice":
+				m += 0.5
+			run += m
+		if run < least.x:
+			least = Vector2(run, angle)
+	return least
+
+## Up to `most` points on frozen streams of Kindl, deep in a valley and at least
+## 600 m from every seeded lake, from the seeded search `seed`.
+static func _stream_points(t: WorldTerrain, seed: int, most: int) -> Array[Vector3]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var out: Array[Vector3] = []
+	for i in 200000:
+		var d := _dir(rng)
+		if t.range_at(d) >= 0.03 or t.ground_at(d, 0.0) != &"ice" or _by_a_lake(t, d, 600.0):
+			continue
+		out.append(d)
+		if out.size() >= most:
+			break
+	return out
+
+func test_snow_heights_stay_in_bounds_and_average_cleanly():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var out_of_bounds := 0
+	var errors := PackedFloat64Array()
+	var valley_worst := 0.0
+	var range_worst := 0.0
+	var valleys := 0
+	for i in 200:
+		var d := _dir(rng)
+		var h := t.height_at(d)
+		if h < t.lowest or h > t.highest:
+			out_of_bounds += 1
+		var err := absf(t.height_at(d, 64.0) - _quad_mean(t, d, 64.0))
+		errors.append(err)
+		if t.range_at(d) < 0.1:
+			valleys += 1
+			valley_worst = maxf(valley_worst, err)
+		else:
+			range_worst = maxf(range_worst, err)
+	errors.sort()
+	gut.p("snow, coarse (64 m) against the fine mean: median %.2f m, worst in a valley %.2f m (%d of 200), worst elsewhere %.2f m"
+		% [errors[100], valley_worst, valleys, range_worst])
+	assert_eq(out_of_bounds, 0, "heights outside lowest %.0f to highest %.0f" % [t.lowest, t.highest])
+	assert_gt(valleys, 0, "some samples in a valley")
+	# Over rng seeds 7 to 16 (Task 7b): a valley's worst 0.8 to 2.6 m (a channel
+	# where a range's foot rises), elsewhere 8.6 to 20.5 m (the ridges' crests).
+	assert_lt(valley_worst, 4.0, "a valley's coarse ground is its fine ground's mean")
+	assert_lt(range_worst, 30.0, "a range's coarse ground is near its fine ground's mean")
+
+func test_snow_has_broad_ranges_and_valleys():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var heights := PackedFloat64Array()
+	var low := 0
+	var floors := PackedFloat64Array()
+	var highest := -INF
+	var talus := 0
+	var talus_off_band := 0
+	for i in 2000:
+		var d := _dir(rng)
+		var h := t.height_at(d)
+		heights.append(h)
+		var on_volcano := false
+		for v: Dictionary in t.volcanoes():
+			on_volcano = on_volcano or _apart(t, d, v.dir) < float(v.radius)
+		if not on_volcano:
+			highest = maxf(highest, h)
+		var m := t.range_at(d)
+		if m < 0.05:
+			low += 1
+			floors.append(h)
+		if t.in_talus(d):
+			talus += 1
+			if m < 0.05 or m >= 0.3:
+				talus_off_band += 1
+	heights.sort()
+	var rise := highest - heights[1000]
+	floors.sort()
+	var over_floors := highest - floors[floors.size() / 2]
+	gut.p("snow: %.1f%% valley floor, highest off the volcanoes %.0f m over the median %.0f m, %.0f m over the valley floors' median %.1f m, %d talus"
+		% [low / 20.0, rise, heights[1000], over_floors, floors[floors.size() / 2], talus])
+	assert_between(low, 240, 600, "12% to 30% valley floor")
+	assert_between(over_floors, 450.0, 750.0, "peaks about 600 m over the valley floors")
+	assert_gt(talus, 0, "boulders gather at the ranges' feet")
+	assert_eq(talus_off_band, 0, "and only there")
+
+func test_snow_has_streams_and_lakes():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var ice := 0
+	var ice_on_ranges := 0
+	for i in 20000:
+		var d := _dir(rng)
+		if t.ground_at(d, 0.0) == &"ice":
+			ice += 1
+			if t.range_at(d) >= 0.2:
+				ice_on_ranges += 1
+	var points := _stream_points(t, 19, 30)
+	var widths := PackedFloat64Array()
+	for d in points:
+		var w := _ice_run(t, d).x
+		if w < 60.0:
+			widths.append(w)
+	widths.sort()
+	var width := widths[widths.size() / 2] if not widths.is_empty() else NAN
+	gut.p("snow: %.2f%% ice; a stream %.1f m wide (the median of %d crossings: %s)"
+		% [ice / 200.0, width, widths.size(), widths])
+	assert_between(ice, 120, 1000, "0.6% to 5% of Kindl is ice")
+	assert_eq(ice_on_ranges, 0, "ice only on the valley floors")
+	assert_gte(widths.size(), 5, "streams found away from the lakes")
+	assert_between(width, 8.0, 30.0, "a stream's ice is about 14 m across")
+
+func test_a_streams_ice_reads_on_coarse_chunks():
+	var t := _snow()
+	var streams := 0
+	var missing := 0
+	for d in _stream_points(t, 23, 16):
+		var run := _ice_run(t, d)
+		if run.x >= 60.0:
+			continue
+		streams += 1
+		for q in [21.5, 86.0, 344.0]:
+			for off in [0.0, 0.4 * q, -0.4 * q]:
+				if t.ground_at(_off(t, d, run.y, off), 0.0, q) != &"ice":
+					missing += 1
+	assert_gte(streams, 4, "streams found")
+	assert_eq(missing, 0, "a stream's ice widens with the quad across it, so it reads as a line")
+
+func test_lakes_lie_flat_and_level():
+	var t := _snow()
+	var lakes := t.lakes()
+	gut.p("snow: %d lakes, radii %s" % [lakes.size(), lakes.map(func(l: Dictionary) -> int: return roundi(l.radius))])
+	assert_between(lakes.size(), 10, 14, "about 14 lakes")
+	var off_level := 0
+	var worst := 0.0
+	for lake: Dictionary in lakes:
+		var points: Array[Vector3] = [lake.dir]
+		for r in [0.3, 0.6, 0.95]:
+			for b in 12:
+				points.append(_off(t, lake.dir, TAU * b / 12.0, r * float(lake.radius)))
+		for d in points:
+			var err := absf(t.base_height_at(d) - float(lake.level))
+			worst = maxf(worst, err)
+			if err > 0.5:
+				off_level += 1
+			if t.ground_at(d, 0.0) != &"ice":
+				off_level += 1
+		for other: Dictionary in lakes:
+			if other != lake:
+				assert_gte(_apart(t, lake.dir, other.dir), 1500.0, "lakes 1.5 km apart")
+		for v: Dictionary in t.volcanoes():
+			assert_gt(_apart(t, lake.dir, v.dir), float(v.radius) + float(lake.radius), "no lake on a volcano")
+	assert_eq(off_level, 0, "a lake is flat ice at its level (worst %.2f m off)" % worst)
+
+func test_two_lone_volcanoes():
+	var t := _snow()
+	var volcanoes := t.volcanoes()
+	assert_eq(volcanoes.size(), 2)
+	if volcanoes.size() != 2:
+		return
+	assert_gte(_apart(t, volcanoes[0].dir, volcanoes[1].dir), 9000.0, "at least 9 km apart")
+	for v: Dictionary in volcanoes:
+		assert_lt(t.range_at(v.dir), 0.05, "on a valley floor")
+		var rim := 0.0
+		for b in 24:
+			rim += t.height_at(_off(t, v.dir, TAU * b / 24.0, float(v.crater)))
+		rim /= 24.0
+		var floor_h := t.height_at(v.dir)
+		gut.p("volcano: rim %.0f m over the radius, crater floor %.0f m under it" % [rim, rim - floor_h])
+		assert_between(rim, 550.0, 700.0, "the rim's height")
+		assert_between(rim - floor_h, 60.0, 110.0, "the crater's depth")
+		var flank := 0
+		var basalt := 0
+		var ice := 0
+		for b in 24:
+			for r in [0.3, 0.45, 0.6, 0.75]:
+				var d := _off(t, v.dir, TAU * b / 24.0, r * float(v.radius))
+				flank += 1
+				if t.ground_at(d, _slope(t, d)) == &"basalt":
+					basalt += 1
+			for r in [0.0, 0.2, 0.5, 0.8, 0.95, 1.0]:
+				if t.ground_at(_off(t, v.dir, TAU * b / 24.0, r * float(v.radius)), 0.0) == &"ice":
+					ice += 1
+		gut.p("volcano: basalt on %d of %d flank points" % [basalt, flank])
+		assert_gte(basalt, flank / 4, "dark basalt on its slopes")
+		assert_eq(ice, 0, "no stream or lake on it")
+
+func test_rock_only_on_steep_faces():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	var bad_wind := 0
+	var rock_at_55 := 0
+	var not_rock_at_65 := 0
+	var found := {}
+	for i in 500:
+		var d := _dir(rng)
+		var w := t.wind_at(d)
+		if absf(w.length() - 1.0) > 1e-4 or absf(w.dot(d)) > 1e-4:
+			bad_wind += 1
+		if t.ground_at(d, deg_to_rad(55.0)) == &"rock":
+			rock_at_55 += 1
+		if t.ground_at(d, deg_to_rad(65.0)) != &"rock":
+			not_rock_at_65 += 1
+		found[t.ground_at(d, 0.0)] = true
+	assert_eq(bad_wind, 0, "the wind is a unit tangent")
+	assert_eq(rock_at_55, 0, "ground at 55 degrees is never rock on snow")
+	assert_eq(not_rock_at_65, 0, "ground over 60 degrees is rock")
+	assert_true(found.has(&"dust"), "a drift's lee: %s" % [found.keys()])
+	assert_true(found.has(&"ground_high"), "packed snow high on the ranges: %s" % [found.keys()])
+	assert_true(found.has(&"ground_low"), "snow: %s" % [found.keys()])
+
+func test_water_level_is_the_ice():
+	var t := _snow()
+	var points := _stream_points(t, 29, 3)
+	for d in points:
+		assert_almost_eq(t.water_level(d), t.height_at(d), 0.01, "a stream's ice")
+	for lake: Dictionary in t.lakes():
+		assert_almost_eq(t.water_level(lake.dir), float(lake.level), 0.01, "a lake's ice")
+	assert_eq(t.water_level(t.volcanoes()[0].dir), -INF, "no water on a volcano")
+	var dry := WorldTerrain.new(WorldRecipe.from_seed(1))
+	assert_eq(dry.water_level(Vector3.UP), -INF, "no ice on any other world")
+
+# Kindl's forests (the snow moon spec §7.3, revised; Task 13): dense firs by a noise of their
+# own, more on the ranges' lower slopes than on the valley floors, under a ragged treeline, on
+# gentle ground, never on ice, a stream's banks, a lake's shore or a stamp's flat.
+
+## Kindl's landing's direction (its place `landing`).
+static func _kindl_landing() -> Vector3:
+	for p in SystemRecipe.from_seed(1337).places():
+		if p.id == &"landing" and p.body_id == &"p3.m1":
+			return p.dir()
+	return Vector3.ZERO
+
+func test_forest_only_on_snow():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var worlds: Array[WorldTerrain] = []
+	for seed in range(1, 9):
+		worlds.append(WorldTerrain.new(WorldRecipe.from_seed(seed)))
+	worlds.append(_wadis())
+	var forest := 0
+	for t in worlds:
+		for i in 60:
+			var d := _dir(rng)
+			if t.in_forest(d, 0.0):
+				forest += 1
+			if t.ground_at(d, 0.0, WorldTerrain.FOREST_GROUND_QUAD * 2.0) == &"forest":
+				forest += 1
+	assert_eq(forest, 0, "no forest on any world but a snow one")
+
+func test_forest_keeps_to_gentle_ground_under_the_treeline():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 43
+	var forest := 0
+	var steep := 0
+	var high := 0
+	for i in 4000:
+		var d := _dir(rng)
+		if t.in_forest(d, WorldTerrain.FOREST_SLOPE + 0.01):
+			steep += 1
+		if t.in_forest(d, 0.0):
+			forest += 1
+			if t.height_at(d) >= WorldTerrain.TREELINE * 1.15:
+				high += 1
+	gut.p("forest: %d of 4000 at level" % forest)
+	assert_gt(forest, 200, "forest somewhere")
+	assert_eq(steep, 0, "none over FOREST_SLOPE")
+	assert_eq(high, 0, "none over the treeline's highest")
+
+func test_no_forest_on_the_landing_ground():
+	var t := _snow()
+	var land := _kindl_landing()
+	assert_ne(land, Vector3.ZERO, "Kindl's landing")
+	var inside := 0
+	for r in [0.0, 15.0, 30.0, 45.0, 60.0]:
+		for b in 24:
+			var d := _off(t, land, TAU * b / 24.0, r)
+			assert_true(t.stamp_clear(d), "on the landing's flat")
+			if t.in_forest(d, 0.0):
+				inside += 1
+	assert_eq(inside, 0, "the landing ground is clear of trees")
+
+## The landing keeps a forest in walking reach (the plan's Task 13): some of the
+## ground 100 to 300 m off it is forest, as the firs stand (slope_at).
+func test_forest_stands_within_300_m_of_the_landing():
+	var t := _snow()
+	var land := _kindl_landing()
+	var forest := 0
+	var nearest := INF
+	for r in range(100, 301, 25):
+		for b in 48:
+			var d := _off(t, land, TAU * b / 48.0, float(r))
+			if t.in_forest(d, t.slope_at(d)):
+				forest += 1
+				nearest = minf(nearest, float(r))
+	gut.p("landing: %d of %d points 100-300 m off in forest, the nearest %.0f m" % [forest, 9 * 48, nearest])
+	assert_gt(forest, 0, "a forest within 300 m of the landing")
+
+func test_forest_covers_about_a_third_of_the_gentle_low_ground():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 47
+	var gentle := 0
+	var forest := 0
+	var floor_n := 0
+	var floor_forest := 0
+	var slope_n := 0
+	var slope_forest := 0
+	for i in 6000:
+		var d := _dir(rng)
+		var slope := _slope(t, d)
+		if slope >= WorldTerrain.FOREST_SLOPE or t.height_at(d) >= WorldTerrain.TREELINE * 0.85:
+			continue
+		gentle += 1
+		var f := t.in_forest(d, slope)
+		forest += int(f)
+		var m := t.range_at(d)
+		if m < 0.02:
+			floor_n += 1
+			floor_forest += int(f)
+		elif m > 0.1 and m < 0.5:
+			slope_n += 1
+			slope_forest += int(f)
+	var share := float(forest) / maxf(gentle, 1)
+	var floors := float(floor_forest) / maxf(floor_n, 1)
+	var slopes := float(slope_forest) / maxf(slope_n, 1)
+	gut.p("forest: %.1f%% of %d gentle dirs under the treeline; %.1f%% of %d on valley floors, %.1f%% of %d on the ranges' lower slopes"
+		% [share * 100.0, gentle, floors * 100.0, floor_n, slopes * 100.0, slope_n])
+	assert_between(share, 0.2, 0.6, "about a third")
+	assert_gt(slopes, floors, "more on the ranges' slopes than on the valley floors")
+
+func test_no_forest_within_25_m_of_ice():
+	var t := _snow()
+	var ice: Array[Vector3] = _stream_points(t, 53, 12)
+	for lake: Dictionary in t.lakes():
+		for b in 8:
+			ice.append(_off(t, lake.dir, TAU * b / 8.0, float(lake.radius) - 1.0))
+	assert_gt(ice.size(), 20, "ice to stand by")
+	var near := 0
+	for d in ice:
+		for r in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]:
+			for b in 12:
+				if t.in_forest(_off(t, d, TAU * b / 12.0, r), 0.0):
+					near += 1
+	assert_eq(near, 0, "no tree within 25 m of a stream's or a lake's ice")
+
+func test_the_ground_is_forest_only_on_coarse_chunks():
+	var t := _snow()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 59
+	var found := 0
+	var coarse := 0
+	var fine := 0
+	for i in 3000:
+		var d := _dir(rng)
+		var slope := _slope(t, d)
+		for q in [0.0, 5.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01]:
+			if t.ground_at(d, slope, q) == &"forest":
+				fine += 1
+		if not t.in_forest(d, slope):
+			continue
+		found += 1
+		if t.ground_at(d, slope, WorldTerrain.FOREST_GROUND_QUAD) == &"forest":
+			coarse += 1
+	gut.p("forest: %d dirs in forest, %d forest-coloured at FOREST_GROUND_QUAD" % [found, coarse])
+	assert_gt(found, 50)
+	assert_eq(fine, 0, "no forest ground where single trees are drawn")
+	assert_gt(coarse, found / 2, "the forest's own ground past them")
+
+## From afar the forests are whole patches (Task 13 fix round 1: from orbit they were a confetti of
+## a noise finer than the quads): along lines across Kindl, the far mesh's forest (forest_afar)
+## changes far less often than the full-detail forest, over about the same share; and where the
+## firs hand over to the forest ground (FOREST_GROUND_QUAD, and the quads of the coarsest chunks
+## drawn under the far firs) the ground is still the firs' own forest.
+func test_forests_read_as_whole_patches_from_afar():
+	var t := _snow()
+	var afar := _snow()
+	afar.forest_afar = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 61
+	var n := 0
+	var fine_in := 0
+	var afar_in := 0
+	var fine_turns := 0
+	var afar_turns := 0
+	for line in 20:
+		var d0 := _dir(rng)
+		var ang := rng.randf() * TAU
+		var was_fine := false
+		var was_afar := false
+		for i in 150:
+			var d := _off(t, d0, ang, i * 100.0)
+			# Level, so the patches are the forest's own, not the slope's (a coarse quad's is gentler).
+			var f := t.in_forest(d, 0.0)
+			var a := afar.ground_at(d, 0.0, WorldTerrain.FOREST_GROUND_QUAD) == &"forest"
+			if i > 0:
+				fine_turns += int(f != was_fine)
+				afar_turns += int(a != was_afar)
+			was_fine = f
+			was_afar = a
+			n += 1
+			fine_in += int(f)
+			afar_in += int(a)
+	gut.p("afar: forest %d of %d (full detail %d); %d changes along the lines (full detail %d)" % [afar_in, n, fine_in, afar_turns, fine_turns])
+	assert_lt(afar_turns, fine_turns / 2, "whole patches from afar")
+	assert_between(float(afar_in), fine_in * 0.6, fine_in * 1.6, "about the same share")
+	assert_eq(t._forest_afar(WorldTerrain.FOREST_GROUND_QUAD), 0.0, "the firs' own forest where they hand over")
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	assert_eq(t._forest_afar(TerrainChunkData.quad_m_of(t, depth)), 0.0, "on the chunks drawn under the far firs too")
+	assert_eq(t._forest_afar(WorldTerrain.FOREST_AFAR_QUAD.y), 1.0)
+
+## The forest ground's decisions where the firs hand over to it, before Task 15d: ground_at at
+## FOREST_GROUND_QUAD and at depth 4's quads (Kindl's coarsest chunks drawn under the far firs),
+## at each dir's own slope and at level, 3000 seeded dirs (seed 71), one byte each.
+const FOREST_HAND_OVER_DIGEST := "7699663a3319b881dd4db4687ee87d0a3a1c6e015bf31a57d6de8d2611a54ac5"
+
+## Where the firs hand over to the forest ground the forest is exactly what it was (Task 15d): the
+## bands from afar fade in only on coarser quads. Its share there is whole or nothing, and it is
+## forest where ground_at says so.
+func test_the_forest_where_the_firs_hand_over_is_unchanged():
+	var t := _snow()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var q4 := TerrainChunkData.quad_m_of(t, depth)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 71
+	var bytes := PackedByteArray()
+	var odd := 0
+	for i in 3000:
+		var d := _dir(rng)
+		var slope := t.slope_at(d)
+		for q in [WorldTerrain.FOREST_GROUND_QUAD, q4]:
+			for s in [slope, 0.0]:
+				var f := t.ground_at(d, s, q) == &"forest"
+				bytes.append(int(f))
+				if t.forest_share(d, s, q) != (1.0 if f else 0.0):
+					odd += 1
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(bytes)
+	assert_eq(ctx.finish().hex_encode(), FOREST_HAND_OVER_DIGEST, "the firs' own forest where they hand over")
+	assert_eq(odd, 0, "whole or nothing there, and forest where ground_at says so")
+	# One switch (fix round 1): the next depth coarser is wholly the bands, no mix of the two.
+	assert_eq(t._forest_afar(q4), 0.0, "depth %d: the firs' own forest" % depth)
+	assert_eq(t._forest_afar(TerrainChunkData.quad_m_of(t, depth - 1)), 1.0, "depth %d: wholly the bands" % (depth - 1))
+	assert_eq(t.forest_share(Vector3.UP, 0.0, WorldTerrain.FOREST_GROUND_QUAD - 0.01), 0.0,
+		"no forest ground where single trees are drawn")
+
+## A far chunk hands forest_share the ground its height_at already worked out (forest_ground, the
+## final review's I3b), and the share is the same to the bit as working it out again: at depths 2-4,
+## 2000 seeded dirs (seed 73), at slope and at level. forest_ground is NAN for any other point or
+## detail, and off snow.
+func test_the_forest_share_from_a_known_ground_is_the_same():
+	var t := _snow()
+	var fresh := _snow()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 73
+	var known := 0
+	var some := 0
+	for i in 2000:
+		var d := _dir(rng)
+		for k in 3:
+			var q := TerrainChunkData.quad_m_of(t, depth - k)
+			t.height_at(d, q)
+			var g := t.forest_ground(d, q)
+			assert_false(is_nan(g), "known right after height_at")
+			if is_nan(g):
+				continue
+			known += 1
+			for s in [t.slope_at(d), 0.0]:
+				t.height_at(d, q)
+				g = t.forest_ground(d, q)
+				var share := t.forest_share(d, s, q, g)
+				var want := fresh.forest_share(d, s, q)
+				if share != want:
+					assert_eq(share, want, "dir %s depth %d slope %.2f" % [d, depth - k, s])
+				if want > 0.0:
+					some += 1
+	assert_gt(known, 5000)
+	assert_gt(some, 500, "forest enough to compare")
+	t.height_at(Vector3.UP, 100.0)
+	assert_true(is_nan(t.forest_ground(Vector3.RIGHT, 100.0)), "another point")
+	assert_true(is_nan(t.forest_ground(Vector3.UP, 200.0)), "another detail")
+	var desert := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3").recipe)
+	desert.height_at(Vector3.UP, 100.0)
+	assert_true(is_nan(desert.forest_ground(Vector3.UP, 100.0)), "off snow")
+
+## From afar Kindl's forests gather in dark bands on the ranges' lower slopes, as the conifers stand
+## below the snow in the Alps (Task 15d, the owner on 2026-12-06): over 6000 seeded dirs, the far share
+## (forest_afar) is at least 0.55 on the lower slopes (mask over 0.1, under 0.8 of TREELINE), at most
+## 0.15 on the open valley floors (mask under 0.02), under the lower slopes' on the upper slopes (0.8
+## to 1 of TREELINE), and under 0.01 over TREELINE; moon-wide it stays near what it was (0.25 to 0.37).
+func test_far_forests_gather_on_the_ranges_lower_slopes():
+	var t := _snow()
+	var afar := _snow()
+	afar.forest_afar = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 73
+	var n := {"floor": 0, "low": 0, "upper": 0, "above": 0, "all": 0}
+	var f := {"floor": 0.0, "low": 0.0, "upper": 0.0, "above": 0.0, "all": 0.0}
+	for i in 6000:
+		var d := _dir(rng)
+		var m := t.range_at(d)
+		var h := t.height_at(d)
+		var share := afar.forest_share(d, t.slope_at(d), WorldTerrain.FOREST_GROUND_QUAD)
+		var key := ""
+		if h >= WorldTerrain.TREELINE:
+			key = "above"
+		elif m < 0.02:
+			key = "floor"
+		elif h >= WorldTerrain.TREELINE * 0.8:
+			key = "upper"
+		elif m > 0.1:
+			key = "low"
+		for k in [key, "all"]:
+			if k != "":
+				n[k] += 1
+				f[k] += share
+	var share_of := {}
+	for k in n:
+		share_of[k] = f[k] / maxf(n[k], 1)
+	gut.p("far forest: %.1f%% moon-wide; %.1f%% of %d on the lower slopes, %.1f%% of %d on the floors, %.1f%% of %d on the upper slopes, %.1f%% of %d over the treeline" % [
+		share_of["all"] * 100.0, share_of["low"] * 100.0, n["low"], share_of["floor"] * 100.0, n["floor"],
+		share_of["upper"] * 100.0, n["upper"], share_of["above"] * 100.0, n["above"]])
+	assert_gte(share_of["low"], 0.55, "a dark skirt on the ranges' lower slopes")
+	assert_lte(share_of["floor"], 0.15, "the valley floors mostly open")
+	assert_lt(share_of["upper"], share_of["low"], "thinning toward the treeline")
+	assert_lt(share_of["above"], 0.01, "white tops")
+	assert_between(share_of["all"], 0.25, 0.37, "near today's share moon-wide")
+
+## WADIS's far mesh's colours, to the bit, before Task 13 (BodyLook passes a quad on snow only).
+const WADIS_FAR_DIGEST := "f843664b487e1622124fd622de809835d065eff5210e28dd52388a050da20bd1"
+
+## Kindl's far mesh shows its forests, blended per vertex (Task 15d: a corner wholly in a forest is
+## its colour, and a face whose corners differ draws a soft edge); WADIS's is pinned to the bit.
+func test_kindls_far_mesh_shows_its_forests_and_wadis_is_unchanged():
+	var s := SystemRecipe.from_seed(1337)
+	var kindl: PackedColorArray = BodyLook.mesh(s.body(&"p3.m1"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var forest: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"forest"]
+	var shades: Array[Color] = []
+	for k in SpacePalette.SHADES.size():
+		shades.append(SpacePalette.shade(forest, k))
+	var faces := 0
+	var blended := 0
+	for i in range(0, kindl.size(), 3):
+		if shades.has(kindl[i]) or shades.has(kindl[i + 1]) or shades.has(kindl[i + 2]):
+			faces += 1
+		if kindl[i] != kindl[i + 1] or kindl[i] != kindl[i + 2]:
+			blended += 1
+	gut.p("Kindl's far mesh: %d of %d faces with a corner in forest, %d with corners that differ" % [
+		faces, kindl.size() / 3, blended])
+	assert_gt(faces, 20, "forests show from orbit")
+	assert_gt(blended, 20, "the forest's edges blend across a face")
+	var wadis: PackedColorArray = BodyLook.mesh(s.body(&"p3"), BodyLook.FAR_DETAIL).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(var_to_bytes(wadis))
+	assert_eq(ctx.finish().hex_encode(), WADIS_FAR_DIGEST, "WADIS's far mesh is unchanged")

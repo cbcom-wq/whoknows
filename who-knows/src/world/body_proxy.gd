@@ -29,6 +29,12 @@ const PROXY_AT := 350000.0
 const VIEW_FAR := PROXY_AT + SystemRecipe.STAR_RADIUS.y + 50000.0
 ## Physics layer 4, `terrain` (Planetfall §4.2).
 const LAYER := 8
+## Render layer 6, `far_bodies`: every far mesh and its LimbGlow sit on this bit
+## alone, never with 1 as well, since a light falls on anything sharing any of
+## its bits. The sun's mask has it, so far bodies stay sunlit; PlanetShine's
+## leaves it out, so WADIS-shine lights Kindl's ground and never WADIS itself.
+## Every camera that sees layer 1 sees it too.
+const FAR_VISUAL_LAYER := 32
 ## The far and near looks cross-fade over this, by the built-in visibility
 ## ranges.
 const FADE_MARGIN := 500.0
@@ -38,6 +44,11 @@ const FADE_MARGIN := 500.0
 const SURFACE_RADII := 10.0
 const SURFACE_MOST := 300000.0
 const SURFACE_HYSTERESIS := 1.1
+## A surface wanted nearer than this share of surface_at() is built at once (the
+## game starting on the ground, a save, a jump); from farther out its roots
+## are built in stages, the far mesh standing in, so crossing into a world's
+## reach is not a hitch.
+const SURFACE_AT_ONCE := 0.5
 ## Within this of its surface it casts shadows; beyond, shadows reach nothing.
 const SHADOW_WITHIN := AsteroidStream.SHADOW_REACH
 
@@ -51,6 +62,8 @@ var frozen := false
 
 var _universe: Universe
 var _surface: WorldSurface
+## A surface whose roots are still being built; the far mesh shows meanwhile.
+var _pending: WorldSurface
 var _far: MeshInstance3D
 var _glow: LimbGlow
 
@@ -82,8 +95,10 @@ static func placement(point: UniversePoint, focus: UniversePoint, universe: Univ
 	return [universe.to_engine(focus) + off * s, s]
 
 ## Places it for `focus`, and swaps its look, collider and shadows for how
-## near that is.
-func place(universe: Universe, focus: UniversePoint) -> void:
+## near that is. `well_id` is the world whose well the focus is in (&"" in none):
+## inside another world's well this one is only ever its far mesh (the snow
+## moon spec §2, §8), so standing on Kindl never builds WADIS's ground.
+func place(universe: Universe, focus: UniversePoint, well_id: StringName = &"") -> void:
 	_universe = universe
 	var at := placement(body.point, focus, universe)
 	distance = body.point.minus(focus).length()
@@ -91,8 +106,19 @@ func place(universe: Universe, focus: UniversePoint) -> void:
 	global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), at[0])
 	if body.kind == SystemBody.Kind.STAR:
 		return
-	if distance < surface_at() and _surface == null and not frozen:
-		_make_surface()
+	var elsewhere := well_id != &"" and well_id != body.id
+	if elsewhere:
+		_drop_surface()
+	elif _pending != null:
+		if distance > surface_at() * SURFACE_HYSTERESIS:
+			_drop_surface()
+		else:
+			_pending.roots_step(Time.get_ticks_usec() + AsteroidStream.APPLY_BUDGET_USEC)
+			if _pending.roots_ready():
+				_surface = _pending
+				_pending = null
+	elif distance < surface_at() and _surface == null and not frozen:
+		_make_surface(distance >= surface_at() * SURFACE_AT_ONCE)
 	elif distance > surface_at() * SURFACE_HYSTERESIS and _surface != null:
 		_drop_surface()
 	if _surface != null:
@@ -120,23 +146,29 @@ func surface() -> WorldSurface:
 func _look(detail: int, star: bool) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = BodyLook.mesh(body, detail)
-	m.material_override = BodyLook.material(star)
+	m.material_override = BodyLook.material(true) if star else BodyLook.far_material()
 	m.scale = Vector3.ONE * body.radius
-	m.layers = 1
+	m.layers = FAR_VISUAL_LAYER
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
-func _make_surface() -> void:
-	_surface = WorldSurface.new()
-	_surface.setup(body, _universe)
-	get_parent().add_child(_surface)
-	_surface.build_roots()
+func _make_surface(staged: bool) -> void:
+	var s := WorldSurface.new()
+	s.setup(body, _universe)
+	get_parent().add_child(s)
+	if staged:
+		s.start_roots()
+		_pending = s
+	else:
+		s.build_roots()
+		_surface = s
 
 func _drop_surface() -> void:
-	_surface.queue_free()
+	for s in [_surface, _pending]:
+		if s != null:
+			s.queue_free()
 	_surface = null
+	_pending = null
 
 func _exit_tree() -> void:
-	if _surface != null:
-		_surface.queue_free()
-		_surface = null
+	_drop_surface()

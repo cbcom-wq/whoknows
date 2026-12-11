@@ -22,6 +22,8 @@ var dust: SpaceDust
 ## The streaks of sand at a desert's ground (BlowingSand), which tick
 ## themselves from Whereabouts.
 var sand: BlowingSand
+## The flakes falling round the eye on a snow world (FallingSnow).
+var snow: FallingSnow
 var whereabouts: Whereabouts
 ## The star's glow seen through air, on the star's proxy (StarHalo); AirMood
 ## sets how strong it is.
@@ -73,6 +75,9 @@ func setup(p_recipe: SystemRecipe, p_universe: Universe, p_sun: DirectionalLight
 	sand = BlowingSand.new()
 	add_child(sand)
 	sand.setup(whereabouts, universe)
+	snow = FallingSnow.new()
+	add_child(snow)
+	snow.setup(whereabouts, universe)
 	if sun != null:
 		var palette: Dictionary = SpacePalette.STARS[recipe.star.star_palette]
 		sun.light_color = palette[&"light"]
@@ -90,8 +95,10 @@ func place_all() -> void:
 	if universe == null or not is_instance_valid(universe.focus) or not universe.focus.is_inside_tree():
 		return
 	var focus := universe.to_universe(universe.focus.global_position)
+	var well := Whereabouts.well_at(recipe, focus)
+	var well_id: StringName = well.id if well != null else &""
 	for p in proxies:
-		p.place(universe, focus)
+		p.place(universe, focus, well_id)
 		var b := p.body
 		p.place_air(focus.minus(b.point), recipe.star.point.minus(b.point).normalized(),
 			whereabouts.air() if whereabouts.well() == b else 0.0)

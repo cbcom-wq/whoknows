@@ -24,6 +24,13 @@ const CLUSTER_CORE := 0.5
 ## How far towards certain a cluster's heart lifts the chance of a group.
 const CLUSTER_LIFT := 0.8
 
+## A cross-section box's distance from `p` (from the centre): radial outside
+## [lo, hi] and height outside +-half_h, as a 2-D length; 0 inside.
+static func _box_gap(p: Vector3, normal: Vector3, lo: float, hi: float, half_h: float) -> float:
+	var h := p.dot(normal)
+	var r := (p - normal * h).length()
+	return Vector2(maxf(maxf(lo - r, r - hi), 0.0), maxf(absf(h) - half_h, 0.0)).length()
+
 ## A torus round `centre`: its centre circle of `radius` in the plane normal
 ## to `normal`, with an elliptical cross-section.
 class Belt:
@@ -41,6 +48,11 @@ class Belt:
 		var q := Vector2((r - radius) / half_width, h / half_thickness).length()
 		return 1.0 - smoothstep(BELT_CORE, 1.0, q)
 
+	## Metres from `u` to the belt's cross-section box (radius +- half_width,
+	## height +- half_thickness); 0 inside.
+	func gap(u: UniversePoint) -> float:
+		return AsteroidShapes._box_gap(u.minus(centre), normal, radius - half_width, radius + half_width, half_thickness)
+
 	## How far a point can be from `centre` and still be in the belt.
 	func reach() -> float:
 		return radius + maxf(half_width, half_thickness)
@@ -52,6 +64,10 @@ class Ring:
 	var inner: float
 	var outer: float
 	var half_thickness: float
+
+	## Metres from `u` to the ring's annulus box; 0 inside.
+	func gap(u: UniversePoint) -> float:
+		return AsteroidShapes._box_gap(u.minus(centre), normal, inner, outer, half_thickness)
 
 	## 1 inside the slab, easing off over its last RING_EDGE, 0 outside.
 	func profile(u: UniversePoint) -> float:
@@ -79,6 +95,10 @@ class Debris:
 	var half_thickness: float
 	## [offset from `centre`, radius] of each well it must leave empty.
 	var holes: Array = []
+
+	## Metres from `u` to the disc's annulus box (the holes are ignored); 0 inside.
+	func gap(u: UniversePoint) -> float:
+		return AsteroidShapes._box_gap(u.minus(centre), normal, inner, outer, half_thickness)
 
 	func profile(u: UniversePoint) -> float:
 		return profile_local(u.minus(centre))

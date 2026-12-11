@@ -120,6 +120,16 @@ Rejected for rendering:
   today.
 - On the map's SYSTEM range moons are selectable targets after their planet in ◀ ▶ order. Their
   contacts keep kind `&"moon"`; the map's target kinds and `BodyMarker` gain it.
+- **A design may pin a moon** (amended 2026-12; the snow moon spec §5, `SystemDesign.pin_of`): the design file
+  places a moon by how it looks from a place on its planet (a bearing, an elevation and a distance from the
+  planet's centre), in place of the seeded draw. Every rule above still holds for it (at least `MOON_NEAR`, wholly
+  outside the planet's limit, clear of the other moons), and `problems()` reports a pin that breaks one. `_make_moons`
+  still makes the pinned moon's draws, so no other body moves. Kindl, WADIS's `p3.m1`, is the first.
+- **Open space has a limit of its own** (amended 2026-12; the snow moon spec §9): outside every well but inside a
+  planet's neighbourhood, the assist's limit climbs again, `CRUISE_LIMIT_MPS + d / 40` to `LIMIT_CAP`, where `d`
+  (`SystemRecipe.open_reach`) is the distance to the nearest of a well's edge, a rock field's edge (a debris disc, ring or
+  belt) and the neighbourhood's own edge. So it is 120 m/s at every well's edge and in every rock field, and the trip from
+  WADIS's ground to its pinned moon takes about 6 minutes, measured (`FlightComputer.open_limit`). Outside every neighbourhood it stays 120.
 
 ### 3.4 The warp, retuned
 

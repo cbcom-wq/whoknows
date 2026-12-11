@@ -31,6 +31,14 @@ const SEGMENTS := 96
 const ROWS: Array[float] = [0.0, 0.25, 1.0]
 const ROW_ALPHA: Array[float] = [1.0, 0.6, 0.0]
 const RIM_ALPHA := 0.8
+## A snow world's glow (Kindl: its air is thick against its size, so the band is
+## wide) fades out as (1 - the way out) to SOFT_POWER over SOFT_ROWS rows, and
+## starts at SOFT_ALPHA. The default's three rows fade linearly in alpha, which
+## the display's gamma lifts into a hard-edged milky disc over a dark sky: the
+## last few per cent of alpha show as a quarter of the brightness.
+const SOFT_ROWS := 10
+const SOFT_POWER := 3.0
+const SOFT_ALPHA := 0.55
 ## Its strength on the night side, against 1 on the sun's.
 const RIM_NIGHT := 0.2
 ## The inner edge lies this far inside the limb, behind the planet's body.
@@ -54,6 +62,9 @@ const REDRAW_NEAR := 0.005
 var _radius := 0.0
 var _top := 0.0
 var _colour := SpacePalette.UNTINTED
+var _rows: Array[float] = ROWS
+var _row_alpha: Array[float] = ROW_ALPHA
+var _rim_alpha := RIM_ALPHA
 var _axis := Vector3.ZERO
 var _d := 0.0
 var _strength := 0.0
@@ -88,6 +99,14 @@ func setup(body: SystemBody) -> void:
 	_top = body.recipe.air_top()
 	var sky: Color = SpacePalette.WORLDS[body.recipe.palette][&"sky"]
 	_colour = sky
+	if body.recipe.archetype == WorldRecipe.Archetype.SNOW:
+		_rows = []
+		_row_alpha = []
+		for i in SOFT_ROWS + 1:
+			var t := float(i) / SOFT_ROWS
+			_rows.append(t)
+			_row_alpha.append(pow(1.0 - t, SOFT_POWER))
+		_rim_alpha = SOFT_ALPHA
 	_material = StandardMaterial3D.new()
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_material.vertex_color_use_as_albedo = true
@@ -97,7 +116,7 @@ func setup(body: SystemBody) -> void:
 	# The haze never dims the glow itself.
 	_material.disable_fog = true
 	material_override = _material
-	layers = 1
+	layers = BodyProxy.FAR_VISUAL_LAYER
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visible = false
 
@@ -137,8 +156,8 @@ func _ring(axis: Vector3, d: float, sun_dir: Vector3, s: float) -> ArrayMesh:
 	var reach := d - _radius * _radius / d
 	var rings: Array[PackedVector3Array] = []
 	var tints: Array[PackedColorArray] = []
-	for row in ROWS.size():
-		var r := reach * tan(lerpf(a.x, a.y, ROWS[row]))
+	for row in _rows.size():
+		var r := reach * tan(lerpf(a.x, a.y, _rows[row]))
 		var pts := PackedVector3Array()
 		var cols := PackedColorArray()
 		for i in SEGMENTS + 1:
@@ -146,13 +165,13 @@ func _ring(axis: Vector3, d: float, sun_dir: Vector3, s: float) -> ArrayMesh:
 			var p := centre + (u * cos(t) + v * sin(t)) * r
 			pts.append(p)
 			var c := _colour
-			c.a = RIM_ALPHA * ROW_ALPHA[row] * s * lit(p.normalized(), sun_dir)
+			c.a = _rim_alpha * _row_alpha[row] * s * lit(p.normalized(), sun_dir)
 			cols.append(c)
 		rings.append(pts)
 		tints.append(cols)
 	var verts := PackedVector3Array()
 	var colours := PackedColorArray()
-	for row in ROWS.size() - 1:
+	for row in _rows.size() - 1:
 		for i in SEGMENTS:
 			var q := [rings[row][i], rings[row][i + 1], rings[row + 1][i + 1], rings[row + 1][i]]
 			var k := [tints[row][i], tints[row][i + 1], tints[row + 1][i + 1], tints[row + 1][i]]

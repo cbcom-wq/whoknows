@@ -12,10 +12,11 @@ extends RefCounted
 ##
 ## DUNES is the one archetype the terrain draw never reaches: a planet with air
 ## becomes a desert by its own roll (DESERT_SHARE, sub-seed "desert"), so every
-## other world keeps the archetype and palette it always had.
+## other world keeps the archetype and palette it always had. SNOW (the snow moon
+## spec §7.1) is never drawn either: only a design's `archetype` tweak gives it.
 
 enum Kind { PLANET, MOON }
-enum Archetype { CRATERED, ROLLING, RIDGED, MESA, DUNES }
+enum Archetype { CRATERED, ROLLING, RIDGED, MESA, DUNES, SNOW }
 enum Atmosphere { NONE, THIN, THICK }
 
 ## Part of a world's identity: bumped whenever a seed's world changes.
@@ -24,7 +25,7 @@ enum Atmosphere { NONE, THIN, THICK }
 ## 5: WADIS is 27.5 km across with mountain country, so its stored places moved
 ## (the smaller WADIS spec §5; OldWadisSave).
 const GENERATOR_VERSION := 5
-## The archetypes the terrain draw can pick: all but DUNES.
+## The archetypes the terrain draw can pick: all but DUNES and SNOW.
 const DRAWN_ARCHETYPES := 4
 ## The share of planets with air that are deserts.
 const DESERT_SHARE := 0.25
@@ -39,7 +40,8 @@ const GRAVITY: Array[Vector2] = [Vector2(2.0, 7.0), Vector2(1.0, 4.0)]
 ## (NONE / THIN / THICK): the "ground" the gravity hold stops at.
 const AIR_TOP: Array[float] = [0.15, 0.12, 0.20]
 ## Peak-to-trough terrain, as a share of radius, and never more than
-## RELIEF_MAX metres: real mountains to fly between.
+## RELIEF_MAX metres: real mountains to fly between. A design's `relief` tweak
+## may set any relief up to RELIEF_MAX (SystemDesign).
 const RELIEF := Vector2(0.01, 0.025)
 const RELIEF_MAX := 1200.0
 ## Atmosphere weights, NONE / THIN / THICK, by kind: moons are mostly bare.

@@ -72,20 +72,93 @@ const BLADES := 6
 const BLADE_WIDTH := 0.07
 ## splitmix64's increment, as WorldSeed and AsteroidRecipe mix with it.
 const _GOLDEN := -7046029254386353131
+## On a snow world (the snow moon spec §7.3): this share of the stones are
+## capped with snow. A capped stone turns only about the local up, tilted at
+## most SNOW_TILT off it, so its cap (cap_mesh, drawn with the stone's own
+## transform) lies on its upward faces. A cap's faces are the stone's own whose
+## normal points up by at least CAP_FACING (the y of a unit normal), each lifted
+## CAP_LIFT of the stone's diameter off it.
+const SNOW_TILT := deg_to_rad(10.0)
+const CAP_SHARE := 0.7
+const CAP_FACING := 0.5
+const CAP_LIFT := 0.012
+## Ice shards, where a desert has grass (and instead of it): RockMesh's SHARD,
+## SHARD_SIZE metres across, SHARDS_PER_100M2 in a clump on snow (`ground_low`
+## and `dust`) under SHARD_SLOPE, leaning up to SHARD_LEAN off the up, SHARD_SUNK
+## of their size below the ground. In clumps of a noise of their own, as the grass.
+const SHARD_SIZE := Vector2(0.3, 1.2)
+const SHARDS_PER_100M2 := 3.0
+const SHARD_SLOPE := deg_to_rad(15.0)
+const SHARD_LEAN := deg_to_rad(20.0)
+const SHARD_SUNK := 0.3
+const SHARD_CLUMP := 0.35
+const SHARD_CLUMP_WAVE := 40.0
+## Firs, on a snow world where WorldTerrain.in_forest (the snow moon spec §7.3):
+## one a cell of a jittered grid FIR_SPACING metres square over each cube face
+## (the world's, not a chunk's, so a forest runs across chunk edges and is the
+## same whoever asks), each FIR_JITTER of a cell off the cell's corner at most;
+## FIR_HEIGHT metres tall, as wide as FIR_WIDTH of that times its mesh, sunk
+## FIR_SUNK metres, upright. FIR_VARIETIES meshes (fir_mesh): FIR_TIERS - 1 to
+## FIR_TIERS + 1 stacked cones (the middle twice as common), FIR_SIDES sides
+## each, on a short trunk; each tier's upper part, from FIR_SNOW_FROM of its
+## height, in `fir_snow` and the rest `fir`. Far off (CoverField) one six-sided
+## cone each (far_fir_mesh, FAR_FIR_SIDES), `fir` with a `fir_snow` top from
+## FAR_FIR_SNOW_FROM of its height. Built from the idea of the oasis's palms:
+## one shared mesh a variety in MultiMesh blocks, flat colour.
+const FIR_SPACING := 6.5
+const FIR_JITTER := 0.8
+const FIR_HEIGHT := Vector2(4.0, 9.0)
+const FIR_WIDTH := Vector2(1.1, 1.4)
+const FIR_SUNK := 0.3
+const FIR_TIERS := 4
+const FIR_VARIETIES := 3
+const FIR_SIDES := 7
+const FIR_SNOW_FROM := 0.5
+const FAR_FIR_SIDES := 6
+const FAR_FIR_SNOW_FROM := 0.6
+## A fir at unit height (the concept's firGeom over its 9.6 m): its trunk's
+## radius and top; the lowest tier's [radius, height, base] and the top's, the
+## tiers between spread evenly; the far cone's radius at its foot.
+const FIR_TRUNK := Vector2(0.042, 0.23)
+const FIR_TRUNK_SIDES := 6
+const FIR_LOW_TIER := Vector3(0.323, 0.417, 0.156)
+const FIR_TOP_TIER := Vector3(0.099, 0.26, 0.74)
+const FAR_FIR_RADIUS := 0.3
+## The sides of a fir's collision hull (fir_hull).
+const FIR_HULL_SIDES := 5
 
 ## [Transform3D relative to the chunk's centre, shape (RockMesh.Shape),
-## colour, diameter (metres)] per boulder.
+## colour, diameter (metres)] per boulder; on a snow world two more: capped
+## (bool) and the cap's colour, a `ground_low` shade.
 var boulders: Array = []
 ## [Transform3D relative to the chunk's centre, colour] per tuft: its basis
 ## turned about the local up and scaled by its height.
 var grass: Array = []
+## On a snow world, in the grass's place: [Transform3D, colour] per ice shard
+## (RockMesh.Shape.SHARD at its size). Not solid.
+var shards: Array = []
+## On a snow world, in its forests: [Transform3D relative to the chunk's
+## centre, variety] per fir (firs_of at FIR_SPACING). Solid: fir_faces.
+var firs: Array = []
 
 static var _tuft: ArrayMesh
+static var _caps := {}
+## [palette name, variety] -> a fir's mesh; palette name -> the far fir's.
+static var _firs := {}
+static var _far_firs := {}
+## variety -> a fir's shadow mesh (fir_shadow_mesh).
+static var _fir_shadows := {}
 
 ## The cover of finest chunk `key` on `terrain`'s world. `grid` is the chunk's
 ## own TerrainChunkData.grid when its builder has it, which saves the heights:
-## the cover is the same to the last bit either way.
-static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3Array()) -> GroundCover:
+## the cover is the same to the last bit either way. `solid_only` leaves out
+## what is not solid (the shards), for the chunk's collision: the stones are the
+## same either way, as they are rolled first. On a snow world its firs too,
+## solid as they are (fir_faces), unless `with_firs` is false: CoverField draws
+## them in blocks of their own (firs_of), and they have no rolls of the chunk's,
+## so nothing else moves either way.
+static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3Array(),
+		solid_only := false, with_firs := true) -> GroundCover:
 	var cover := GroundCover.new()
 	var ground := _Ground.new(terrain, key, grid)
 	var rng := RandomNumberGenerator.new()
@@ -96,10 +169,68 @@ static func scatter(terrain: WorldTerrain, key: Vector4i, grid := PackedVector3A
 	var edge := CubeSphere.edge_m(terrain.radius, key.y)
 	var area := edge * edge
 	var desert := terrain.recipe.is_desert()
-	cover._boulders(terrain, ground, rng, area, desert)
+	var snow := terrain.recipe.archetype == WorldRecipe.Archetype.SNOW
+	cover._boulders(terrain, ground, rng, area, desert, snow)
 	if desert:
 		cover._grass(terrain, ground, rng, area)
+	elif snow and not solid_only:
+		cover._shards(terrain, ground, rng, area)
+	if snow and with_firs:
+		cover.firs = firs_of(terrain, key, FIR_SPACING, ground.centre)
 	return cover
+
+## The firs standing on `key`'s ground (any depth) on `terrain`'s world, one a
+## cell of a grid `spacing` metres square over its cube face where the cell's
+## jittered point falls in `key` and stands in a forest (WorldTerrain.in_forest):
+## [Transform3D relative to `centre`, variety] each, in the grid's order. Each
+## stands on the ground at its point (full detail), sunk FIR_SUNK, upright along
+## the local up, turned by its cell's hash; `far` ones (CoverField's far cones)
+## have variety 0. Empty off a snow world. Pure: from the cells' hashes alone.
+static func firs_of(terrain: WorldTerrain, key: Vector4i, spacing: float, centre: Vector3i,
+		far := false) -> Array:
+	var out: Array = []
+	if terrain.recipe.archetype != WorldRecipe.Archetype.SNOW:
+		return out
+	var cells := maxi(1, roundi(CubeSphere.edge_m(terrain.radius, 0) / spacing))
+	var cell := 2.0 / float(cells)
+	var rect := CubeSphere.node_rect(key)
+	var i0 := maxi(floori((rect.x + 1.0) / cell) - 1, 0)
+	var i1 := mini(ceili((rect.x + rect.z + 1.0) / cell), cells - 1)
+	var j0 := maxi(floori((rect.y + 1.0) / cell) - 1, 0)
+	var j1 := mini(ceili((rect.y + rect.z + 1.0) / cell), cells - 1)
+	var seed := WorldSeed.sub(terrain.recipe.seed, &"firs_far" if far else &"firs")
+	var c := Vector3(centre)
+	var stamped := not terrain.stamps.is_empty()
+	for j in range(j0, j1 + 1):
+		for i in range(i0, i1 + 1):
+			var h := AsteroidRecipe.mix(seed ^ AsteroidRecipe.mix(key.x + _GOLDEN))
+			h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(i + _GOLDEN))
+			h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(j + _GOLDEN))
+			var u := -1.0 + (float(i) + (1.0 - FIR_JITTER) * 0.5 + FIR_JITTER * _unit(h, 0)) * cell
+			var v := -1.0 + (float(j) + (1.0 - FIR_JITTER) * 0.5 + FIR_JITTER * _unit(h, 1)) * cell
+			if u < rect.x or u >= rect.x + rect.z or v < rect.y or v >= rect.y + rect.z:
+				continue
+			var dir := CubeSphere.direction(key.x, u, v)
+			if not terrain.may_be_forest(dir):
+				continue
+			if stamped and terrain.stamp_clear(dir):
+				continue
+			if not terrain.in_forest(dir, terrain.slope_at(dir)):
+				continue
+			var tall := lerpf(FIR_HEIGHT.x, FIR_HEIGHT.y, _unit(h, 2))
+			var wide := tall * lerpf(FIR_WIDTH.x, FIR_WIDTH.y, _unit(h, 3))
+			var roll := _unit(h, 4)
+			var variety := 0 if far else (0 if roll < 0.25 else (1 if roll < 0.75 else 2))
+			var r := terrain.radius + terrain.height_at(dir)
+			# In 64-bit till the subtraction, as TerrainChunkData.ground_point.
+			var point := Vector3(dir.x * r - c.x, dir.y * r - c.y, dir.z * r - c.z)
+			var basis := _standing(dir, TAU * _unit(h, 5), 0.0, 0.0) * Basis.from_scale(Vector3(wide, tall, wide))
+			out.append([Transform3D(basis, point - dir * FIR_SUNK), variety])
+	return out
+
+## Ten bits of the hash `h`, from bit 10 `k` up (k 0 to 5), as 0 to 1.
+static func _unit(h: int, k: int) -> float:
+	return float((h >> (k * 10)) & 0x3FF) / 1024.0
 
 ## Every boulder's detail-0 hull, relative to the chunk's centre, wound as
 ## RockDetail winds its boulders: so the physics sees each face's front from
@@ -119,6 +250,158 @@ func boulder_faces() -> PackedVector3Array:
 			else:
 				out.append_array(PackedVector3Array([p, q, r]))
 	return out
+
+## Every fir's hull for collision, relative to the chunk's centre (fir_hull),
+## wound as boulder_faces winds a stone's, so the physics sees each face's
+## front from outside.
+func fir_faces() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if firs.is_empty():
+		return out
+	var hull := fir_hull()
+	for f: Array in firs:
+		var place: Transform3D = f[0]
+		for p in hull:
+			out.append(place * p)
+	return out
+
+## A fir's hull at unit height, as triangles (fir_faces): one cone of
+## FIR_HULL_SIDES sides from the ground, as wide as the lowest tier, to that
+## tier's tip, with no base (nothing comes at it from under the ground). One
+## triangle a side: a forest's chunk takes it in a frame, where the trunk and
+## the whole tier made the physics' build of a dense chunk a 25 ms hitch.
+static func fir_hull() -> PackedVector3Array:
+	var parts := _FirParts.new()
+	var low := FIR_LOW_TIER
+	parts.cone(0.0, low.z + low.y, low.x, FIR_HULL_SIDES, 0.0, 1.0, SpacePalette.UNTINTED, SpacePalette.UNTINTED, false)
+	var out := PackedVector3Array()
+	for p in parts.positions:
+		out.append(p)
+	return out
+
+## A fir of `variety` (0 to FIR_VARIETIES - 1) at unit height, in `palette`'s
+## `fir` and `fir_snow` as vertex colours (the instance colour shades it): a
+## short trunk and FIR_TIERS - 1 + `variety` tiers of FIR_SIDES-sided cones
+## from FIR_LOW_TIER up to FIR_TOP_TIER, each on its base, each turned half a
+## side from the one below, its upper part from FIR_SNOW_FROM of its height in
+## snow. Flat faces. Built once a palette and variety; call it on the main
+## thread before any worker might.
+static func fir_mesh(palette: Dictionary, variety: int) -> ArrayMesh:
+	var key := [palette.get(&"name", &""), variety]
+	if _firs.has(key):
+		return _firs[key]
+	var fir: Color = palette[&"fir"]
+	var snow: Color = palette[&"fir_snow"]
+	var parts := _FirParts.new()
+	parts.trunk(fir)
+	var tiers := FIR_TIERS - 1 + variety
+	for k in tiers:
+		var t := float(k) / float(tiers - 1)
+		var tier := FIR_LOW_TIER.lerp(FIR_TOP_TIER, t)
+		parts.cone(tier.z, tier.z + tier.y, tier.x, FIR_SIDES, PI * float(k) / FIR_SIDES, FIR_SNOW_FROM, fir, snow, true)
+	_firs[key] = parts.mesh()
+	return _firs[key]
+
+## The shadow a fir of `variety` casts, as cheap as it can be with the same
+## outline: fir_mesh's trunk and tiers with no bases (they face away from any
+## light over the ground) and each tier's side one triangle, not a band and a
+## tip (a shadow has no colours). A third of fir_mesh's triangles. Built once a
+## variety, on the main thread.
+static func fir_shadow_mesh(variety: int) -> ArrayMesh:
+	if _fir_shadows.has(variety):
+		return _fir_shadows[variety]
+	var parts := _FirParts.new()
+	parts.trunk(SpacePalette.UNTINTED)
+	var tiers := FIR_TIERS - 1 + variety
+	for k in tiers:
+		var t := float(k) / float(tiers - 1)
+		var tier := FIR_LOW_TIER.lerp(FIR_TOP_TIER, t)
+		parts.cone(tier.z, tier.z + tier.y, tier.x, FIR_SIDES, PI * float(k) / FIR_SIDES, 0.0,
+			SpacePalette.UNTINTED, SpacePalette.UNTINTED, false)
+	_fir_shadows[variety] = parts.mesh()
+	return _fir_shadows[variety]
+
+## A far fir at unit height: one FAR_FIR_SIDES-sided cone FAR_FIR_RADIUS
+## across its foot, `fir` with a `fir_snow` top from FAR_FIR_SNOW_FROM of its
+## height, no base. Built once a palette, on the main thread.
+static func far_fir_mesh(palette: Dictionary) -> ArrayMesh:
+	var key: StringName = palette.get(&"name", &"")
+	if _far_firs.has(key):
+		return _far_firs[key]
+	var parts := _FirParts.new()
+	parts.cone(0.0, 1.0, FAR_FIR_RADIUS, FAR_FIR_SIDES, 0.0, FAR_FIR_SNOW_FROM, palette[&"fir"], palette[&"fir_snow"], false)
+	_far_firs[key] = parts.mesh()
+	return _far_firs[key]
+
+## Flat-faced triangles for a fir, each wound so Godot draws its outside.
+class _FirParts:
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colours := PackedColorArray()
+
+	## The trunk: a FIR_TRUNK_SIDES-sided prism from the foot to FIR_TRUNK.y.
+	func trunk(colour: Color) -> void:
+		var n := FIR_TRUNK_SIDES
+		for s in n:
+			var a0 := TAU * float(s) / n
+			var a1 := TAU * float(s + 1) / n
+			var p0 := Vector3(cos(a0), 0.0, sin(a0)) * FIR_TRUNK.x
+			var p1 := Vector3(cos(a1), 0.0, sin(a1)) * FIR_TRUNK.x
+			var up := Vector3.UP * FIR_TRUNK.y
+			face(p0, p1, p1 + up, Vector3.UP * FIR_TRUNK.y * 0.5, colour)
+			face(p0, p1 + up, p0 + up, Vector3.UP * FIR_TRUNK.y * 0.5, colour)
+
+	## A cone from `base` (radius `r`) to its tip at `top`, `sides` sides turned
+	## `turn`: below `snow_from` of its height a band in `low`, above it the tip
+	## in `high`; with its base (in `low`) if `closed`.
+	func cone(base: float, top: float, r: float, sides: int, turn: float, snow_from: float,
+			low: Color, high: Color, closed: bool) -> void:
+		var mid_y := lerpf(base, top, snow_from)
+		var mid_r := r * (1.0 - snow_from)
+		var tip := Vector3(0.0, top, 0.0)
+		var inside := Vector3(0.0, lerpf(base, top, 0.25), 0.0)
+		for s in sides:
+			var a0 := turn + TAU * float(s) / sides
+			var a1 := turn + TAU * float(s + 1) / sides
+			var w0 := Vector3(cos(a0), 0.0, sin(a0))
+			var w1 := Vector3(cos(a1), 0.0, sin(a1))
+			var b0 := w0 * r + Vector3.UP * base
+			var b1 := w1 * r + Vector3.UP * base
+			if snow_from >= 1.0:
+				face(b0, b1, tip, inside, low)
+			else:
+				var m0 := w0 * mid_r + Vector3.UP * mid_y
+				var m1 := w1 * mid_r + Vector3.UP * mid_y
+				if snow_from > 0.0:
+					face(b0, b1, m1, inside, low)
+					face(b0, m1, m0, inside, low)
+				face(m0, m1, tip, inside, high)
+			if closed:
+				face(b0, b1, Vector3.UP * base, Vector3.UP * (base + 0.01), low)
+
+	## One triangle facing away from `inside` (a point within its part): its
+	## points in the order Godot draws the outside of, its normal outward.
+	func face(a: Vector3, b: Vector3, c: Vector3, inside: Vector3, colour: Color) -> void:
+		var cross := (b - a).cross(c - a)
+		if cross.dot((a + b + c) / 3.0 - inside) > 0.0:
+			var swap := b
+			b = c
+			c = swap
+			cross = -cross
+		var n := -cross.normalized()
+		positions.append_array(PackedVector3Array([a, b, c]))
+		normals.append_array(PackedVector3Array([n, n, n]))
+		colours.append_array(PackedColorArray([colour, colour, colour]))
+
+	func mesh() -> ArrayMesh:
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = positions
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colours
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return m
 
 ## One tuft at scale 1: BLADES thin triangles leaning out from a point, about
 ## a metre tall, in white vertex colours so each instance's colour tints it.
@@ -152,6 +435,44 @@ static func grass_mesh() -> ArrayMesh:
 	_tuft.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return _tuft
 
+## The snow cap for a stone of `shape` at diameter one, in white vertex colours
+## so the instance's colour tints it: the shape's detail-1 faces that look up
+## (normal y at least CAP_FACING), each lifted CAP_LIFT along its normal. Drawn
+## with the stone's own transform. Built once per shape; call it on the main
+## thread before any worker might.
+static func cap_mesh(shape: RockMesh.Shape) -> ArrayMesh:
+	if _caps.has(shape):
+		return _caps[shape]
+	var from: Array = RockMesh.mesh(shape, 1).surface_get_arrays(0)
+	var src: PackedVector3Array = from[Mesh.ARRAY_VERTEX]
+	var src_n: PackedVector3Array = from[Mesh.ARRAY_NORMAL]
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colours := PackedColorArray()
+	for k in range(0, src.size(), 3):
+		if src_n[k].y < CAP_FACING:
+			continue
+		for i in 3:
+			positions.append(src[k + i] + src_n[k + i] * CAP_LIFT)
+			normals.append(src_n[k + i])
+			colours.append(SpacePalette.UNTINTED)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colours
+	var cap := ArrayMesh.new()
+	cap.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_caps[shape] = cap
+	return cap
+
+## A basis whose y is the local `up`, turned about it by `spin` and then leaned
+## `lean` radians off it toward `way` (an angle about it).
+static func _standing(up: Vector3, spin: float, way: float, lean: float) -> Basis:
+	var across := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+	var upright := Basis(across, up, across.cross(up)).orthonormalized()
+	return Basis(up, spin) * upright * Basis(Vector3(cos(way), 0.0, sin(way)), lean)
+
 ## How many of something at `mean` a chunk: the whole part, and one more with
 ## the chance of its fraction.
 static func _count(rng: RandomNumberGenerator, mean: float) -> int:
@@ -181,9 +502,10 @@ static func cluster_at(terrain: WorldTerrain, noise: FastNoiseLite, dir: Vector3
 ## of its own place's over that: its ground's heart density (a desert's talus
 ## or dunes, or any other world's) times how far into a cluster it lies.
 func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float,
-		desert: bool) -> void:
+		desert: bool, snow := false) -> void:
 	var most := BOULDER_TALUS if desert else BOULDERS_PER_100M2
 	var base: Color = terrain.palette[&"boulder"]
+	var snow_base: Color = terrain.palette[&"ground_low"]
 	var noise := _cluster_noise(terrain)
 	var stamped := not terrain.stamps.is_empty()
 	# Off the lab's site by WorldPlan.LAB_CLEAR (the smaller WADIS spec §7),
@@ -204,6 +526,17 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 		var turn := Basis.from_euler(Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI)))
 		var shape := RockMesh.Shape.BOULDER if rng.randf() < ROUND_SHARE else RockMesh.Shape.SHARD
 		var shade := rng.randi_range(0, SpacePalette.SHADES.size() - 1)
+		# A snow world's more: whether it is capped, and how a capped one stands
+		# (rolled after the rest, so no other world's rolls move).
+		var capped := false
+		var spin := 0.0
+		var way := 0.0
+		var lean := 0.0
+		if snow:
+			capped = rng.randf() < CAP_SHARE
+			spin = rng.randf() * TAU
+			way = rng.randf() * TAU
+			lean = rng.randf() * SNOW_TILT
 		var dir := ground.direction(u, v)
 		# On a stamp's flat part (and its margin) nothing lies; every roll is
 		# already made, so the stones elsewhere are the same as ever.
@@ -219,16 +552,58 @@ func _boulders(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerato
 		var at := ground.at(u, v)
 		if at.slope > BOULDER_SLOPE:
 			continue
+		# None on a frozen stream or a lake (it is flat ground to the eye).
+		if snow and terrain.ground_at(at.out, at.slope) == &"ice":
+			continue
 		var s := size * lerpf(EDGE_SIZE, 1.0, m)
 		var diameter := lerpf(BOULDER_SIZE.x, BOULDER_SIZE.y, pow(s, lerpf(SKEW_RIM, SKEW_HEART, m)))
-		var basis := turn * Basis.from_scale(stretch * diameter)
+		var basis := (_standing(at.up, spin, way, lean) if capped else turn) * Basis.from_scale(stretch * diameter)
 		# Its lowest point BOULDER_SUNK of its diameter under the ground, along
 		# the local up.
 		var lo := INF
 		for p in RockMesh.cut_vertices(shape, 0):
 			lo = minf(lo, (basis * p).dot(at.up))
 		var origin := at.point + at.up * (-BOULDER_SUNK * diameter - lo)
-		boulders.append([Transform3D(basis, origin), shape, SpacePalette.shade(base, shade), diameter])
+		var stone := [Transform3D(basis, origin), shape, SpacePalette.shade(base, shade), diameter]
+		if snow:
+			stone.append(capped)
+			stone.append(SpacePalette.shade(snow_base, shade))
+		boulders.append(stone)
+
+## Ice shards on snow, in clumps where a slow noise is over 1 - 2 SHARD_CLUMP:
+## RockMesh's SHARD, tinted `grass`, leaning a little, part sunk.
+func _shards(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float) -> void:
+	var clumps := FastNoiseLite.new()
+	clumps.seed = WorldSeed.noise_seed(WorldSeed.sub(terrain.recipe.seed, &"shards"))
+	clumps.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	clumps.frequency = 1.0
+	clumps.fractal_type = FastNoiseLite.FRACTAL_NONE
+	var scale := terrain.radius / SHARD_CLUMP_WAVE
+	var base: Color = terrain.palette[&"grass"]
+	var stamped := not terrain.stamps.is_empty()
+	for n in _count(rng, area * SHARDS_PER_100M2 / 100.0):
+		var u := rng.randf()
+		var v := rng.randf()
+		var spin := rng.randf() * TAU
+		var way := rng.randf() * TAU
+		var lean := rng.randf() * SHARD_LEAN
+		var size := rng.randf_range(SHARD_SIZE.x, SHARD_SIZE.y)
+		var fat := rng.randf_range(0.6, 1.0)
+		var shade := rng.randi_range(0, SpacePalette.SHADES.size() - 1)
+		var dir := ground.direction(u, v)
+		if stamped and terrain.stamp_clear(dir):
+			continue
+		if clumps.get_noise_3dv(dir * scale) <= 1.0 - 2.0 * SHARD_CLUMP:
+			continue
+		var at := ground.at(u, v)
+		if at.slope > SHARD_SLOPE:
+			continue
+		var kind := terrain.ground_at(at.out, at.slope)
+		if kind != &"ground_low" and kind != &"dust":
+			continue
+		var basis := _standing(at.up, spin, way, lean) * Basis.from_scale(Vector3(0.7 * fat, 1.5, 0.45 * fat) * size)
+		var origin := at.point - at.up * (SHARD_SUNK * size)
+		shards.append([Transform3D(basis, origin), SpacePalette.shade(base, shade)])
 
 ## Tufts in clumps, where a slow noise is over 1 - 2 GRASS_CLUMP, on sand.
 func _grass(terrain: WorldTerrain, ground: _Ground, rng: RandomNumberGenerator, area: float) -> void:

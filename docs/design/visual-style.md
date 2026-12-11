@@ -5,6 +5,7 @@
 and for the airlock, its sound and the first spacewalk (owner-approved design, `docs/superpowers/specs/2026-09-24-airlock-design.md`);
 extended 2026-09-28 for the ship's exterior (owner-approved design, `docs/superpowers/specs/2026-09-28-ship-exterior-design.md`);
 extended 2026-11-15 for the oasis on the desert world, Parts A and B (now WADIS's sheet; `docs/superpowers/specs/2026-11-03-desert-world-design.md`).
+extended 2026-12-06 for Kindl, WADIS's snow moon (now Kindl's sheet), and for smooth-lit distant ground on every world (§8.2; `docs/superpowers/specs/2026-11-29-snow-moon-design.md`).
 **2026-12-10: split** into ground rules (§0), the space style (§1–§7) and worlds, each with a
 style sheet of its own (§8; owner's call, `docs/superpowers/specs/2026-12-10-world-styles-design.md`).
 **Authority:** This is the standing rulebook for how space looks, the ship's interiors most of
@@ -123,7 +124,7 @@ can meet, and the owner's approval. A test pins the list (§5).
 
 The one custom shader outside is `data/materials/exterior/ground_ease.gdshader`, which the owner
 allowed on 2026-11-20 and which is not part of the interior's budget (§8): it only eases the
-ground's detail in, and once eased draws exactly what `BodyLook.material(false)` does.
+ground's detail and light in, and once eased draws exactly what `BodyLook.material(false)` does.
 
 The engine's own materials are not custom shaders and are fine: `StandardMaterial3D`, the
 built-in particle process material, `Label3D`'s text. The airlock's steam and its panels'
@@ -690,7 +691,7 @@ shader.
 `test/unit/test_visual_style_rules.gd` fails the build if:
 
 - a colour literal appears in interior, hull, item, hand, airlock, asteroid, NPC-look or
-  world-air code (`air_mood.gd`, `star_halo.gd`, `limb_glow.gd` and `entry_glow.gd` are in `PAINTING_FILES`),
+  world-air code (`air_mood.gd`, `star_halo.gd`, `limb_glow.gd`, `planet_shine.gd` and `entry_glow.gd` are in `PAINTING_FILES`),
   or ground-cover code (`ground_cover.gd`, `cover_field.gd` and `blowing_sand.gd`, phase 2) other
   than the palettes (`InteriorPalette`, `HullPalette` for the hull's outside, `SpacePalette` for
   rocks, worlds and skitters, `OasisPalette` for the oasis's outside; `InteriorKit` is exempt: it
@@ -801,11 +802,12 @@ will add to them).
   shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
   spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
   `WorldSurface.EASE_TIME` (half a second) is only the backstop, sliding in a chunk shown with
-  vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and paints nothing, and
-  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the given
-  flat normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
+  vertices already inside its band (a late chunk, and a new chunk's nearest strip). **Easing is all it may do:** it moves vertices and their lighting
+  normals and paints nothing, and
+  once eased it draws what `BodyLook.material(false)` draws (vertex colours, roughness 1, the
+  chunk's own normals, fog and shadows as the engine does them; `test/probes/ground_shader_match.gd`
   checks it). The far mesh keeps `BodyLook.material(false)`. A test holds every exterior shader to
-  the sheet that allows it (§5, §8.1); this one is allowed here, for every world.
+  the sheet that allows it (§5, §8.1); this one is allowed here, for every world. **Which normals: near ground is flat-shaded, distant ground is smooth-lit** (below).
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the
@@ -824,10 +826,47 @@ will add to them).
   the ground where the sky's own horizon takes over.
 - **The dust goes.** `Whereabouts.dust()` fades `SpaceDust` out as the air thickens, gone at
   `Whereabouts.DUST_GONE_AT` (0.2): air does not show specks.
+- **Near ground is flat-shaded; distant ground is smooth-lit, on every world design from now on**
+  (the owner, 2026-12-06: "we don't want faceted, prefer smooth; that should be kept for all designs
+  going forward"). It changes the rule above that the ground shader draws "the given flat normals".
+  Near ground keeps its chunky facets: one flat normal a triangle, one colour a triangle. A coarse
+  chunk, whose quads are `TerrainChunkData.SMOOTH_FROM_QUAD` (20 m) or more across, takes its
+  lighting normals from the height field at its grid points (`grid_normals`, shared exactly with a
+  same-depth neighbour, so no seam), one to a vertex; its colour is still one per triangle, so a
+  far slope reads as flat colour under smooth light. The ease blends each chunk's normals to its
+  parent's light as it blends its vertices, so a split or merge changes nothing you can see.
+  Flat-shaded, a coarse chunk's long thin facets flip between lit and unlit row by row under a low
+  sun and draw dark stripes across a range (found on Kindl, 2026-12-06; they were never shadows).
+  **Built so far for the snow world only** (Kindl, `SMOOTH_FROM_QUAD`, commit 0576817): WADIS and
+  the other archetypes are still faceted afar, and moving them over is a later change. Until then a new world design must be smooth-lit afar
+  from the start.
 - **The floating origin** (CLAUDE.md) still holds: `LimbGlow` and `EntryGlow` are children of
   members of `Universe.EXTERIOR_SPACE`; world-space particles join `Universe.HOLDS_SHIFT`, except
   an emitter that never stops (the blowing sand, WADIS's sheet, *Ground cover*).
 
+#### Far worlds through air
+
+How a world looks from another world's air or from space (the snow moon spec §8; Kindl in WADIS's sky and
+WADIS in Kindl's).
+
+- **One far material for every far world** (`BodyLook.far_material()`): vertex colours, lit by the
+  sun, with fog off, since WADIS's exponential haze would hide a moon 150 km off. The air washes it
+  instead (`BodyLook.set_far_wash`, from `AirMood`): the albedo gives way to the sky's colour as the
+  emission takes its place, `FAR_WASH` 0.3 at full air (the owner at Checkpoint A, 2026-12-05: a pale slate by day, crisp
+  at dusk and night, where 0.45 turned Kindl a flat pink and 0.65 a glowing disc). By night the wash is the night sky's.
+  A star keeps its own material and its fog off: haze never dims the star.
+- **While you are inside another world's well, every other body is drawn by its far mesh only**
+  (`BodyProxy.surface_at`, `place(well_id)`): a surface is not built for a world seen across a well.
+  The far mesh stands in until you cross the other's reach.
+- **Far meshes sit on render layer 6, `far_bodies`** (`BodyProxy.FAR_VISUAL_LAYER`, bit 32), never on layer 1 as
+  well: a light falls on anything sharing any of its bits. The sun's mask has it, so far bodies stay sunlit;
+  `PlanetShine`'s leaves it out, so WADIS-shine lights Kindl's ground and never WADIS itself. Every camera that sees
+  layer 1 sees layer 6 too. Rings, belts, the halo and the dust stay on layer 1.
+- **The rim** (`LimbGlow`) is on the same layer. On a snow world its band is ten rows and its alpha fades
+  out as (1 - the way out) cubed from 0.55, not linearly: linear alpha, lifted by the display's gamma, drew
+  Kindl as a hard-edged milky disc a quarter wider than itself.
+- **Seen from outside, near and far looks cross-fade** over `BodyProxy.FADE_MARGIN` as before; the far mesh
+  shows ranges, lakes and the forest bands but no streams (a 14 m stream is sub-pixel from 70 km out).
 
 ### 8.3 The default world
 
@@ -839,4 +878,4 @@ A rolled world with no sheet of its own keeps the look it has today: engine mate
 - **WADIS** (`docs/design/worlds/wadis.md`): the desert world, its sea, land, ground cover, the
   oasis town Wadoo and its people, the Wadees.
 - **Kindl** (`docs/design/worlds/kindl.md`): WADIS's Christmas snow moon, lit in the middle look.
-  Being built on branch `snow-moon`.
+  Built on branch `snow-moon`, merged 2026-12-11.

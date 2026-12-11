@@ -68,7 +68,7 @@ static func make(p_site: BaseSite, slot: int, p_outside_path: NodePath, p_unfold
 	var cam := Camera3D.new()
 	cam.name = "CanopyCam"
 	cam.current = true
-	cam.cull_mask = 1
+	cam.cull_mask = 1 | BodyProxy.FAR_VISUAL_LAYER
 	cam.fov = 40.0
 	canopy.add_child(cam)
 	var portal := CanopyPortal.new()

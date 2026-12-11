@@ -1315,7 +1315,7 @@ func _camera_shot(shot_name: String, pose: Transform3D) -> void:
 		_cam = Camera3D.new()
 		_cam.name = "ProbeCamera"
 		_cam.far = BodyProxy.VIEW_FAR
-		_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+		_cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 		_scene.add_child(_cam)
 		_cam.add_to_group(Universe.EXTERIOR_SPACE)
 	var was := root.get_viewport().get_camera_3d()

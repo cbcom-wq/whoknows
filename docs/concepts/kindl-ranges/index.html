@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindl ranges concept</title>
+<style>
+/* VOICE: a sketchbook page from the game's art desk, quiet and warm.
+   IDEA: a moon on a turntable you can also stand on.
+   PICTURE: the moon itself, full screen.
+   COLOUR and TYPE: warm cream snow, brown rock, dark basalt, teal ice; Inter.
+   LAYOUT: the 3D view fills the page; a slim bar of choices on top, a note at the bottom. */
+:root{color-scheme:dark;--bg:#0d0e14;--ink:#efe7da;--mute:#b3aa9c;--acc:#ffd9a8;--panel:rgba(18,17,22,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bar{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:var(--panel);backdrop-filter:blur(6px)}
+.bar h1{font-size:17px;margin:0 8px 0 0;font-weight:650;letter-spacing:.01em}
+.grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.grp span{color:var(--mute);font-size:13px;margin-right:2px}
+button{font:inherit;font-size:14px;min-height:36px;padding:6px 11px;border-radius:8px;border:1px solid #3a3640;background:#201e26;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);color:#241a10;border-color:var(--acc);font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.note{position:fixed;left:0;right:0;bottom:0;padding:8px 14px;background:var(--panel);color:var(--mute);font-size:13px}
+.note b{color:var(--ink);font-weight:600}
+#pad{position:fixed;right:14px;bottom:52px;display:none;grid-template-columns:repeat(3,48px);gap:6px}
+#pad button{min-height:48px;padding:0;font-size:18px}
+#busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mute)}
+@media(max-width:600px){.bar h1{width:100%}.note{font-size:12px}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar">
+  <h1>Kindl: alpine ranges, lakes and streams</h1>
+  <div class="grp" id="gView"><span>View</span>
+    <button data-v="orbit" aria-pressed="true">Orbit</button>
+    <button data-v="2000">2 km up</button>
+    <button data-v="300">300 m up</button>
+    <button data-v="1.6">Eye height</button>
+    <button data-v="volc">By a volcano</button>
+    <button data-v="lake">By a lake</button>
+    <button data-v="stream">By a stream</button>
+  </div>
+  <div class="grp" id="gW"><span>Ranges</span>
+    <button data-w="0.30">Narrow</button>
+    <button data-w="0.46" aria-pressed="true">Broad</button>
+  </div>
+  <div class="grp" id="gV"><span>Valley floors</span>
+    <button data-f="3">Flat</button>
+    <button data-f="14" aria-pressed="true">Rolling</button>
+  </div>
+  <div class="grp" id="gS"><span>Streams</span>
+    <button data-s="open" aria-pressed="true">Open water</button>
+    <button data-s="frozen">Frozen</button>
+  </div>
+</div>
+<div id="pad">
+  <span></span><button data-k="f" aria-label="Forward">&#9650;</button><span></span>
+  <button data-k="l" aria-label="Turn left">&#9664;</button><button data-k="b" aria-label="Back">&#9660;</button><button data-k="r" aria-label="Turn right">&#9654;</button>
+</div>
+<div class="note"><b>Throwaway concept.</b> Peaks about 600 m on the 7 km moon, broad ranges, rolling valleys with streams strung with lakes, firs below about 350 m. Colours are a mood guide, not the game's. Orbit: drag to turn the moon. Near views: WASD or arrows to walk, drag to look, Shift to run.</div>
+<div id="busy">Shaping the moon…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const R = 7000, PEAK = 600, N = 232;
+const opt = {view: 'orbit', w: 0.46, floor: 14, streams: 'open'};
+const V3 = THREE.Vector3;
+
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const G3 = [[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]];
+function simplex(seed){
+  const r = rng(seed), p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+  const perm = new Uint8Array(512); for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  const F = 1 / 3, Gc = 1 / 6;
+  return function(x, y, z){
+    const s = (x + y + z) * F, i = Math.floor(x + s), j = Math.floor(y + s), k = Math.floor(z + s);
+    const t = (i + j + k) * Gc, x0 = x - i + t, y0 = y - j + t, z0 = z - k + t;
+    let i1, j1, k1, i2, j2, k2;
+    if (x0 >= y0) { if (y0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=1;k2=0; } else if (x0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=0;k2=1; } else { i1=0;j1=0;k1=1;i2=1;j2=0;k2=1; } }
+    else { if (y0 < z0) { i1=0;j1=0;k1=1;i2=0;j2=1;k2=1; } else if (x0 < z0) { i1=0;j1=1;k1=0;i2=0;j2=1;k2=1; } else { i1=0;j1=1;k1=0;i2=1;j2=1;k2=0; } }
+    const c = [[x0,y0,z0,0,0,0],[x0-i1+Gc,y0-j1+Gc,z0-k1+Gc,i1,j1,k1],[x0-i2+2*Gc,y0-j2+2*Gc,z0-k2+2*Gc,i2,j2,k2],[x0-1+3*Gc,y0-1+3*Gc,z0-1+3*Gc,1,1,1]];
+    const ii = i & 255, jj = j & 255, kk = k & 255; let n = 0;
+    for (const [a, b, d, o1, o2, o3] of c) {
+      let q = 0.6 - a*a - b*b - d*d; if (q < 0) continue;
+      const g = G3[perm[ii + o1 + perm[jj + o2 + perm[kk + o3]]] % 12];
+      q *= q; n += q * q * (g[0]*a + g[1]*b + g[2]*d);
+    }
+    return 32 * n;
+  };
+}
+const nRange = simplex(11), nWarp = simplex(12), nPeak = simplex(13), nHill = simplex(14), nVary = simplex(15);
+const nRiver = simplex(16), nRWarp = simplex(17), nGate = simplex(18), nLake = simplex(19), nForest = simplex(20), nTree = simplex(21);
+function fbm(n, x, y, z, oct){ let a = 1, f = 1, s = 0, m = 0; for (let o = 0; o < oct; o++) { s += a * n(x*f, y*f, z*f); m += a; a *= 0.5; f *= 2.03; } return s / m; }
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function rdir(r){ const z = 2*r()-1, a = 6.2832*r(), s = Math.sqrt(1-z*z); return [s*Math.cos(a), s*Math.sin(a), z]; }
+function dist(a, b){ const c = Math.max(-1, Math.min(1, a[0]*b[0]+a[1]*b[1]+a[2]*b[2])); return Math.acos(c) * R; }
+let lakes = [], volcs = [];
+// The range mask: 1 on a range, 0 on a valley floor.
+function band(x, y, z){
+  const wx = fbm(nWarp, x/3000, y/3000, z/3000, 2) * 600;
+  const f = fbm(nRange, (x+wx)/5600, (y-wx)/5600, (z+wx)/5600, 2);
+  return 1 - sm(0, opt.w, Math.abs(f));
+}
+// Streams: the zero line of a warped noise, only on valley floors and only where a gate noise lets
+// them run, so some valleys have one and some do not. Where a lake noise is high the stream widens
+// into a lake strung on it.
+function river(x, y, z){
+  const wx = fbm(nRWarp, x/1100, y/1100, z/1100, 2) * 320;
+  const rr = Math.abs(fbm(nRiver, (x+wx)/4200, (y+wx)/4200, (z-wx)/4200, 3));
+  const gate = sm(-0.3, -0.08, fbm(nGate, x/3500, y/3500, z/3500, 2));
+  const L = fbm(nLake, x/1400, y/1400, z/1400, 2);
+  return [rr, gate, L];
+}
+function place(){
+  const r = rng(77); lakes = []; volcs = [];
+  for (let tries = 0; volcs.length < 2 && tries < 4000; tries++) {
+    const d = rdir(r); if (band(d[0]*R, d[1]*R, d[2]*R) > 0.05) continue;
+    if (volcs.some(v => dist(v.d, d) < 9000)) continue;
+    volcs.push({d, rad: 1500, h: 640, crater: 190, depth: 95});
+  }
+  for (let tries = 0; lakes.length < 14 && tries < 12000; tries++) {
+    const d = rdir(r); if (band(d[0]*R, d[1]*R, d[2]*R) > 0.03) continue;
+    if (volcs.some(v => dist(v.d, d) < v.rad + 500) || lakes.some(l => dist(l.d, d) < 1500)) continue;
+    const rad = 140 + 260 * r(), c = new V3(...d), ref = Math.abs(c.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0);
+    const e = ref.clone().cross(c).normalize(), nn = c.clone().cross(e);
+    let low = ground(d, false)[0];
+    for (let a = 0; a < 12; a++) { const q = c.clone().addScaledVector(e, Math.cos(a * 0.5236) * rad / R).addScaledVector(nn, Math.sin(a * 0.5236) * rad / R).normalize(); low = Math.min(low, ground([q.x, q.y, q.z], false)[0]); }
+    lakes.push({d, rad, level: low - 1.5});
+  }
+}
+
+const WATER = -3;
+// Height over the radius and what the ground is: kind 0 snow, 1 lake ice, 2 volcano, 3 stream.
+// `coarse` widens the streams' colour so the whole-moon mesh (47 m a step) still shows them.
+function ground(d, coarse){
+  const x = d[0]*R, y = d[1]*R, z = d[2]*R;
+  const m = band(x, y, z);
+  const ridge = 1 - Math.abs(fbm(nPeak, x/950, y/950, z/950, 4));
+  const vary = 0.62 + 0.38 * fbm(nVary, x/2200, y/2200, z/2200, 2);
+  const [rr, gate, L] = river(x, y, z);
+  const s = (1 - sm(0.03, 0.2, m)) * gate;
+  const plain = 1 - s * (1 - sm(0.05, 0.26, rr));
+  let h = PEAK * vary * Math.pow(m, 1.3) * (0.5 + 0.5 * ridge * ridge);
+  h += plain * (opt.floor * fbm(nHill, x/520, y/520, z/520, 3) * (1 - m) + 3 * fbm(nHill, x/160, y/160, z/160, 2));
+  let kind = 0, vw = 0, nearWater = false;
+  for (const v of volcs) {
+    const sd = dist(v.d, d); if (sd > v.rad) continue;
+    const u = sd / v.rad;
+    let c = v.h * Math.pow(1 - u, 1.15) * (0.92 + 0.08 * ridge);
+    const cr = v.crater / v.rad;
+    if (u < cr) c = v.h * Math.pow(1 - cr, 1.15) - v.depth * (1 - (u/cr) * (u/cr));
+    if (c > h) { h = c; kind = 2; vw = 1 - u; }
+  }
+  if (kind !== 2 && s > 0.02) {
+    const wide = sm(0.32, 0.7, L), on = sm(0.25, 0.8, s);
+    const w = (0.005 + 0.13 * wide) * on, bank = 0.02 + 0.04 * wide;
+    const c = (1 - sm(w, w + bank, rr)) * on;
+    h = h * (1 - c) + WATER * c;
+    if (rr < w + bank * 0.5) nearWater = true;
+    if (w > 0.002 && rr < (coarse ? w + 0.02 : w)) kind = wide > 0.35 ? 1 : 3;
+  }
+  for (const l of lakes) {
+    const sd = dist(l.d, d); if (sd > l.rad + 110) continue;
+    const t = sm(l.rad, l.rad + 110, sd);
+    h = h * t + l.level * (1 - t); nearWater = true; if (sd < l.rad) kind = 1;
+  }
+  // Forests: their own noise, below a ragged treeline, never on water or the volcanoes.
+  const fo = kind === 0 && !nearWater && fbm(nForest, x/650, y/650, z/650, 3) > 0.2 - 0.15 * sm(0.02, 0.25, m) && h < 330 + 70 * fbm(nForest, x/170, y/170, z/170, 1);
+  return [h, kind, vw, fo];
+}
+
+const C = {snow:[0.93,0.90,0.84], packed:[0.84,0.83,0.82], lee:[0.76,0.78,0.86], rock:[0.44,0.40,0.38], basalt:[0.22,0.20,0.20],
+  ice:[0.72,0.82,0.85], water:[0.20,0.45,0.50], forest:[0.24,0.30,0.28]};
+// Colours each vertex from its kind, height and slope; slopes go to `slopes` (degrees).
+// Forest ground takes `forest` beyond `treeR` metres of `treeC` (where single trees are drawn).
+function colourize(g, kinds, hs, fos, slopes, treeC, treeR){
+  const pos = g.attributes.position.array, nr = g.attributes.normal.array, n = pos.length / 3, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const px = pos[i*3], py = pos[i*3+1], pz = pos[i*3+2], l = Math.hypot(px, py, pz);
+    const up = (nr[i*3]*px + nr[i*3+1]*py + nr[i*3+2]*pz) / l, slope = Math.acos(Math.min(1, up)) * 57.3;
+    if (slopes) slopes[i] = slope;
+    let c = C.snow;
+    if (kinds[i] === 1) c = C.ice;
+    else if (kinds[i] === 3) c = opt.streams === 'open' ? C.water : C.ice;
+    else if (kinds[i] === 2) c = (hs[i] > 470 && slope < 38) ? C.packed : (slope > 22 ? C.basalt : C.rock);
+    else if (slope > 60) c = C.rock;
+    else if (fos[i] && slope < 35 && !(treeC && (px*treeC.x + py*treeC.y + pz*treeC.z) / l > Math.cos(treeR / R))) c = C.forest;
+    else if (hs[i] > 330) c = C.packed;
+    else if (slope > 14 && (px * 0.6 + pz * 0.8) / l * up < 0) c = C.lee;
+    col.set(c, i*3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+
+let moonK, moonH, moonF, moonPos;
+function build(){
+  place();
+  const verts = (N + 1) * (N + 1) * 6, pos = new Float32Array(verts * 3);
+  moonK = new Uint8Array(verts); moonH = new Float32Array(verts); moonF = new Uint8Array(verts);
+  const idx = []; let v = 0;
+  const faces = [[[1,0,0],[0,0,-1],[0,1,0]],[[-1,0,0],[0,0,1],[0,1,0]],[[0,1,0],[1,0,0],[0,0,-1]],[[0,-1,0],[1,0,0],[0,0,1]],[[0,0,1],[1,0,0],[0,1,0]],[[0,0,-1],[-1,0,0],[0,1,0]]];
+  for (const [n, a, b] of faces) {
+    const base = v;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const u = Math.tan((i / N * 2 - 1) * Math.PI / 4), w = Math.tan((j / N * 2 - 1) * Math.PI / 4);
+      let d = [n[0]+a[0]*u+b[0]*w, n[1]+a[1]*u+b[1]*w, n[2]+a[2]*u+b[2]*w];
+      const l = Math.hypot(d[0], d[1], d[2]); d = [d[0]/l, d[1]/l, d[2]/l];
+      const [h, k, , fo] = ground(d, true); const r = R + h;
+      pos[v*3] = d[0]*r; pos[v*3+1] = d[1]*r; pos[v*3+2] = d[2]*r; moonK[v] = k; moonH[v] = h; moonF[v] = fo ? 1 : 0; v++;
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const p = base + j*(N+1) + i; idx.push(p, p+1, p+N+1, p+1, p+N+2, p+N+1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  moonPos = pos.slice();
+  colourize(g, moonK, moonH, moonF, null, null, 0);
+  return g;
+}
+
+// A fir: a trunk and four tiers of cones, each tier capped with snow.
+function firGeom(){
+  const parts = [];
+  const add = (geo, c) => { const ng = geo.toNonIndexed(); parts.push([ng, c]); };
+  const trunk = new THREE.CylinderGeometry(0.35, 0.45, 2.2, 6); trunk.translate(0, 1.1, 0); add(trunk, [0.30, 0.22, 0.17]);
+  for (const [r, h, b] of [[3.1, 4.0, 1.5], [2.4, 3.5, 3.4], [1.7, 3.1, 5.3], [0.95, 2.5, 7.1]]) {
+    const cone = new THREE.ConeGeometry(r, h, 7); cone.translate(0, b + h / 2, 0); add(cone, [0.16, 0.27, 0.21]);
+    const ch = h * 0.42, cap = new THREE.ConeGeometry(r * 0.42 * 1.07, ch * 1.07, 7); cap.translate(0, b + h - ch * 1.07 / 2 + 0.06, 0); add(cap, [0.92, 0.91, 0.88]);
+  }
+  let n = 0; for (const [g] of parts) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
+  for (const [g, c] of parts) { pos.set(g.attributes.position.array, o * 3); for (let i = 0; i < g.attributes.position.count; i++) col.set(c, (o + i) * 3); o += g.attributes.position.count; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+  return g;
+}
+
+const cv = document.getElementById('view');
+const ren = new THREE.WebGLRenderer({canvas: cv, antialias: true, logarithmicDepthBuffer: true});
+ren.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(60, 1, 0.5, 600000);
+const sunDir = new V3(1, 0.55, 0.35).normalize();
+const sun = new THREE.DirectionalLight(0xffe4c2, 1.0); sun.position.copy(sunDir); scene.add(sun);
+const hemi = new THREE.HemisphereLight(0x9fb6e0, 0x7a86a8, 0.42); scene.add(hemi);
+const mat = new THREE.MeshPhongMaterial({vertexColors: true, flatShading: true, shininess: 0, specular: 0x000000});
+const moon = new THREE.Mesh(new THREE.BufferGeometry(), mat); scene.add(moon);
+const firMat = new THREE.MeshPhongMaterial({vertexColors: true, flatShading: true, shininess: 0, specular: 0x000000});
+const FIR = firGeom();
+const wadisDir = new V3(-0.2, 0.75, -0.62).normalize();
+const wadis = new THREE.Mesh(new THREE.IcosahedronGeometry(27500, 3), new THREE.MeshPhongMaterial({color: 0xc98f5c, flatShading: true, shininess: 0, specular: 0x000000, fog: false}));
+wadis.position.copy(wadisDir).multiplyScalar(180000); scene.add(wadis);
+const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256;
+const sx = sky.getContext('2d'), gr = sx.createLinearGradient(0, 0, 0, 256);
+gr.addColorStop(0, '#6f86ab'); gr.addColorStop(0.55, '#a7aebd'); gr.addColorStop(1, '#e6d6c0'); sx.fillStyle = gr; sx.fillRect(0, 0, 4, 256);
+const skyTex = new THREE.CanvasTexture(sky), space = new THREE.Color(0x07080c);
+
+// The close ground: a fine patch (7 m a step, 3.2 km across) round where you stand, with firs drawn
+// within TREE_R; the whole-moon mesh is sunk under it so the streams and banks show.
+const PS = 7, PH = 1600, TREE_R = 1100;
+let patch = null, trees = null, patchC = null, building = false;
+function sinkMoon(c){
+  if (!moonPos || !moon.geometry.attributes.position) return;
+  const p = moon.geometry.attributes.position.array, cs = Math.cos((PH - 90) / R);
+  for (let i = 0; i < p.length; i += 3) {
+    const ox = moonPos[i], oy = moonPos[i+1], oz = moonPos[i+2], l = Math.hypot(ox, oy, oz);
+    const k = c && (ox*c.x + oy*c.y + oz*c.z) / l > cs ? (l - 80) / l : 1;
+    p[i] = ox * k; p[i+1] = oy * k; p[i+2] = oz * k;
+  }
+  moon.geometry.attributes.position.needsUpdate = true;
+}
+function dropPatch(){
+  if (patch) { scene.remove(patch); patch.geometry.dispose(); patch = null; }
+  if (trees) { scene.remove(trees); trees.dispose && trees.dispose(); trees = null; }
+  patchC = null; sinkMoon(null);
+}
+function buildPatch(c){
+  dropPatch();
+  const up = c.clone(), ref = Math.abs(up.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0);
+  const e = ref.clone().cross(up).normalize(), nn = up.clone().cross(e);
+  const M = Math.round(PH / PS), W = 2 * M + 1, n = W * W;
+  const pos = new Float32Array(n * 3), K = new Uint8Array(n), H = new Float32Array(n), F = new Uint8Array(n), S = new Float32Array(n);
+  const d = new V3();
+  for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+    const v = j * W + i;
+    d.copy(up).multiplyScalar(R).addScaledVector(e, (i - M) * PS).addScaledVector(nn, (j - M) * PS).normalize();
+    const [h, k, , fo] = ground([d.x, d.y, d.z], false);
+    pos[v*3] = d.x * (R + h); pos[v*3+1] = d.y * (R + h); pos[v*3+2] = d.z * (R + h); K[v] = k; H[v] = h; F[v] = fo ? 1 : 0;
+  }
+  const idx = new Uint32Array((W - 1) * (W - 1) * 6); let o = 0;
+  for (let j = 0; j < W - 1; j++) for (let i = 0; i < W - 1; i++) { const p = j * W + i; idx.set([p, p + 1, p + W, p + 1, p + W + 1, p + W], o); o += 6; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+  colourize(g, K, H, F, S, up, TREE_R);
+  patch = new THREE.Mesh(g, mat); scene.add(patch);
+  // Firs: two per forest cell within TREE_R, on slopes under 35 degrees.
+  const r = rng(5), spots = [], cs = Math.cos(TREE_R / R);
+  for (let v = 0; v < n; v++) {
+    if (!F[v] || S[v] > 35) continue;
+    const px = pos[v*3], py = pos[v*3+1], pz = pos[v*3+2], l = Math.hypot(px, py, pz);
+    if ((px*up.x + py*up.y + pz*up.z) / l < cs) continue;
+    for (let t = 0; t < 2; t++) spots.push([v, (r() - 0.5) * PS, (r() - 0.5) * PS, r()]);
+  }
+  trees = new THREE.InstancedMesh(FIR, firMat, spots.length);
+  const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), Y = new V3(0, 1, 0), sc = new V3(), m4 = new THREE.Matrix4(), p = new V3();
+  spots.forEach(([v, dx, dy, rv], i) => {
+    p.set(pos[v*3], pos[v*3+1], pos[v*3+2]).addScaledVector(e, dx).addScaledVector(nn, dy);
+    const dir = p.clone().normalize(); p.copy(dir).multiplyScalar(R + H[v] - 0.8 - S[v] * 0.06);
+    q.setFromUnitVectors(Y, dir); q2.setFromAxisAngle(Y, rv * 6.28); q.multiply(q2);
+    const k = 0.75 + 0.7 * rv; sc.set(k, k * (0.9 + 0.3 * fbm(nTree, p.x/40, p.y/40, p.z/40, 1)), k);
+    trees.setMatrixAt(i, m4.compose(p, q, sc));
+  });
+  trees.instanceMatrix.needsUpdate = true; scene.add(trees);
+  patchC = up; sinkMoon(up);
+}
+
+let yaw = 0, pitch = 0, here = null, alt = 0;
+function lit(d){ return Math.asin(new V3(...d).dot(sunDir)) * 57.3; }
+function startSpot(){
+  let best = null, bs = 1e9;
+  for (const l of lakes) { const s = Math.abs(lit(l.d) - 30); if (s < bs) { bs = s; best = l; } }
+  const d = new V3(...best.d), east = new V3(0, 1, 0).cross(d).normalize();
+  return d.clone().applyAxisAngle(east, (best.rad + 160) / R).normalize();
+}
+// A stretch of open stream in the afternoon light, and a place on its bank looking along it.
+let streamCache;
+function streamSpot(){
+  if (streamCache !== undefined) return streamCache;
+  const r = rng(31); let best = null;
+  for (let t = 0; t < 60000 && !best; t++) {
+    const d = rdir(r), e = lit(d); if (e < 18 || e > 45) continue;
+    if (ground(d, false)[1] !== 3) continue;
+    const c = new V3(...d), ref = Math.abs(c.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0);
+    const ea = ref.clone().cross(c).normalize(), no = c.clone().cross(ea);
+    let wet = 0; for (let a = 0; a < 16; a++) { const s = c.clone().addScaledVector(ea, Math.cos(a * 0.3927) * 60 / R).addScaledVector(no, Math.sin(a * 0.3927) * 60 / R).normalize(); if (ground([s.x, s.y, s.z], false)[1] === 3) wet++; }
+    if (wet < 1 || wet > 3) continue;  // a narrow stream, not a lake's edge
+    for (let a = 0; a < 16; a++) {
+      const s = c.clone().addScaledVector(ea, Math.cos(a * 0.3927) * 26 / R).addScaledVector(no, Math.sin(a * 0.3927) * 26 / R).normalize();
+      const g = ground([s.x, s.y, s.z], false); if (g[1] === 0 && !g[3]) { best = [s, c]; break; }
+    }
+  }
+  streamCache = best;
+  return best;
+}
+function face(from, to, p){
+  const up = from, north = new V3(0, 1, 0).sub(up.clone().multiplyScalar(up.y)).normalize(), east = north.clone().cross(up);
+  const tv = to.clone().sub(up.clone().multiplyScalar(to.dot(up)));
+  yaw = Math.atan2(-tv.dot(east), tv.dot(north)) + (p || 0);
+}
+function setView(v){
+  opt.view = v;
+  const near = v !== 'orbit';
+  scene.background = near ? skyTex : space;
+  scene.fog = near ? new THREE.Fog(0xe2d3bf, 2500, 16000) : null;
+  wadis.visible = near; hemi.intensity = near ? 0.5 : 0.36;
+  moon.quaternion.identity();
+  if (v === 'volc' || v === 'lake') {
+    alt = 1.6;
+    const lt = l => -Math.abs(lit(l.d) - 32);
+    const t = (v === 'volc' ? volcs : lakes).slice().sort((a, b) => lt(b) - lt(a))[0];
+    const c = new V3(...t.d), side = new V3(0.3, 1, 0.2).cross(c).normalize();
+    here = c.clone().applyAxisAngle(side, (v === 'volc' ? 1950 : t.rad + 40) / R).normalize();
+    face(here, c); pitch = v === 'volc' ? 0.2 : -0.05;
+  } else if (v === 'stream') {
+    const s = streamSpot(); alt = 1.6;
+    if (s) { here = s[0].clone(); face(here, s[1], 0.9); pitch = -0.12; } else { here = startSpot(); }
+  } else if (near) { alt = parseFloat(v); const s = streamSpot(); if (s) { here = s[0].clone(); face(here, s[1], 0.9); } else { here = startSpot(); yaw = 0; } pitch = alt > 100 ? -0.35 : 0.08; }
+  if (!near || alt >= 1000) dropPatch();
+  document.getElementById('pad').style.display = near ? 'grid' : 'none';
+}
+function regen(){
+  document.getElementById('busy').style.display = 'block';
+  setTimeout(() => { streamCache = undefined; dropPatch(); moon.geometry.dispose(); moon.geometry = build(); here = null; setView(opt.view); document.getElementById('busy').style.display = 'none'; }, 30);
+}
+function recolour(){
+  colourize(moon.geometry, moonK, moonH, moonF, null, null, 0);
+  if (patchC) { const c = patchC; patchC = null; buildPatch(c); }
+}
+
+const keys = {};
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+for (const b of document.querySelectorAll('#pad button')) {
+  const k = {f:'w', b:'s', l:'a', r:'d'}[b.dataset.k];
+  b.addEventListener('pointerdown', e => { keys[k] = true; e.preventDefault(); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { keys[k] = false; });
+}
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('pointermove', e => {
+  if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY];
+  if (opt.view === 'orbit') {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(dy * 0.006, dx * 0.006, 0));
+    moon.quaternion.premultiply(q);
+  } else { yaw -= dx * 0.004; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * 0.004)); }
+});
+function group(id, attr, set){
+  const g = document.getElementById(id);
+  g.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    for (const o of g.querySelectorAll('button')) o.setAttribute('aria-pressed', o === b);
+    set(b.dataset[attr]);
+  });
+}
+group('gView', 'v', v => setView(v));
+group('gW', 'w', w => { opt.w = parseFloat(w); regen(); });
+group('gV', 'f', f => { opt.floor = parseFloat(f); regen(); });
+group('gS', 's', s => { opt.streams = s; recolour(); });
+
+function heightAt(d){ return ground([d.x, d.y, d.z], false)[0]; }
+let last = performance.now();
+function frame(t){
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.floor(w * ren.getPixelRatio())) { ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  if (opt.view === 'orbit') {
+    cam.position.set(0, 0, R * 3.1); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0);
+    if (!drag) moon.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), dt * 0.06));
+    sun.position.copy(sunDir).applyQuaternion(moon.quaternion);
+  } else if (here) {
+    sun.position.copy(sunDir);
+    if (alt < 1000 && !building && (!patchC || patchC.angleTo(here) * R > 700)) {
+      building = true; document.getElementById('busy').style.display = 'block';
+      const c = here.clone();
+      setTimeout(() => { buildPatch(c); building = false; document.getElementById('busy').style.display = 'none'; }, 20);
+    }
+    const up = here.clone(), north = new V3(0, 1, 0).sub(up.clone().multiplyScalar(up.y)).normalize();
+    const east = north.clone().cross(up);
+    const fwd = north.clone().multiplyScalar(Math.cos(yaw)).add(east.clone().multiplyScalar(-Math.sin(yaw)));
+    const sp = (keys['shift'] ? 140 : 32) * (alt > 100 ? 6 : 1) * dt / R;
+    if (keys['w'] || keys['arrowup']) here.addScaledVector(fwd, sp).normalize();
+    if (keys['s'] || keys['arrowdown']) here.addScaledVector(fwd, -sp).normalize();
+    if (keys['a'] || keys['arrowleft']) yaw += dt * 1.4;
+    if (keys['d'] || keys['arrowright']) yaw -= dt * 1.4;
+    const gh = heightAt(here);
+    cam.position.copy(here).multiplyScalar(R + gh + alt);
+    cam.up.copy(up);
+    const look = fwd.clone().multiplyScalar(Math.cos(pitch)).add(up.clone().multiplyScalar(Math.sin(pitch)));
+    cam.lookAt(cam.position.clone().add(look));
+  }
+  ren.render(scene, cam);
+  requestAnimationFrame(frame);
+}
+regen();
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -240,8 +240,9 @@ func test_no_design_no_change() -> void:
 	var designed := SystemRecipe.from_seed(1337)
 	assert_null(plain.design)
 	assert_not_null(designed.design)
-	# Only p3 and its moons are named differently (WADIS); every other line is the same.
-	assert_eq(_unnamed(designed.describe(), "WADIS"), _unnamed(plain.describe(), "DRANAXNAX-50"))
+	# Only p3 and its moons are named differently (WADIS), and p3.m1 is Kindl, placed by a pin; every other line is the same.
+	assert_eq(_unnamed("
+".join(_unnamed(designed.describe(), "WADIS")), "Kindl"), _unnamed(plain.describe(), "DRANAXNAX-50"))
 	assert_eq(designed.bodies.size(), plain.bodies.size())
 	for b in plain.bodies:
 		var other := designed.body(b.id)
@@ -255,12 +256,15 @@ func test_no_design_no_change() -> void:
 				assert_eq(other.recipe.radius_m, 27500.0, "the owner halved p3")
 				assert_eq(other.recipe.ground_radius_m, b.recipe.radius_m, "p3 keeps the radius it rolled")
 				continue
+			if b.id == &"p3.m1":
+				continue
 			assert_eq(other.recipe.get(field), b.recipe.get(field), "%s's %s" % [b.id, field])
 		assert_eq(other.recipe.seed, b.recipe.seed)
 		assert_eq(other.recipe.kind, b.recipe.kind)
-		# Only p3 has the design's stamps (the oasis floor, its pool bank, its pad, its pool, the ledge, and
-		# a stamp under each of the five compounds and three gardens: Rework 1).
-		assert_eq(other.recipe.stamps.size(), 14 if b.id == &"p3" else 0, "%s's stamps" % b.id)
+		# Only p3 and Kindl have the design's stamps: p3's oasis floor, its pool bank, its pad, its pool,
+		# the ledge, and a stamp under each of the five compounds and three gardens (Rework 1); Kindl's
+		# landing flat and lake shore (the snow moon spec §7.1).
+		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 2}.get(b.id, 0), "%s's stamps" % b.id)
 
 func test_the_kesdra_tweak_pins_what_p3_rolls() -> void:
 	var p3 := SystemRecipe.from_seed(1337, false).body(&"p3").recipe
@@ -351,8 +355,8 @@ func test_wadis_half_across_keeps_its_air_well_and_moons():
 	assert_not_null(designed.body(&"p3.m2"), "WADIS keeps its second moon")
 	assert_eq(designed.body(&"p3").well_radius, plain.body(&"p3").well_radius)
 	assert_eq(designed.body(&"p3").warp_limit, plain.body(&"p3").warp_limit)
-	for id: StringName in [&"p3.m1", &"p3.m2"]:
-		assert_true(designed.body(id).point.minus(plain.body(id).point).length() < 1.0, "%s's orbit" % id)
+	# p3.m1 is Kindl, pinned elsewhere (test_kindl.gd); WADIS c keeps its orbit.
+	assert_true(designed.body(&"p3.m2").point.minus(plain.body(&"p3.m2").point).length() < 1.0, "p3.m2's orbit")
 
 func test_wadis_pins_its_plan():
 	var r := SystemRecipe.from_seed(1337).body(&"p3").recipe
@@ -394,3 +398,43 @@ func test_place_ids_are_unique_across_desert_worlds() -> void:
 			ids[p.id] = true
 		break
 	assert_true(found, "some seed has two desert worlds with wild oases")
+
+
+func test_a_pin_places_its_moon():
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"pin": {"lat": 10.0, "lon": -150.0, "distance": 200000.0}}}}
+	var s := SystemRecipe.with_design(1337, SystemDesign.from_data(data))
+	var off := s.body(&"p3.m1").point.minus(s.body(&"p3").point)
+	assert_almost_eq(off.length(), 200000.0, 0.5)
+	assert_almost_eq(off.normalized().angle_to(SystemDesign.dir_of(10.0, -150.0)), 0.0, 1e-6)
+
+
+func test_a_pin_moves_nothing_else():
+	var bare := SystemRecipe.with_design(1337, SystemDesign.from_data({"seed": 1337, "bodies": {}}))
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"pin": {"lat": 10.0, "lon": -150.0, "distance": 200000.0}}}}
+	var pinned := SystemRecipe.with_design(1337, SystemDesign.from_data(data))
+	for b in bare.bodies:
+		if b.id != &"p3.m1":
+			assert_almost_eq(pinned.body(b.id).point.minus(b.point).length(), 0.0, 0.01, String(b.id))
+
+
+func test_a_relief_tweak():
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"tweak": {"relief": 1000}}}}
+	var d := SystemDesign.from_data(data)
+	var s := SystemRecipe.with_design(1337, d)
+	assert_eq(s.body(&"p3.m1").recipe.relief_m, 1000.0)
+	assert_eq(d.problems(s), PackedStringArray())
+	for bad: Variant in [-1.0, WorldRecipe.RELIEF_MAX + 1.0, "high"]:
+		var b := SystemDesign.from_data({"seed": 1337, "bodies": {"p3.m1": {"tweak": {"relief": bad}}}})
+		var out := b.problems(SystemRecipe.with_design(1337, b))
+		assert_eq(out.size(), 1, "relief %s: %s" % [bad, out])
+		if out.size() == 1:
+			assert_string_contains(out[0], "relief")
+
+
+func test_problems_report_a_bad_pin():
+	for pin: Dictionary in [{"lat": 0.0, "lon": 0.0, "distance": 150000.0},   # inside the limit, under MOON_NEAR
+			{"lat": 0.0, "lon": 0.0}, {"lat": 0.0, "lon": 0.0, "distance": 2e5, "x": 1}]:
+		var d := SystemDesign.from_data({"seed": 1337, "bodies": {"p3.m1": {"pin": pin}}})
+		assert_false(d.problems(SystemRecipe.with_design(1337, d)).is_empty(), str(pin))
+	var planet := SystemDesign.from_data({"seed": 1337, "bodies": {"p3": {"pin": {"lat": 0.0, "lon": 0.0, "distance": 2e5}}}})
+	assert_false(planet.problems(SystemRecipe.with_design(1337, planet)).is_empty())

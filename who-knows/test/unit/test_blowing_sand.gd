@@ -291,6 +291,16 @@ func test_streaks_keep_their_place_across_a_shift():
 	var moved := m.emission_shape_offset - offset
 	assert_almost_eq((moved - up * moved.dot(up)).length(), 50.0, 0.5, "the slab came along")
 
+## No blowing snow on Kindl (the owner, 2026-12-10: the moving lines did not
+## look good beside the falling snow): the streaks blow on dunes only.
+func test_no_blowing_snow_on_kindl():
+	var kindl := _body(&"p3.m1")
+	assert_eq(kindl.recipe.archetype, WorldRecipe.Archetype.SNOW)
+	await _set_down(&"p3.m1")
+	assert_lt(_where().altitude(), BlowingSand.SAND_LOW, "low over Kindl's ground")
+	assert_eq(_sand.amount_ratio, 0.0, "none on Kindl")
+	assert_false(_sand.emitting)
+
 func test_colours_come_from_the_palette():
 	var streak: Color = SpacePalette.WORLDS[SpacePalette.DESERT_PALETTE][&"streak"]
 	var mesh := _sand.draw_pass_1 as QuadMesh

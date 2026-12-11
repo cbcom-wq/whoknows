@@ -12,12 +12,15 @@ var _system: SystemRecipe
 ## mesas and towers, and its open dunes, live on inside the plan's kept discs.
 var _desert_t: WorldTerrain
 var _rolling_t: WorldTerrain
+## Kindl, WADIS's snow moon (SNOW).
+var _kindl_t: WorldTerrain
 
 func before_all():
 	# The boulders' shapes are read on workers: built here first.
 	RockMesh.warm()
 	GroundCover.grass_mesh()
 	_system = SystemRecipe.from_seed(1337)
+	_kindl_t = WorldTerrain.new(_system.body(&"p3.m1").recipe)
 	var desert := _system.body(&"p3").recipe
 	desert.planned = false
 	_desert_t = WorldTerrain.new(desert)
@@ -598,3 +601,262 @@ func test_a_cleared_chunk_is_solid_only_where_stones_are():
 		# The bare world's same chunk may carry stones; the stamped one never.
 		assert_true(GroundCover.scatter(t, key).boulders.is_empty(), "no stones inside the stamp")
 	assert_gt(inside, 0, "chunks inside the stamp")
+
+# --- Kindl's snow (the snow moon spec §7.3; Task 12) --------------------------
+
+## Every finest chunk's cover over `n` seeded keys on Kindl, with its key.
+func _kindl_covers(n: int, seed: int) -> Array:
+	var out: Array = []
+	for key in _keys(_kindl_t, n, seed, _any):
+		out.append([key, GroundCover.scatter(_kindl_t, key)])
+	return out
+
+## A cover's whole output as one digest: counts, transforms and colours to the bit.
+static func _digest(c: GroundCover) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(var_to_bytes([c.boulders, c.grass, c.shards]))
+	return ctx.finish().hex_encode()
+
+func test_capped_stones_stand_on_their_up_axis():
+	var capped := 0
+	var plain := 0
+	for entry in _kindl_covers(300, 31):
+		var centre := Vector3(TerrainChunkData.centre_of(_kindl_t, entry[0]))
+		for b: Array in (entry[1] as GroundCover).boulders:
+			assert_eq(b.size(), 6, "a snow stone has its flag and its cap's colour")
+			if not b[4]:
+				plain += 1
+				continue
+			capped += 1
+			var place: Transform3D = b[0]
+			var up := (place.origin + centre).normalized()
+			var lean := place.basis.y.normalized().angle_to(up)
+			assert_lte(lean, GroundCover.SNOW_TILT + deg_to_rad(0.5), "leans %.1f deg" % rad_to_deg(lean))
+	gut.p("%d capped, %d bare" % [capped, plain])
+	assert_gt(capped, 30)
+	assert_gt(plain, 5)
+	var share := float(capped) / float(capped + plain)
+	assert_between(share, GroundCover.CAP_SHARE - 0.15, GroundCover.CAP_SHARE + 0.15, "about CAP_SHARE are capped")
+
+func test_caps_are_ground_low_shades():
+	var snow := _shades(_kindl_t.palette[&"ground_low"])
+	var seen := 0
+	for entry in _kindl_covers(120, 32):
+		for b: Array in (entry[1] as GroundCover).boulders:
+			assert_has(snow, b[5], "a shade of the palette's ground_low")
+			seen += 1
+	assert_gt(seen, 0)
+
+func test_a_cap_is_a_flat_faceted_top_of_its_stone():
+	for shape in [RockMesh.Shape.BOULDER, RockMesh.Shape.SHARD]:
+		var cap := GroundCover.cap_mesh(shape)
+		var arrays := cap.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		assert_gt(verts.size(), 0, "a cap for shape %d" % shape)
+		assert_eq(verts.size() % 3, 0)
+		assert_lt(verts.size(), RockMesh.mesh(shape, 1).surface_get_array_len(0), "only the top of the stone")
+		var floor_y := INF
+		for n in normals:
+			assert_gte(n.y, GroundCover.CAP_FACING - 1e-4, "faces look up")
+		for v in verts:
+			floor_y = minf(floor_y, v.y)
+		assert_gt(floor_y, 0.0, "the cap is the upper half")
+		assert_same(GroundCover.cap_mesh(shape), cap, "built once")
+
+func test_ice_shards_on_kindl_never_on_a_desert():
+	var grass := _shades(_kindl_t.palette[&"grass"])
+	var count := 0
+	for entry in _kindl_covers(200, 33):
+		var cover: GroundCover = entry[1]
+		assert_eq(cover.grass.size(), 0, "ice shards instead of grass")
+		for s: Array in cover.shards:
+			assert_eq(s.size(), 2)
+			assert_has(grass, s[1], "a shade of the palette's grass")
+			var size := (s[0] as Transform3D).basis.get_scale()
+			assert_lte(minf(size.x, minf(size.y, size.z)), GroundCover.SHARD_SIZE.y * 1.5)
+			count += 1
+		assert_eq(GroundCover.scatter(_kindl_t, entry[0], PackedVector3Array(), true).shards.size(), 0, "none for the collision")
+	gut.p("%d shards over 200 chunks" % count)
+	assert_gt(count, 20)
+	for key in _keys(_desert_t, 40, 33, _open):
+		assert_eq(GroundCover.scatter(_desert_t, key).shards.size(), 0, "no shards on a desert")
+	for key in _keys(_rolling_t, 20, 33, _any):
+		assert_eq(GroundCover.scatter(_rolling_t, key).shards.size(), 0, "no shards on a rolling world")
+
+## The solid_only scatter holds the very same stones.
+func test_the_collisions_stones_are_the_covers_stones():
+	for entry in _kindl_covers(40, 34):
+		var solid := GroundCover.scatter(_kindl_t, entry[0], PackedVector3Array(), true)
+		assert_eq(solid.boulders, (entry[1] as GroundCover).boulders)
+
+func test_no_stones_or_shards_on_ice():
+	# Chunks that hold ice: those a stream or a lake crosses, found round the landing.
+	var land := Vector3.ZERO
+	for p in _system.places():
+		if p.id == &"landing" and p.body_id == &"p3.m1":
+			land = p.local_dir(0.0, 0.0, _kindl_t.radius)
+	assert_ne(land, Vector3.ZERO, "Kindl's landing")
+	var t1 := land.cross(Vector3.UP if absf(land.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := land.cross(t1)
+	var keys: Array[Vector4i] = []
+	for i in range(-25, 26):
+		for j in range(-25, 26):
+			var d := (land + (t1 * i + t2 * j) * (60.0 / _kindl_t.radius)).normalized()
+			if _kindl_t.ground_at(d, 0.0) == &"ice":
+				var key := CubeSphere.key_for(d, _finest(_kindl_t))
+				if not keys.has(key):
+					keys.append(key)
+	assert_gt(keys.size(), 3, "chunks with ice near the landing")
+	var stones := 0
+	for key in keys:
+		var cover := GroundCover.scatter(_kindl_t, key)
+		var centre := Vector3(TerrainChunkData.centre_of(_kindl_t, key))
+		for b: Array in cover.boulders:
+			var out := ((b[0] as Transform3D).origin + centre).normalized()
+			assert_ne(_kindl_t.ground_at(out, 0.0), &"ice", "a stone on ice at %s" % key)
+			stones += 1
+		for s: Array in cover.shards:
+			var out := ((s[0] as Transform3D).origin + centre).normalized()
+			assert_ne(_kindl_t.ground_at(out, 0.0), &"ice", "a shard on ice at %s" % key)
+	gut.p("%d stones in %d chunks with ice" % [stones, keys.size()])
+
+## A desert's cover is what it was before this task: a chunk of stones and tufts,
+## to the bit (its digest taken on the code before the snow was added).
+const DESERT_DIGEST := "41b32089bf3d01ebad9f0f7cc5dd0c76fb20197d22305df8268ab4e25e8bfd8c"
+
+func test_a_desert_chunks_cover_is_unchanged():
+	var key := Vector4i(-1, -1, -1, -1)
+	for k in _keys(_desert_t, 400, 1, _talus):
+		var c := GroundCover.scatter(_desert_t, k)
+		if c.boulders.size() > 0 and c.grass.size() > 0:
+			key = k
+			break
+	assert_ne(key, Vector4i(-1, -1, -1, -1), "a talus chunk with stones and tufts")
+	var c := GroundCover.scatter(_desert_t, key)
+	assert_gt(c.boulders.size(), 0)
+	assert_gt(c.grass.size(), 0)
+	for b: Array in c.boulders:
+		assert_eq(b.size(), 4, "a desert stone has its four fields")
+	assert_eq(c.shards.size(), 0)
+	gut.p("desert digest %s (%d stones, %d tufts)" % [_digest(c), c.boulders.size(), c.grass.size()])
+	assert_eq(_digest(c), DESERT_DIGEST)
+
+# --- Kindl's firs (the snow moon spec §7.3; Task 13) ----------------------------
+
+## `n` finest keys on Kindl whose middles stand in the forest.
+func _forest_keys(n: int, seed: int) -> Array[Vector4i]:
+	return _keys(_kindl_t, n, seed, func(d: Vector3) -> bool: return _kindl_t.in_forest(d, _kindl_t.slope_at(d)))
+
+func test_firs_only_on_kindl_and_only_in_its_forests():
+	var count := 0
+	var varieties := {}
+	for key in _forest_keys(30, 61):
+		var cover := GroundCover.scatter(_kindl_t, key)
+		var centre := Vector3(TerrainChunkData.centre_of(_kindl_t, key))
+		for f: Array in cover.firs:
+			assert_eq(f.size(), 2, "a fir is its transform and its variety")
+			var place: Transform3D = f[0]
+			var variety: int = f[1]
+			assert_between(variety, 0, GroundCover.FIR_VARIETIES - 1)
+			varieties[variety] = true
+			var up := (place.origin + centre).normalized()
+			assert_true(_kindl_t.in_forest(up, _kindl_t.slope_at(up)), "a fir in the forest at %s" % key)
+			assert_lt(place.basis.y.normalized().angle_to(up), deg_to_rad(0.5), "standing upright")
+			var tall := place.basis.y.length()
+			assert_between(tall, GroundCover.FIR_HEIGHT.x - 0.01, GroundCover.FIR_HEIGHT.y + 0.01, "a fir's height")
+			count += 1
+	var per_chunk := float(count) / 30.0
+	var cells := _area_100(_kindl_t) * 100.0 / (GroundCover.FIR_SPACING * GroundCover.FIR_SPACING)
+	gut.p("%d firs over 30 forest chunks, %.1f a chunk (%.1f cells a chunk), varieties %s" % [count, per_chunk, cells, varieties.keys()])
+	assert_gt(per_chunk, cells * 0.3, "a dense forest")
+	assert_lte(per_chunk, cells * 1.3)
+	assert_eq(varieties.size(), GroundCover.FIR_VARIETIES, "every variety grows")
+	for key in _keys(_desert_t, 30, 61, _any):
+		assert_eq(GroundCover.scatter(_desert_t, key).firs.size(), 0, "no firs on a desert")
+	for key in _keys(_rolling_t, 20, 61, _any):
+		assert_eq(GroundCover.scatter(_rolling_t, key).firs.size(), 0, "no firs on a rolling world")
+
+## Firs have rolls of their own: the stones and shards are the same with or without them.
+func test_firs_move_no_stone():
+	for key in _forest_keys(10, 62):
+		var with := GroundCover.scatter(_kindl_t, key)
+		var without := GroundCover.scatter(_kindl_t, key, PackedVector3Array(), false, false)
+		assert_eq(without.firs.size(), 0, "none asked for")
+		assert_eq(with.boulders, without.boulders)
+		assert_eq(with.shards, without.shards)
+		assert_eq(GroundCover.scatter(_kindl_t, key, PackedVector3Array(), true).firs, with.firs, "the collision's firs are the cover's")
+
+func test_finest_chunks_are_solid_round_their_firs():
+	var checked := 0
+	for key in _forest_keys(6, 63):
+		var cover := GroundCover.scatter(_kindl_t, key, PackedVector3Array(), true)
+		if cover.firs.is_empty():
+			continue
+		var c := TerrainChunkData.build(_kindl_t, key, true)
+		var firs := cover.fir_faces()
+		var stones := cover.boulder_faces()
+		assert_gt(firs.size(), 0)
+		assert_eq(c.faces.size(), N * N * 6 + stones.size() + firs.size(), "the ground, its stones and its firs")
+		assert_eq(c.faces.slice(c.faces.size() - firs.size()), firs, "the firs' faces, last")
+		checked += 1
+	assert_gt(checked, 0)
+
+func test_fir_faces_look_out():
+	var checked := 0
+	for key in _forest_keys(4, 64):
+		var cover := GroundCover.scatter(_kindl_t, key)
+		var faces := cover.fir_faces()
+		var per := faces.size() / maxi(cover.firs.size(), 1)
+		assert_eq(per, GroundCover.FIR_HULL_SIDES * 3, "a fir's hull is one cone, a triangle a side: cheap for the physics")
+		for i in cover.firs.size():
+			var place: Transform3D = cover.firs[i][0]
+			var up := place.basis.y.normalized()
+			for k in range(i * per, (i + 1) * per, 3):
+				var a := faces[k]
+				var n := (faces[k + 1] - a).cross(faces[k + 2] - a).normalized()
+				var g := (a + faces[k + 1] + faces[k + 2]) / 3.0
+				var axis := place.origin + up * up.dot(g - place.origin)
+				if absf(n.dot(up)) > 0.99:
+					assert_gt(n.dot(up), 0.0, "a base faces down (Godot's winding)")
+				else:
+					assert_gt(n.dot(axis - g), -1e-3, "a side faces away from the trunk")
+				checked += 1
+	assert_gt(checked, 0)
+
+func test_a_fir_is_fir_green_with_snow_on_its_tiers():
+	var palette: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var fir: Color = palette[&"fir"]
+	var snow: Color = palette[&"fir_snow"]
+	for v in GroundCover.FIR_VARIETIES:
+		var mesh := GroundCover.fir_mesh(palette, v)
+		assert_same(GroundCover.fir_mesh(palette, v), mesh, "built once")
+		var arrays := mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var bases := 0
+		var snowy_up := 0
+		var top := 0.0
+		for i in colours.size():
+			assert_true(colours[i] == fir or colours[i] == snow, "only fir and fir_snow")
+			top = maxf(top, verts[i].y)
+		for i in range(0, verts.size(), 3):
+			if normals[i].y < -0.99:
+				bases += 1
+			if normals[i].y > 0.3 and colours[i] == snow:
+				snowy_up += 1
+		var tiers := GroundCover.FIR_TIERS - 1 + v
+		assert_eq(bases, tiers * GroundCover.FIR_SIDES, "variety %d has %d tiers, each a cone on its base" % [v, tiers])
+		assert_gt(snowy_up, tiers, "snow on the tiers' upward faces")
+		assert_almost_eq(top, 1.0, 1e-4, "a unit tall; the instance scales it")
+	var far := GroundCover.far_fir_mesh(palette)
+	var far_arrays := far.surface_get_arrays(0)
+	var far_colours: PackedColorArray = far_arrays[Mesh.ARRAY_COLOR]
+	assert_eq(far_colours.size(), GroundCover.FAR_FIR_SIDES * 3 * 3, "a six-sided cone: a band and a top")
+	var has := {}
+	for c in far_colours:
+		assert_true(c == fir or c == snow, "only fir and fir_snow")
+		has[c] = true
+	assert_eq(has.size(), 2, "green with a snowy top")

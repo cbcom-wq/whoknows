@@ -38,6 +38,9 @@ func _share(c: Color, from: Color, to: Color) -> float:
 		total += (c[i] - from[i]) / (to[i] - from[i])
 	return total / 3.0
 
+func after_each():
+	BodyLook.set_far_wash(SpacePalette.AMBIENT, 0.0)
+
 func test_no_air_is_todays_space():
 	var m := AirMood.mood(0.0, 0.7, P, S)
 	assert_eq(m.sky_top, SpacePalette.SPACE_SKY_TOP)
@@ -81,6 +84,35 @@ func test_night_is_dark_and_dusk_is_warm():
 	var dusk: Color = AirMood.mood(1.0, 0.02, slate, S).sky_horizon
 	var noon: Color = AirMood.mood(1.0, 1.0, slate, S).sky_horizon
 	assert_gt(dusk.r / dusk.b, noon.r / noon.b, "dusk's horizon is warmer than noon's")
+
+func test_no_air_no_wash():
+	var m := AirMood.mood(0.0, 1.0, P, S)
+	assert_eq(m[&"far_wash"], 0.0)
+	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
+	var far := BodyLook.far_material()
+	assert_eq(far.albedo_color, Color(1, 1, 1))
+	assert_eq(far.emission, Color(0, 0, 0))
+
+func test_thick_air_washes():
+	var m := AirMood.mood(1.0, 1.0, P, S)
+	assert_almost_eq(m[&"far_wash"], AirMood.FAR_WASH, 1e-6)
+	BodyLook.set_far_wash(m[&"fog_colour"], m[&"far_wash"])
+	var far := BodyLook.far_material()
+	var a := AirMood.FAR_WASH
+	assert_true(far.albedo_color.is_equal_approx(Color(1.0 - a, 1.0 - a, 1.0 - a)))
+	var sky: Color = m[&"fog_colour"]
+	assert_true(far.emission.is_equal_approx(Color(sky.r * a, sky.g * a, sky.b * a)))
+	BodyLook.set_far_wash(Color.BLACK, 0.0)
+
+## The wash takes the mood's `fog_colour`, which goes to NIGHT_SKY by night, so a
+## far world seen through night air is washed toward the dark and never glows grey.
+func test_the_wash_takes_the_night_sky():
+	var day := AirMood.mood(1.0, 1.0, P, S)
+	var night := AirMood.mood(1.0, -0.6, P, S)
+	assert_lt((night[&"fog_colour"] as Color).get_luminance(),
+		(day[&"fog_colour"] as Color).get_luminance() * 0.5,
+		"fog_colour darkens by night, and it is the key the wash takes")
+	assert_almost_eq(night[&"far_wash"], day[&"far_wash"], 1e-6)
 
 func test_every_world_palette_has_two_sky_colours():
 	for p in SpacePalette.WORLDS:
@@ -215,3 +247,210 @@ func test_the_haze_never_jumps():
 		assert_lt(absf(d - last), STEP_PER_10M * last, "no step at %.0f m" % a)
 		last = d
 		a += 10.0
+
+## The snow moon spec: on snow the sun never whitens past its colour at 30° up
+## (AirMood.WARM_CAP), so the day stays golden; the day itself, the dusk and the
+## haze still follow the true height of the sun.
+func test_the_sun_stays_golden_on_snow():
+	var high_capped := AirMood.mood(1.0, 0.98, P, S, 0.0, AirMood.WARM_CAP)
+	var at_cap := AirMood.mood(1.0, 0.5, P, S, 0.0, AirMood.WARM_CAP)
+	assert_true(high_capped.sun_colour.is_equal_approx(at_cap.sun_colour), "golden at 0.98 as at 0.5")
+	var high := AirMood.mood(1.0, 0.98, P, S)
+	assert_false(high.sun_colour.is_equal_approx(at_cap.sun_colour), "elsewhere the high sun whitens")
+	var today: Color = (S[&"light"] as Color).lerp(SpacePalette.SUN_LOW, 1.0 * AirMood.SUN_WARMTH * (1.0 - 0.98))
+	assert_true(high.sun_colour.is_equal_approx(today), "and is today's colour")
+	for key in [&"sky_top", &"sky_horizon", &"ground_bottom", &"fog_colour", &"ambient_colour"]:
+		assert_true((high_capped[key] as Color).is_equal_approx(high[key]), "%s by the true sun" % key)
+	for key in [&"fog_density", &"fog_sun_scatter", &"ambient_energy", &"halo_deg", &"far_wash"]:
+		assert_almost_eq(float(high_capped[key]), float(high[key]), 1e-9, "%s by the true sun" % key)
+	assert_eq(high_capped.fog, high.fog)
+	assert_almost_eq(AirMood.WARM_CAP, sin(deg_to_rad(30.0)), 1e-6)
+
+## A world that is SNOW gets the cap from where you are; any other does not.
+func test_a_snow_world_caps_the_suns_warmth():
+	var m := _mood_at(1.0)
+	var where: Whereabouts = m[3]
+	(where.get(&"body") as SystemBody).recipe.archetype = WorldRecipe.Archetype.SNOW
+	var mood: AirMood = m[0]
+	mood.snap()
+	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], SpacePalette.STARS[maxi(SystemRecipe.from_seed(1).star.star_palette, 0)],
+		0.0, AirMood.WARM_CAP, true)
+	assert_true((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "capped on snow")
+	assert_true(mood.last_mood[&"filmic"], "and lit like the concept")
+	(where.get(&"body") as SystemBody).recipe.archetype = WorldRecipe.Archetype.ROLLING
+	mood.snap()
+	assert_false((mood.last_mood.sun_colour as Color).is_equal_approx(want.sun_colour), "not elsewhere")
+	assert_false(mood.last_mood[&"filmic"], "nor lit so")
+
+## Task 11b: Kindl's light is turned toward cream, so its snow is cream and not tan; nowhere else.
+func test_kindls_light_is_cream_not_amber():
+	var plain := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP)
+	var lit := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true)
+	var snow_sun: Color = SpacePalette.SNOW_SUN
+	var plain_c: Color = plain.sun_colour
+	var lit_c: Color = lit.sun_colour
+	assert_gt(lit_c.b - lit_c.r, plain_c.b - plain_c.r, "less amber")
+	assert_lt(absf(lit_c.b - snow_sun.b), absf(plain_c.b - snow_sun.b), "toward the cream")
+
+func test_kindls_air_takes_the_middle_look():
+	var full := AirMood.mood(1.0, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
+	assert_true(full[&"filmic"])
+	assert_almost_eq(full[&"sky_light"], AirMood.LIT_SKY, 1e-6)
+	var thin := AirMood.mood(0.3, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
+	assert_true(thin[&"filmic"])
+	assert_gt(thin[&"sky_light"], 0.0)
+	assert_lt(thin[&"sky_light"], AirMood.LIT_SKY)
+	var none := AirMood.mood(0.0, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
+	assert_false(none[&"filmic"])
+	assert_eq(none[&"sky_light"], 0.0)
+
+func test_other_worlds_keep_todays_look():
+	for a in [0.0, 0.5, 1.0]:
+		var m := AirMood.mood(a, 0.5, P, S)
+		assert_false(m[&"filmic"], "air %.1f" % a)
+		assert_eq(m[&"sky_light"], 0.0, "air %.1f" % a)
+
+## An Environment as flight_test.gd's _set_outside_mood leaves it.
+func _outside_env() -> Environment:
+	var env: Environment = _rig()[0]
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = SpacePalette.AMBIENT
+	env.ambient_light_energy = AirMood.SPACE_AMBIENT_ENERGY
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = AirMood.SPACE_BLOOM
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	return env
+
+func _look(env: Environment) -> Dictionary:
+	var levels := []
+	for i in 7:
+		levels.append(env.get_glow_level(i))
+	return {
+		&"tone": env.tonemap_mode, &"exposure": env.tonemap_exposure, &"white": env.tonemap_white,
+		&"blend": env.glow_blend_mode, &"intensity": env.glow_intensity,
+		&"threshold": env.glow_hdr_threshold, &"levels": levels,
+		&"source": env.ambient_light_source, &"sky": env.ambient_light_sky_contribution,
+	}
+
+func test_apply_writes_the_middle_look_and_takes_it_back():
+	var r := _rig()
+	var env := _outside_env()
+	var mat: ProceduralSkyMaterial = r[1]
+	env.sky = Sky.new()
+	env.sky.sky_material = mat
+	var sun: DirectionalLight3D = r[2]
+	var before := _look(env)
+	var lit := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true)
+	AirMood.apply(lit, env, mat, sun)
+	assert_eq(env.tonemap_mode, Environment.TONE_MAPPER_ACES)
+	assert_almost_eq(env.tonemap_exposure, AirMood.FILMIC_EXPOSURE, 1e-6)
+	assert_almost_eq(env.tonemap_white, AirMood.FILMIC_WHITE, 1e-6)
+	assert_eq(env.glow_blend_mode, Environment.GLOW_BLEND_MODE_ADDITIVE)
+	assert_almost_eq(env.glow_intensity, AirMood.FILMIC_GLOW, 1e-6)
+	assert_almost_eq(env.glow_hdr_threshold, AirMood.FILMIC_THRESHOLD, 1e-6)
+	for i in 7:
+		assert_eq(env.get_glow_level(i), 1.0 if (i + 1) in AirMood.FILMIC_GLOW_LEVELS else 0.0, "level %d" % (i + 1))
+	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
+	assert_almost_eq(env.ambient_light_sky_contribution, lit[&"sky_light"], 1e-6)
+	AirMood.apply(AirMood.mood(0.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true), env, mat, sun)
+	assert_eq(_look(env), before, "every value back to what it was")
+
+func test_apply_writes_the_far_wash():
+	var r := _rig()
+	var m := AirMood.mood(1.0, 1.0, P, S)
+	AirMood.apply(m, r[0], r[1], r[2])
+	var far := BodyLook.far_material()
+	var a := AirMood.FAR_WASH
+	assert_true(far.albedo_color.is_equal_approx(Color(1.0 - a, 1.0 - a, 1.0 - a)))
+	var sky: Color = m[&"fog_colour"]
+	assert_true(far.emission.is_equal_approx(Color(sky.r * a, sky.g * a, sky.b * a)))
+
+
+## Task 11b fix round: from space the snow moon's light is cream too; everywhere else it is today's.
+func test_the_snow_suns_share_fades_with_the_distance_to_a_snow_moon():
+	var system := SystemRecipe.from_seed(1337)
+	var kindl := system.body(&"p3.m1")
+	var dir := Vector3(0.0, 1.0, 0.0)
+	var near := kindl.point.plus(dir * kindl.radius * 3.0)
+	var mid := kindl.point.plus(dir * kindl.radius * 5.0)
+	var far := kindl.point.plus(dir * kindl.radius * 8.5)
+	assert_almost_eq(AirMood.snow_sun_share(system, kindl.point.plus(dir * kindl.radius * 2.0)), AirMood.SNOW_SUN_SHARE, 1e-6)
+	assert_almost_eq(AirMood.snow_sun_share(system, near), AirMood.SNOW_SUN_SHARE * (1.0 - smoothstep(3.0, 8.0, 3.0)), 1e-6)
+	var m := AirMood.snow_sun_share(system, mid)
+	assert_gt(m, 0.0)
+	assert_lt(m, AirMood.SNOW_SUN_SHARE)
+	assert_eq(AirMood.snow_sun_share(system, far), 0.0, "gone by 8 radii")
+	assert_eq(AirMood.snow_sun_share(system, null), 0.0, "no focus")
+
+func test_far_from_any_snow_moon_the_suns_light_is_exactly_todays():
+	var system := SystemRecipe.from_seed(1337)
+	var wadis := system.body(&"p3")
+	var pad := wadis.point.plus(Vector3(0.0, 1.0, 0.0) * (wadis.radius + 5.0))
+	assert_eq(AirMood.snow_sun_share(system, pad), 0.0, "at WADIS's surface")
+	assert_eq(AirMood.snow_sun_share(system, system.star.point), 0.0, "at the star")
+	assert_eq(AirMood.snow_sun_share(system, UniversePoint.at(1000000000, 2000000000, 3000000000)), 0.0, "deep space")
+	var today := AirMood.mood(0.0, 1.0, P, S)
+	var zero := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, 0.0)
+	assert_true((today.sun_colour as Color).is_equal_approx(zero.sun_colour), "zero share is today's colour")
+	var cream := AirMood.mood(0.0, 1.0, P, S, 0.0, INF, false, AirMood.SNOW_SUN_SHARE)
+	assert_false((today.sun_colour as Color).is_equal_approx(cream.sun_colour), "a share turns it")
+
+## Task 15b: Kindl's air reads as air (look D). Only where `lit`; every other world is today's.
+func test_kindls_haze_is_to_its_scale():
+	var plain: float = AirMood.mood(1.0, 1.0, P, S, 500.0).fog_density
+	var lit_high: float = AirMood.mood(1.0, 1.0, P, S, 500.0, AirMood.WARM_CAP, true).fog_density
+	assert_almost_eq(lit_high, plain * AirMood.KINDL_HAZE, 1e-12, "no mist above its top")
+	var top: float = AirMood.mood(1.0, 1.0, P, S, AirMood.KINDL_MIST_TOP, AirMood.WARM_CAP, true).fog_density
+	var plain_top: float = AirMood.mood(1.0, 1.0, P, S, AirMood.KINDL_MIST_TOP).fog_density
+	assert_almost_eq(top, plain_top * AirMood.KINDL_HAZE, 1e-12, "none at the top of the mist")
+	var ground: float = AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true).fog_density
+	var plain_ground: float = AirMood.mood(1.0, 1.0, P, S, 0.0).fog_density
+	assert_almost_eq(ground, plain_ground * AirMood.KINDL_HAZE * (1.0 + AirMood.KINDL_MIST), 1e-12, "the mist at the ground")
+	var mid: float = AirMood.mood(1.0, 1.0, P, S, 60.0, AirMood.WARM_CAP, true).fog_density
+	assert_lt(mid, ground)
+	assert_gt(mid, top)
+
+func test_kindls_sky_stays_lit_past_its_sunset():
+	var lit := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, true)
+	var plain := AirMood.mood(1.0, -0.1, P, S, 0.0, AirMood.WARM_CAP, false)
+	var lt: Color = lit.sky_top
+	var pt: Color = plain.sky_top
+	assert_gt(lt.b, pt.b + 0.02, "bluer")
+	assert_gt(lt.get_luminance(), pt.get_luminance() + 0.01, "brighter")
+	var night_lit := AirMood.mood(1.0, -0.6, P, S, 0.0, AirMood.WARM_CAP, true)
+	var night_plain := AirMood.mood(1.0, -0.6, P, S, 0.0, AirMood.WARM_CAP, false)
+	for m in [night_lit, night_plain]:
+		var c: Color = m.sky_top
+		var n: Color = SpacePalette.NIGHT_SKY
+		assert_lt(absf(c.r - n.r) + absf(c.g - n.g) + absf(c.b - n.b), 0.02, "true night is the night sky")
+
+func test_kindls_shade_is_softer():
+	var m := AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true)
+	assert_almost_eq(m.ambient_energy, AirMood.AMBIENT_IN_AIR * AirMood.KINDL_SOFT_SHADE, 1e-6)
+
+## Today's formulas, written out here so the numbers stay pinned.
+func test_other_worlds_keep_todays_air():
+	for air in [0.0, 0.3, 1.0]:
+		for up in [-0.6, -0.1, 0.1, 0.6, 1.0]:
+			for alt in [0.0, 100.0, 1500.0]:
+				var m := AirMood.mood(air, up, P, S, alt)
+				var why := "air %.1f sun %.1f alt %.0f" % [air, up, alt]
+				var day := smoothstep(-0.10, 0.20, up)
+				var dusk := 1.0 - clampf(absf(up) / 0.25, 0.0, 1.0)
+				var high: Color = SpacePalette.NIGHT_SKY.lerp(P[&"sky_high"], day)
+				var t := smoothstep(0.0, 0.6, air)
+				var want_top: Color = SpacePalette.SPACE_SKY_TOP.lerp(high, t)
+				assert_true((m.sky_top as Color).is_equal_approx(want_top), "sky_top " + why)
+				assert_almost_eq(float(m.fog_density), 0.00004 * sqrt(air) * (1.0 + 3.0 * smoothstep(200.0, 3000.0, alt)), 1e-12, "fog " + why)
+				assert_almost_eq(float(m.ambient_energy), lerpf(0.4, 0.9, t * day), 1e-9, "ambient " + why)
+				assert_almost_eq(float(m.halo_deg), lerpf(1.0, 12.0, air * day), 1e-9, "halo " + why)
+				assert_almost_eq(float(m.fog_sun_scatter), 0.25 * air * day, 1e-9, "scatter " + why)
+
+func test_the_sun_keeps_its_true_day_in_kindls_air():
+	# Just under the horizon and just over it.
+	for up in [-0.1, 0.1]:
+		var lit := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, true)
+		var plain := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, false)
+		assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9, "halo at sun_up %s" % up)
+		assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9, "scatter at sun_up %s" % up)

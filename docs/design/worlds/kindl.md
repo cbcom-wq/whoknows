@@ -1,17 +1,11 @@
 # Kindl — world style sheet
 
 **Status:** Kindl's sheet under the style guide's §8 (owner's call, 2026-12-10: each world has its
-own style). Kindl is **being built on branch `snow-moon`**
+own style). Kindl was built on branch `snow-moon` and merged on 2026-12-11
 (`docs/superpowers/specs/2026-11-29-snow-moon-design.md`, plan
-`docs/superpowers/plans/2026-11-30-kindl.md`). This sheet records what the owner has settled; the
-plan's last task writes the built rules here (the snow, Kindl's light, far worlds through air),
-with what the owner approves from renders.
-**When `snow-moon` merges** (it was branched before the split and writes into the old §3.9 of
-the guide), resolve `docs/design/visual-style.md` by moving its additions, not keeping them in
-§3.9: *The snow* and *Kindl's light* come here; *Far worlds through air* and the owner's
-2026-12-06 rule that distant ground is smooth-shaded on every world go to the guide's §8.2; its
-§7 look-test entry is dropped, since *Tried and rejected* below records it. The snow-moon spec's
-own `§3.9` pointers then mean this sheet or §8.2.
+`docs/superpowers/plans/2026-11-30-kindl.md`). The snow-moon spec's pointers to the guide's `§3.9`
+(*The snow*, *Kindl's light*) mean this sheet; to *Far worlds through air* and distant ground's
+smooth light, the guide's §8.2.
 **Section signs** (§) here are the style guide's (`docs/design/visual-style.md`), unless they name
 another document. The guide's §0 binds here as everywhere.
 
@@ -19,7 +13,7 @@ another document. The guide's §0 binds here as everywhere.
 
 WADIS's Christmas snow moon: a **cozy Christmas snowscape**, storybook more than polar wasteland.
 Warm low sun on soft snow, blue shade, snow falling gently, evergreens dusted with snow. The land
-is faceted and flat-coloured like WADIS's, lit by the **middle look**, which is Kindl's alone.
+is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle look**, which is Kindl's alone.
 
 - **Palettes:** `SpacePalette.WORLDS` entry `snow` (index 9), for everything on Kindl. Every
   colour is the owner's to approve from renders.
@@ -27,7 +21,9 @@ is faceted and flat-coloured like WADIS's, lit by the **middle look**, which is 
   and on every other world and in space, the outside keeps today's look. The cabin keeps its own.
 - **Shaders:** none of its own yet. `ground_ease.gdshader` as every world (§8.2). The Christmas
   towns' window glow, when that design asks for it, is added here and to `WORLD_SHADERS`.
-- **Approvals:** the feel, 2026-11-30 (snow-moon spec §1); the middle look, 2026-12-01.
+- **Approvals:** the feel, 2026-11-30 (snow-moon spec §1); the middle look, 2026-12-01; the ground,
+  colours, night light and middle look as built, Checkpoint B, 2026-12-05; air look D, smooth far
+  ground and the forest bands, Checkpoint C, 2026-12-06; no blowing snow, 2026-12-10.
 
 ## The middle look
 
@@ -41,6 +37,116 @@ four looks, timed at 1280 × 720 on the GTX 960.
 - **Where it switches:** where Kindl's air begins, with the exposure set so mid-tones match on
   both sides.
 
+## The snow
+
+Kindl, WADIS's snow moon (`docs/superpowers/specs/2026-11-29-snow-moon-design.md`, as built). The
+owner approved the ground, the colours, the night light and the middle look at Checkpoint B
+(2026-12-05: "Approve, go on") and the rest at Checkpoint C (2026-12-06, below). Its numbers are
+the builder's, tuned from renders; what the owner decided is a rule.
+
+- **A sixth archetype, `WorldRecipe.Archetype.SNOW`, and a tenth palette, `snow`**
+  (`SpacePalette.SNOW_PALETTE` 9), given only by a design's tweak (`data/systems/kesdra.json`
+  pins Kindl as WADIS's second moon, `p3.m1`); the terrain draw never picks either, so no other
+  seed's world changed. Like the desert, **the ground is one ground:** ranges, valleys, streams,
+  lakes and drifts live only in `WorldTerrain.height_at` and `ground_at`, so the far mesh, the
+  chunks and the cover agree.
+- **The land (the owner's pick at Checkpoint B: "broad and rolling... Bavarian and Swiss Alps").**
+  Radius 7 km. Long winding ranges of peaks about 600 m high with flatter, rolling valley floors
+  between them (about a fifth of the moon), two solitary volcanoes (cones about 640 m high, dark
+  `basalt`, a crater each), 14 lakes and meandering streams, about 14 m wide, that start at a range's
+  foot, and soft drifts on the low ground (60 m apart, up to 9 m). **Water is frozen** (the owner,
+  2026-12-05): a lake or stream is flat `ice`, opaque, no transparency and no specular, drawn
+  as the sea is, and you walk on it. At least 12 flat valley sites for towns, walled by higher ground, by
+  water where they can (the towns design stamps them); the landing ground is one of them, in the
+  afternoon light, by a frozen stream.
+- **The colours** (`SpacePalette.WORLDS`, raw as linear, so the hex looks dimmer than it renders):
+  `ground_low` c8c3bb, creamy snow held well under white so the warm sun reads as snow and not
+  glare; `dust` 8c97b4, the drifts' cool lee faces; `ground_high` b6b5b8, wind-packed;
+  `rock` 4a4a4e only on faces over 60° (35° and 50° turned the mountains brown); `basalt` 1e1e23;
+  `ice` 6f9a9e; `forest` 0e1812 (below); `fir` 1f3a2a and `fir_snow` c8c0b2; `flake` f0ece4,
+  `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
+  `SpacePalette.SNOW_SUN` fff2e2 is the sun's colour there.
+- **The sun stays golden.** On snow `AirMood` holds the sun's colour at what it is 30° up
+  (`WARM_CAP` 0.5) however high it climbs and turns the star's light 85% toward `SNOW_SUN`
+  (`SNOW_SUN_SHARE`), so snow reads cream in the sun, not tan under an amber star. Out in space the share
+  fades with the distance to a snow moon (full within 3 radii, gone by 8), so Kindl from orbit is cream too and
+  every other body keeps the star's own light. Only the colour is held: the day, the dusk, the sky and the haze
+  follow the true sun.
+- **WADIS-shine.** On the night side the planet in the moon's sky lights the ground
+  (`PlanetShine`, a second directional light in `Universe.EXTERIOR_SPACE`, `SKY_MODE_LIGHT_ONLY` so no
+  second sun disc shows, no shadows: one shadowed sun is the budget). It points from the planet's
+  centre, as strong as the planet's lit face, its height and how far the sun is down allow
+  (`SNOW_SHINE` 0.8), and fades out by the edge of the surface's reach so it never lights a far mesh
+  (its mask leaves out `BodyProxy.FAR_VISUAL_LAYER`) or the interior. Its colour is WADIS's ground,
+  desaturated to 20% and turned 90% toward the moon's cool `dust`, so WADIS reads as dim moonlight on
+  snow and not a red lamp (the first build, a rust-brown night, was not what the owner had liked).
+  `planet_shine.gd` is held to the palette (§5).
+- **Ground cover** (`GroundCover`, `CoverField`; boulders as on every world): 70% of the stones are capped
+  with snow (`CAP_SHARE`), a cap mesh in the snow colour drawn with the stone's own transform (a capped
+  stone turns only about the up, `SNOW_TILT` 10°, so the cap lies on its top); ice shards stand in clumps where
+  the desert has grass (`RockMesh`'s shard, 0.3-1.2 m, tinted `grass`); stones gather at a range's foot;
+  none on ice.
+- **Firs and forests.** A fir is a chunky low-poly evergreen built from the idea of the oasis's palms: a
+  short trunk and three to five stacked tiers of cones, each tier's upper half in `fir_snow` (4-9 m
+  tall, a tree about every 6.5 m inside a forest). Forests have a noise of their own, about a third
+  of the moon, thicker on the ranges' lower slopes than on the valley floors, up to a ragged treeline
+  350 m over the valley floors, on slopes under 35°, never on rock, ice, a stream's banks, a lake's shore,
+  a town site or a stamp. Open snowfields stay between them. **Three distances:** full firs to 220 m
+  (each tier a cone; near you a collider, a 5-sided cone hull as wide as the lowest tier; shadows to
+  80 m), one cone each to about 1.25 km, and beyond that the ground itself takes the `forest`
+  colour. The 80 fps floor set those reaches (the range route reads 81-85 fps).
+- **Forests from afar are dark bands** (the owner at Checkpoint C, 2026-12-06: "keep as is"). Far chunks and the far
+  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 0e1812 (near the
+  firs' green-black), on the ranges' lower slopes where conifers stand below the snow in the Alps
+  (80% forest 50-100 m up a range, half at 200-250 m, a tenth on the valley floors, none over the
+  treeline). One switch at about 2 km (`WorldTerrain.FOREST_AFAR_QUAD` (45, 85) m quads: a half-mix between
+  two depths drew a third look), where the firs' forest ground and the far blend agree; ice, rock and
+  stamps are never tinted. The first build, a sage camouflage over the whole moon from orbit, was dull.
+- **Weather.** No blowing snow: it was built (`BlowingSand`'s streaks in a snow `streak`, Task 14) and
+  removed at the owner's word on 2026-12-10, "just lines moving by does not look good and there's too
+  much between that and the falling snow from the sky". `BlowingSand` blows on dunes only, and the
+  snow palette has no `streak`.
+  **Falling snow** (`FallingSnow`) is 400 flakes (`FALL_AMOUNT`: the plan said 160, and 160 looked empty), 4-6.5 cm,
+  falling 0.6-1.2 m/s in a box (30 x 20 x 30 m) stood to the local up round the eye, in the `flake` colour, billboard
+  quads and no shader, from air 0.3, thinning out between 30 and 60 m over the ground, faded
+  within 7 m of the eye, none under a roof. It is in `Universe.EXTERIOR_SPACE` with local coordinates, never
+  `HOLDS_SHIFT`, and never shows in the cabin. **The owner will tune the flakes' density and colour in a
+  separate session**; they are hard to see against the snow in stills.
+- **Checkpoint C (2026-12-06), what the owner decided:** Kindl's air, look D (*Kindl's light*, below); distant
+  ground smooth-lit on every world design from now on (the guide's §8.2); forests from
+  afar as dark bands (above). The stripes seen over a range under a low sun were the far slopes' flat
+  facets, not shadows; smooth lighting fixed them. The dotted column sometimes seen through WADIS's
+  disc from Kindl is the system's asteroid belt edge-on, not a bug.
+
+## Kindl's light
+
+The *middle* look (above; the snow moon spec §7.6), written by `AirMood` into the outside's
+`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world, and
+space, keep today's look to the bit**, and the interior's camera keeps its own environment.
+
+- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, blended in with the air as the sky is, so shade
+  takes the sky's colour: blue on snow, warm where the sky is warm); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
+  lamps roll off and do not clip); HDR bloom, added over a threshold of 1.0 at levels 1-5 (`FILMIC_GLOW` 0.35),
+  so only true lights bloom. Tone mapping cannot blend, so it flips where Kindl's air begins (air 0.001, about 1 km
+  up), with the exposure chosen so mid-tones match across the switch (the pad's render is pixel-identical).
+- **Look D: the air reads as air** (the owner, 2026-12-06, after playing Kindl airless: "not a huge
+  difference but an improvement; we can think about other options later"). Kindl is small, so its air is
+  thin to the eye and its horizon dips about 34° at the top of the air; these bring back what the size takes away:
+  - **Haze to Kindl's scale:** `KINDL_HAZE` 10, ten times a big world's fog density per metre, so far
+    hills fade.
+  - **A low mist:** `KINDL_MIST` 2.5, a further 2.5 times as thick near the ground, thinning smoothly to nothing
+    by `KINDL_MIST_TOP` 120 m, so valleys and lakes sit in a soft band.
+  - **A twilight sky:** the air overhead stays sunlit after the sun has left your horizon. The sky's
+    day starts `TWILIGHT_DIP` 0.29 earlier (in sun elevation, sine) and ends `TWILIGHT_LATE` 0.15 later, and its dusk warmth
+    is centred half a dip below the horizon, `TWILIGHT_DUSK_BAND` 0.55 wide. Only the sky's colours, ambient and
+    sky light use it: the sun's own halo and its scatter in the haze keep the true day.
+  - **Soft shade:** `KINDL_SOFT_SHADE` 1.8, the sky lights the shade 1.8 times as strongly, so shadows on snow stay
+    blue and open, not black.
+- **Volumetric fog was tried and dropped:** murky, and dearer. The haze is the plain exponential fog.
+- **What the towns take later:** the middle look's practical lights (rooms lit behind windows, pools of
+  light under lamps, shop spill lights, coloured bulbs). A window shader would be a new exterior shader
+  (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
+
 ## Tried and rejected
 
 - **The full look** (middle plus textures, SSAO, volumetric fog, soft sun shadows, MSAA 2x). The
@@ -49,3 +155,14 @@ four looks, timed at 1280 × 720 on the GTX 960.
   frame-budget pass frees the time, textures come first (1.6 ms), only on the owner's word.
 - **Lean** (middle plus textures, very low SSAO, volumetric fog): 98 fps on the bare street; not
   chosen.
+- **Checkpoint C, 2026-12-06: what the air spike tried** (A, today's air, against D):
+  - **Look D chosen** (haze at Kindl's scale, a low mist, a twilight sky, soft shade; *Kindl's light*):
+    "not a huge difference but an improvement; we can think about other options later".
+  - **E, volumetric fog, dropped:** murky.
+  - **Flat-shaded far ground dropped, on every world:** the stripes were the far slopes' long thin facets flipping
+    lit and unlit under a low sun (not shadow settings); the owner: "we don't want faceted, prefer smooth; that
+    should be kept for all designs going forward". Distant ground is smooth-lit (the guide's §8.2); near ground keeps its facets.
+  - **A forest that read as sage camouflage from orbit, dropped:** forests are dark bands on the ranges' lower
+    slopes (*The snow*); the owner: "keep as is".
+  - **Left for a later session:** the falling snow's density and flake colour (400 flakes today).
+- **The look test's lessons** (for the towns): a light-pool decal needs `normal_fade` or it glows on posts and walls; saturated bulbs wash to white under filmic tone, so keep their energy near 1.5; metal reflects the sky, so keep iron rough and barely metallic; keep ground roughness near 0.95 against glare; planar-UV textures cost about a third less than triplanar.

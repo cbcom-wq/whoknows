@@ -68,3 +68,26 @@ func test_ignores_fog_and_adds_light():
 	var m := _glow.material_override as StandardMaterial3D
 	assert_true(m.disable_fog)
 	assert_eq(m.blend_mode, BaseMaterial3D.BLEND_MODE_ADD)
+
+## Task 11b: a snow world's glow fades out in steps the eye sees as even: no row of its alpha
+## falls by more than a fifth of the brightness it shows (alpha^(1/2.2) on the display), so
+## its edge is not the hard milky disc the three-row fade drew over a dark sky.
+func test_a_snow_worlds_glow_has_no_hard_edge():
+	var body := SystemBody.new()
+	body.radius = 7000.0
+	body.recipe = WorldRecipe.new()
+	body.recipe.radius_m = 7000.0
+	body.recipe.atmosphere = WorldRecipe.Atmosphere.THICK
+	body.recipe.archetype = WorldRecipe.Archetype.SNOW
+	body.recipe.palette = SpacePalette.SNOW_PALETTE
+	var snow := LimbGlow.new()
+	snow.setup(body)
+	add_child_autofree(snow)
+	var alpha: Array[float] = snow._row_alpha
+	assert_eq(alpha[alpha.size() - 1], 0.0, "ends at nothing")
+	for i in range(1, alpha.size()):
+		var shown_before := pow(alpha[i - 1] * LimbGlow.SOFT_ALPHA, 1.0 / 2.2)
+		var shown := pow(alpha[i] * LimbGlow.SOFT_ALPHA, 1.0 / 2.2)
+		assert_lt(shown_before - shown, 0.2, "row %d" % i)
+	var plain: Array[float] = _glow._row_alpha
+	assert_eq(plain, LimbGlow.ROW_ALPHA, "other worlds keep today's three rows")

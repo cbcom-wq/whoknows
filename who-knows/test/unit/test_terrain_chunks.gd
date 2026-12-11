@@ -331,6 +331,328 @@ func test_a_skirt_eases_with_its_edge_vertex():
 	var from_q2 := c.coarse[ground + 2] - c.positions[ground + 2]
 	assert_almost_eq(from_q2, from_q, Vector3.ONE * 1e-4)
 
+# --- smooth light on a snow world's far slopes (Task 15c) ---------------------------
+
+var _kindl_recipe: WorldRecipe
+
+## Kindl (1337's p3.m1), the snow moon.
+func _kindl() -> WorldTerrain:
+	if _kindl_recipe == null:
+		_kindl_recipe = SystemRecipe.from_seed(1337).body(&"p3.m1").recipe
+	return WorldTerrain.new(_kindl_recipe)
+
+## A direction high on one of `t`'s ranges, where the slopes are steep: the first
+## of a seeded walk whose range mask is over 0.6.
+func _on_a_range(t: WorldTerrain) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for k in 100000:
+		var d := WorldTerrain._direction(rng)
+		if t.range_at(d) > 0.6:
+			return d
+	return Vector3.ZERO
+
+## The ground of `t` at direction `x`, at the detail `q`, from the world's centre.
+func _ground_at(t: WorldTerrain, x: Vector3, q: float) -> Vector3:
+	var u := x.normalized()
+	return u * (t.radius + t.height_at(u, q))
+
+## The ground's own normal at `d` on `t` at the detail `q`: across `q` metres
+## either way east-west and north-south, outward.
+func _height_field_normal(t: WorldTerrain, d: Vector3, q: float) -> Vector3:
+	var up := d.normalized()
+	var east := Vector3.UP.cross(up).normalized()
+	var north := up.cross(east).normalized()
+	var a := q / t.radius
+	var n := (_ground_at(t, up + east * a, q) - _ground_at(t, up - east * a, q)).cross(
+		_ground_at(t, up + north * a, q) - _ground_at(t, up - north * a, q)).normalized()
+	return n if n.dot(up) > 0.0 else -n
+
+## Each drawn ground vertex of `c`'s index in its grid.
+func _grid_index_of_vertices(c: TerrainChunkData) -> PackedInt32Array:
+	var at := {}
+	for k in c.grid.size():
+		at[c.grid[k]] = k
+	var out := PackedInt32Array()
+	for v in N * N * 6:
+		out.append(at[c.positions[v]])
+	return out
+
+## On a snow world a chunk whose quads are SMOOTH_FROM_QUAD or more is lit by
+## the ground's own normal at each grid point, so a low sun falls off across a
+## slope instead of flipping facet by facet (the stripes); where no forest ground
+## is drawn (quads under FOREST_GROUND_QUAD) its colours stay one a triangle.
+func test_a_snow_worlds_far_chunks_are_lit_by_the_grounds_own_normal():
+	var t := _kindl()
+	var d := _on_a_range(t)
+	assert_ne(d, Vector3.ZERO, "a range on Kindl")
+	for depth in [3, 4, 5]:
+		var q := TerrainChunkData.quad_m_of(t, depth)
+		assert_gte(q, TerrainChunkData.SMOOTH_FROM_QUAD, "depth %d is far" % depth)
+		var c := TerrainChunkData.build(t, CubeSphere.key_for(d, depth))
+		assert_eq(c.grid_normals.size(), c.grid.size(), "depth %d: a normal a grid point" % depth)
+		var index := _grid_index_of_vertices(c)
+		var smooth := 0
+		for tri in N * N * 2:
+			var v := tri * 3
+			for corner in 3:
+				assert_eq(c.normals[v + corner], c.grid_normals[index[v + corner]])
+			if c.normals[v] != c.normals[v + 1] or c.normals[v] != c.normals[v + 2]:
+				smooth += 1
+			if q < WorldTerrain.FOREST_GROUND_QUAD:
+				assert_eq(c.colours[v], c.colours[v + 1], "one colour a triangle")
+				assert_eq(c.colours[v], c.colours[v + 2], "one colour a triangle")
+		assert_eq(smooth, N * N * 2, "depth %d: every triangle's light varies across it" % depth)
+		var worst := 0.0
+		var sum := 0.0
+		for k in c.grid.size():
+			var want := _height_field_normal(t, c.grid[k] + Vector3(c.centre), q)
+			var off := rad_to_deg(c.grid_normals[k].angle_to(want))
+			worst = maxf(worst, off)
+			sum += off
+		gut.p("depth %d (%.1f m quads): grid normals %.2f deg from the height field's on average, %.2f at worst" % [
+			depth, q, sum / c.grid.size(), worst])
+		# Two estimates of one slope, across the lattice's axes and its spans and
+		# across east and north a quad either way: on a steep range they part by a
+		# few degrees where the ground turns within a quad (about 6 at worst).
+		assert_lt(sum / c.grid.size(), 2.5, "depth %d: the ground's own normal" % depth)
+		assert_lt(worst, 8.0, "depth %d: the ground's own normal" % depth)
+
+## The near ground keeps its chunky facets (docs/design/visual-style.md): a snow
+## world's chunks with smaller quads, and every chunk of every other world, are
+## flat-shaded, one normal a triangle.
+func test_near_chunks_and_other_worlds_stay_faceted():
+	var kindl := _kindl()
+	var on_kindl := _on_a_range(kindl)
+	var wadis := WorldTerrain.new(_wadis())
+	var ridged := WorldTerrain.new(WorldRecipe.from_seed(_seed_of(WorldRecipe.Archetype.RIDGED)))
+	var cases := [[kindl, on_kindl, 6], [kindl, on_kindl, CubeSphere.depth_for(kindl.radius)],
+		[wadis, _dir(), 3], [wadis, _dir(), 5], [ridged, _dir(), 3]]
+	for each: Array in cases:
+		var t: WorldTerrain = each[0]
+		var c := TerrainChunkData.build(t, CubeSphere.key_for(each[1], each[2]))
+		assert_eq(c.grid_normals.size(), 0, "depth %d: flat-shaded" % each[2])
+		for v in range(0, N * N * 6, 3):
+			assert_eq(c.normals[v], c.normals[v + 1])
+			assert_eq(c.normals[v], c.normals[v + 2])
+
+## On a snow world a far chunk (quads FOREST_GROUND_QUAD or more, lit smoothly)
+## blends its forest into the ground round it per vertex (WorldTerrain.forest_share
+## at each grid point), so the GPU draws a soft edge, not a triangle's hard one: at
+## a forest's edge a triangle's three colours differ, and a vertex wholly in the
+## forest is the forest's colour. The near chunks (smaller quads) keep one colour
+## a triangle (docs/design/visual-style.md), and so does every chunk of every
+## other world.
+func test_a_snow_worlds_far_chunks_blend_their_forests_per_vertex():
+	var t := _kindl()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 37
+	var q3 := TerrainChunkData.quad_m_of(t, 3)
+	var edge := Vector3.ZERO
+	for k in 100000:
+		var d := WorldTerrain._direction(rng)
+		var s := t.forest_share(d, 0.0, q3)
+		if s > 0.3 and s < 0.7:
+			edge = d
+			break
+	assert_ne(edge, Vector3.ZERO, "a forest's edge on Kindl")
+	var forest: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"forest"]
+	var forest_shades: Array[Color] = []
+	for shade in SpacePalette.SHADES.size():
+		forest_shades.append(SpacePalette.shade(forest, shade))
+	for depth in [2, 3, 4]:
+		var c := TerrainChunkData.build(t, CubeSphere.key_for(edge, depth))
+		assert_gte(c.quad_m, WorldTerrain.FOREST_GROUND_QUAD)
+		var blended := 0
+		var whole := 0
+		for v in range(0, N * N * 6, 3):
+			if c.colours[v] != c.colours[v + 1] or c.colours[v] != c.colours[v + 2]:
+				blended += 1
+		for k in N * N * 6:
+			if forest_shades.has(c.colours[k]):
+				whole += 1
+		gut.p("depth %d: %d of %d triangles blend, %d vertices wholly forest" % [depth, blended, N * N * 2, whole])
+		assert_gt(blended, 0, "depth %d: a soft edge" % depth)
+		assert_gt(whole, 0, "depth %d: the forest's own colour inside it" % depth)
+	# Near chunks and other worlds: one colour a triangle.
+	var wadis := WorldTerrain.new(_wadis())
+	for each: Array in [[t, edge, 5], [t, edge, 6], [t, edge, CubeSphere.depth_for(t.radius)],
+			[wadis, _dir(), 3], [wadis, _dir(), 5]]:
+		var w: WorldTerrain = each[0]
+		var c := TerrainChunkData.build(w, CubeSphere.key_for(each[1], each[2]))
+		for v in range(0, N * N * 6, 3):
+			assert_eq(c.colours[v], c.colours[v + 1], "depth %d: one colour a triangle" % each[2])
+			assert_eq(c.colours[v], c.colours[v + 2], "depth %d: one colour a triangle" % each[2])
+
+## Where the firs hand over to the forest ground (depth 4, Task 15d fix round 1)
+## a chunk's per-vertex forest is the firs' own decision at its grid points:
+## whole at a grid point where ground_at, at the chunk's detail and the slope the
+## chunk lights it by, says forest; none where it says a ground a forest stands on
+## (snow, packed snow, dust). So the per-vertex sampling cannot drift from it.
+func test_a_depth_4_chunks_forest_is_the_firs_decision_at_its_grid_points():
+	var t := _kindl()
+	var depth := CubeSphere.depth_for(t.radius)
+	while depth > 0 and TerrainChunkData.quad_m_of(t, depth) < WorldTerrain.FOREST_GROUND_QUAD:
+		depth -= 1
+	var q4 := TerrainChunkData.quad_m_of(t, depth)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var forest := 0
+	var open := 0
+	var bare := {&"ice": 0, &"rock": 0, &"basalt": 0}
+	# Six chunks centred on firs, then two on ice and two on rock, which the forest never covers.
+	var wanted := {&"forest": 6, &"ice": 2, &"rock": 2}
+	var tries := 0
+	while wanted.values().max() > 0 and tries < 200000:
+		tries += 1
+		var d := WorldTerrain._direction(rng)
+		var kind := &"forest" if t.in_forest(d, t.slope_at(d)) else t.ground_at(d, t.slope_at(d), q4)
+		if int(wanted.get(kind, 0)) <= 0:
+			continue
+		wanted[kind] -= 1
+		var key := CubeSphere.key_for(d, depth)
+		var c := TerrainChunkData.build(t, key)
+		assert_eq(c._forest_shares.size(), c.grid.size(), "a share a grid point")
+		for j in N + 1:
+			for i in N + 1:
+				var k := j * (N + 1) + i
+				var at := TerrainChunkData.corner_dir(key, i, j)
+				var ground := t.ground_at(at, c.grid_normals[k].angle_to(at), q4)
+				var share := c._forest_shares[k]
+				if ground == &"forest":
+					forest += 1
+					assert_eq(share, 1.0, "forest at grid point %d of %s" % [k, key])
+				elif ground in [&"ground_low", &"ground_high", &"dust"]:
+					open += 1
+					assert_eq(share, 0.0, "open at grid point %d of %s" % [k, key])
+				elif bare.has(ground):
+					# Ice, rock and a cone come before the forest in ground_at (and a far chunk never
+					# tints them: test_far_chunks_never_tint_ice_or_rock_with_forest). The share is
+					# still the firs' decision there: never on rock (steeper than FOREST_SLOPE) or a
+					# cone; on a coarse chunk's widened ice (SNOW_ICE_WIDEN) it may be whole.
+					bare[ground] += 1
+					var near := t._forest(at.normalized(), c.grid_normals[k].angle_to(at), q4)
+					assert_eq(share, 1.0 if near else 0.0, "%s at grid point %d of %s" % [ground, k, key])
+					if ground != &"ice":
+						assert_eq(share, 0.0, "no forest on %s at grid point %d of %s" % [ground, k, key])
+	gut.p("depth %d: %d grid points forest, %d open, %s bare, all as ground_at" % [depth, forest, open, bare])
+	assert_eq(wanted.values().max(), 0, "chunks found on firs, ice and rock")
+	assert_gt(forest, 50)
+	assert_gt(open, 50)
+	assert_gt(bare[&"ice"], 0, "ice points")
+	assert_gt(bare[&"rock"], 0, "rock points")
+
+## A far chunk never tints ice, rock or a cone's basalt with its forest (Task 15d
+## fix round 1): as ground_at puts them before the forest, a triangle of one of
+## them is that colour at all three corners, whatever the forest's share at them.
+## Over far chunks by Kindl's forests.
+func test_far_chunks_never_tint_ice_or_rock_with_forest():
+	var t := _kindl()
+	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var kept: Array[Color] = []
+	for key: StringName in [&"ice", &"rock", &"basalt"]:
+		for shade in SpacePalette.SHADES.size():
+			kept.append(SpacePalette.shade(p[key], shade))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 43
+	var by_forest := 0
+	var tinted := 0
+	var chunks := 0
+	var tries := 0
+	while chunks < 40 and tries < 4000:
+		tries += 1
+		var d := WorldTerrain._direction(rng)
+		if t.forest_share(d, 0.0, TerrainChunkData.quad_m_of(t, 3)) <= 0.0:
+			continue
+		chunks += 1
+		for depth in [2, 3]:
+			var c := TerrainChunkData.build(t, CubeSphere.key_for(d, depth))
+			var index := _grid_index_of_vertices(c)
+			for v in range(0, N * N * 6, 3):
+				if not (kept.has(c.colours[v]) or kept.has(c.colours[v + 1]) or kept.has(c.colours[v + 2])):
+					continue
+				if c._forest_shares[index[v]] + c._forest_shares[index[v + 1]] + c._forest_shares[index[v + 2]] > 0.0:
+					by_forest += 1
+				if c.colours[v] != c.colours[v + 1] or c.colours[v] != c.colours[v + 2]:
+					tinted += 1
+	gut.p("%d chunks: %d ice, rock or basalt triangles with a corner in forest, %d tinted" % [chunks, by_forest, tinted])
+	assert_gt(by_forest, 0, "ice or rock by a forest to look at")
+	assert_eq(tinted, 0, "ice and rock keep their own colour")
+
+## Two neighbours lit smoothly light their shared edge alike: no seam between them.
+func test_smooth_neighbours_light_their_shared_edge_alike():
+	var t := _kindl()
+	var k := CubeSphere.key_for(_on_a_range(t), 4)
+	var right := Vector4i(k.x, k.y, k.z + 1, k.w) if k.z + 1 < (1 << k.y) else Vector4i(k.x, k.y, k.z - 1, k.w)
+	var a := TerrainChunkData.build(t, k)
+	var b := TerrainChunkData.build(t, right)
+	var ia := N if right.z > k.z else 0
+	assert_eq(a.grid_normals.size(), a.grid.size())
+	assert_eq(b.grid_normals.size(), b.grid.size())
+	for j in N + 1:
+		var na := a.grid_normals[j * (N + 1) + ia]
+		var nb := b.grid_normals[j * (N + 1) + N - ia]
+		assert_lt(na.angle_to(nb), 1e-4, "row %d" % j)
+
+## The barycentric weights of `p` in triangle a b c.
+func _barycentric(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var v0 := b - a
+	var v1 := c - a
+	var v2 := p - a
+	var d00 := v0.dot(v0)
+	var d01 := v0.dot(v1)
+	var d11 := v1.dot(v1)
+	var d20 := v2.dot(v0)
+	var d21 := v2.dot(v1)
+	var den := d00 * d11 - d01 * d01
+	var wb := (d11 * d20 - d01 * d21) / den
+	var wc := (d00 * d21 - d01 * d20) / den
+	return Vector3(1.0 - wb - wc, wb, wc)
+
+## Where the parent is lit smoothly, a child eases from the light the parent
+## draws where each vertex lies (the parent's vertex normals across its triangle,
+## as the GPU blends them), so there is no pop where depths meet: for a child lit
+## smoothly too (depth 5 from 4) and for a flat-shaded one (depth 6 from 5).
+func test_a_smooth_parent_lights_its_childs_ease():
+	var t := _kindl()
+	var d := _on_a_range(t)
+	var half := N / 2
+	for depth in [5, 6]:
+		var parent_key := CubeSphere.key_for(d, depth - 1)
+		var parent := TerrainChunkData.build(t, parent_key)
+		assert_gt(parent.grid_normals.size(), 0, "the parent is lit smoothly")
+		var worst := 0.0
+		for child_key in CubeSphere.children(parent_key):
+			var c := TerrainChunkData.build(t, child_key)
+			assert_eq(c.ease_normal.size(), c.positions.size() * 3)
+			var ox := (child_key.z & 1) * half
+			var oy := (child_key.w & 1) * half
+			for j in N:
+				for i in N:
+					for tri in 2:
+						# Which of the parent's triangles this one lies in (as test_ease_normal_is_the_parents_normal).
+						var a := ((i & 1) + (2.0 / 3.0 if tri == 0 else 1.0 / 3.0)) * 0.5
+						var b := ((j & 1) + (1.0 / 3.0 if tri == 0 else 2.0 / 3.0)) * 0.5
+						var pv := (((oy + (j >> 1)) * N + ox + (i >> 1)) * 2 + (0 if a >= b else 1)) * 3
+						var v := ((j * N + i) * 2 + tri) * 3
+						for corner in 3:
+							var at := c.coarse[v + corner] + Vector3(c.centre - parent.centre)
+							var w := _barycentric(at, parent.positions[pv], parent.positions[pv + 1], parent.positions[pv + 2])
+							var want := (parent.normals[pv] * w.x + parent.normals[pv + 1] * w.y
+								+ parent.normals[pv + 2] * w.z).normalized()
+							var e := (v + corner) * 3
+							var got := Vector3(c.ease_normal[e], c.ease_normal[e + 1], c.ease_normal[e + 2])
+							worst = maxf(worst, got.angle_to(want))
+		gut.p("depth %d: ease normals at most %.5f deg from the parent's drawn light" % [depth, rad_to_deg(worst)])
+		assert_lt(rad_to_deg(worst), 0.05, "depth %d: eases from the parent's light" % depth)
+
+## A smooth chunk with nothing to ease (a root) eases to its own light.
+func test_a_smooth_root_eases_to_its_own_light():
+	var c := TerrainChunkData.build(_kindl(), Vector4i(2, 0, 0, 0))
+	assert_eq(c.grid_normals.size(), c.grid.size())
+	for v in c.normals.size():
+		assert_eq(Vector3(c.ease_normal[v * 3], c.ease_normal[v * 3 + 1], c.ease_normal[v * 3 + 2]), c.normals[v])
+
 # --- the sea (the wadis land spec §7.2) ------------------------------------------
 
 ## The chunk at `depth` where the first shore site's land meets the water: the

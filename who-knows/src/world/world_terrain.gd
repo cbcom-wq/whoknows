@@ -23,7 +23,10 @@ extends RefCounted
 ## canyons cut into that; and that old ground only within its kept discs, to
 ## the bit: where a design changed the radius, the ground of the world as the
 ## seed rolled its size, the same metres east and north of the disc's place
-## (ground_dir; the smaller WADIS spec §5, §9).
+## (ground_dir; the smaller WADIS spec §5, §9). A snow world (SNOW, the snow moon
+## spec §7.1) is its own shape too: broad winding ranges over rolling valley
+## floors at the radius, frozen streams strung with lakes, lakes of their own and
+## two lone volcanoes (lakes(), volcanoes(), water_level).
 
 ## Continents: this many across the unit sphere.
 const CONTINENT_SCALE := 1.4
@@ -139,6 +142,204 @@ const TOWER_FACE_CELLS := 1000.0
 const _CREST := 1.0 - DUNE_LEE
 const _UP := 1.0 / _CREST
 const _DOWN := -1.0 / DUNE_LEE
+
+# Snow (SNOW; the snow moon spec §7.1, revised at Checkpoint B): the alpine
+# concept's ground (docs/concepts/kindl-ranges): broad ranges winding round the
+# moon along a noise's zero lines, rolling valley floors between them, frozen
+# streams on the valley floors strung with lakes, lakes of their own and two lone
+# volcanoes, picked by seed. Its heights run up from the valley floors at about
+# the radius to its relief (the design's `relief`), not half of it either way.
+# Every value a starting one, from the concept, its widths there in noise units
+# here in metres; every noise on a sub-seed of its own, so no other world's
+# ground changes.
+
+## The ranges' mask (range_at): 1 - smoothstep(0, SNOW_RANGE_WIDTH, |n|) of an
+## fBm noise SNOW_RANGE_WAVE metres across, its domain warped SNOW_RANGE_WARP
+## metres by a noise SNOW_RANGE_WARP_WAVE across: so ranges follow the noise's
+## zero lines round the moon and the valley floors (mask 0) fill the rest.
+const SNOW_RANGE_WAVE := 5600.0
+const SNOW_RANGE_OCTAVES := 2
+const SNOW_RANGE_WIDTH := 0.46
+const SNOW_RANGE_WARP := 600.0
+const SNOW_RANGE_WARP_WAVE := 3000.0
+## A range's height: the relief times vary times the mask to SNOW_RISE times
+## (0.5 + 0.5 ridge^2), with ridge 1 - |n| of an fBm noise SNOW_PEAK_WAVE
+## metres across (peaks and saddles along a chain, cirques between) and vary
+## SNOW_VARY.x + SNOW_VARY.y n of a noise SNOW_VARY_WAVE across, at most 1: about
+## 0.62 to 1.0 (this noise's tenth to ninetieth percentile is -0.39 to 0.39; the
+## concept's 0.62 + 0.38 n held its peaks under 450 m here).
+const SNOW_RISE := 1.3
+const SNOW_PEAK_WAVE := 950.0
+const SNOW_PEAK_OCTAVES := 4
+const SNOW_VARY := Vector2(0.81, 0.38)
+const SNOW_VARY_WAVE := 2200.0
+## The ridge noise's median rise per metre along the ground (measured over
+## 20,000 points on Kindl): on a coarse chunk its crease at 0 is its mean over the quad,
+## |n| eased over the n a quad spans at that rise.
+const SNOW_PEAK_GRADIENT := 0.00188
+## Rolling valley floors: hills SNOW_HILL metres either way in swells
+## SNOW_HILL_WAVE across, fading up the ranges (times 1 - the mask), and
+## hummocks SNOW_HUMMOCK either way SNOW_HUMMOCK_WAVE across everywhere; both
+## flattened on a stream's flood plain.
+const SNOW_HILL := 14.0
+const SNOW_HILL_WAVE := 520.0
+const SNOW_HILL_OCTAVES := 3
+const SNOW_HUMMOCK := 3.0
+const SNOW_HUMMOCK_WAVE := 160.0
+const SNOW_HUMMOCK_OCTAVES := 2
+## Drifts on the low ground: soft rounded swells SNOW_DRIFT_WAVE metres apart,
+## up to SNOW_DRIFT_HEIGHT high, laid across the dunes' wind (_phase), never a
+## crest; fading up the ranges and on the flood plains.
+const SNOW_DRIFT_WAVE := 60.0
+const SNOW_DRIFT_HEIGHT := 9.0
+## The dust of the drifts' lee faces is left out of a coarse chunk whose SNOW_BAND_QUADS quads
+## are wider than a lee face (BAND_QUADS is 2): bands two or three quads wide drew as ragged
+## fans of stripes on lit slopes at the coarse chunks' detail (Task 11b).
+const SNOW_BAND_QUADS := 6.0
+## Streams: the zero line of an fBm noise SNOW_STREAM_WAVE metres across, its
+## domain warped SNOW_STREAM_WARP metres by a noise SNOW_STREAM_WARP_WAVE across
+## so they meander. Only on the valley floors (fading out as the mask rises over
+## SNOW_STREAM_VALLEY) and where a gate noise SNOW_GATE_WAVE across rises over
+## SNOW_GATE, so some valleys have one and some do not; a stream runs where both
+## leave more than SNOW_STREAM_ON of it.
+const SNOW_STREAM_WAVE := 4200.0
+const SNOW_STREAM_OCTAVES := 3
+const SNOW_STREAM_WARP := 320.0
+const SNOW_STREAM_WARP_WAVE := 1100.0
+const SNOW_STREAM_VALLEY := Vector2(0.03, 0.2)
+const SNOW_GATE_WAVE := 3500.0
+const SNOW_GATE := Vector2(-0.3, -0.08)
+const SNOW_STREAM_ON := Vector2(0.25, 0.8)
+## A stream's channel: flat ice SNOW_STREAM_HALF metres either side of its line,
+## its banks easing up over SNOW_STREAM_BANK, at SNOW_WATER under the valley
+## floors' datum (the radius). Where a lake noise SNOW_STRING_WAVE across rises
+## over SNOW_STRING, it widens into a lake strung on it, up to SNOW_STRING_HALF
+## either side with banks SNOW_STRING_BANK. The ice is drawn only where its half
+## width is over SNOW_ICE_LEAST (a stream's fading ends carve but are not ice).
+## SNOW_STRING is lower than the concept's 0.32 to 0.7: this noise spreads less,
+## and the owner asked for more lakes (0.8% of Kindl ice, the concept's 1.2%).
+const SNOW_STREAM_HALF := 7.0
+const SNOW_STREAM_BANK := 25.0
+const SNOW_WATER := -3.0
+const SNOW_STRING_WAVE := 1400.0
+const SNOW_STRING := Vector2(0.2, 0.5)
+const SNOW_STRING_HALF := 175.0
+const SNOW_STRING_BANK := 80.0
+const SNOW_ICE_LEAST := 3.0
+## The rolling floor flattens into a flood plain toward a stream: whole from
+## SNOW_PLAIN metres off its line, flat inside a quarter of that.
+const SNOW_PLAIN := 250.0
+## The stream noise's rise per metre along the ground, measured over 20,000
+## points: its median (the flood plain's metres, from the noise alone), and
+## a quarter past the steepest seen, 0.00278 (SNOW_STREAM_STEEPEST), so a point whose noise
+## is further from 0 than a channel's reach at that rise is off it without the
+## two more samples a true distance (the noise over its rise) takes.
+const SNOW_STREAM_GRADIENT := 0.000423
+const SNOW_STREAM_STEEPEST := 0.0035
+## The true distance's two samples, this many metres off along the ground.
+const SNOW_STREAM_STEP := 2.0
+## On a coarse chunk (quad_m q) a stream's carve is its mean over the quad and
+## its ice and a lake's widen by SNOW_ICE_WIDEN q either side, so a stream reads
+## as an unbroken line from 2 km up and from orbit.
+const SNOW_ICE_WIDEN := 0.5
+## Lakes of their own: SNOW_LAKES picked by seed where the mask is at most
+## SNOW_LAKE_VALLEY, SNOW_LAKE_APART metres apart and SNOW_LAKE_CLEAR off every
+## volcano's foot, SNOW_LAKE_RADIUS metres in radius; each flat at its own level,
+## SNOW_LAKE_BELOW under the lowest of SNOW_LAKE_RIM points round its rim, its
+## shore eased over SNOW_LAKE_SHORE. None whose rim reaches the mask's
+## SNOW_STREAM_VALLEY.y, so ice lies only on the valley floors, nor whose shore
+## reaches SNOW_LAKE_GUARD: where the mask is over that no lake is near, and the
+## heights and grounds there never look for one (a third of their cost).
+const SNOW_LAKES := 14
+const SNOW_LAKE_VALLEY := 0.03
+const SNOW_LAKE_APART := 1500.0
+const SNOW_LAKE_CLEAR := 500.0
+const SNOW_LAKE_RADIUS := Vector2(70.0, 200.0)
+const SNOW_LAKE_BELOW := 1.5
+const SNOW_LAKE_RIM := 24
+const SNOW_LAKE_SHORE := 110.0
+const SNOW_LAKE_GUARD := 0.3
+## Two lone volcanoes, picked by seed where the mask is at most
+## SNOW_VOLCANO_VALLEY, SNOW_VOLCANO_APART metres apart: cones SNOW_VOLCANO_HEIGHT
+## high and SNOW_VOLCANO_RADIUS in radius, profile (1 - u)^SNOW_VOLCANO_POWER,
+## gullied SNOW_GULLIES deep by the ridge noise, each with a crater
+## SNOW_CRATER in radius and SNOW_CRATER_DEPTH deep. A stream fades out over
+## SNOW_VOLCANO_DRY past a cone's foot, so none runs on one.
+const SNOW_VOLCANOES := 2
+const SNOW_VOLCANO_VALLEY := 0.05
+const SNOW_VOLCANO_APART := 9000.0
+const SNOW_VOLCANO_HEIGHT := 640.0
+const SNOW_VOLCANO_RADIUS := 1500.0
+const SNOW_VOLCANO_POWER := 1.15
+const SNOW_GULLIES := 0.08
+const SNOW_CRATER := 95.0
+const SNOW_CRATER_DEPTH := 95.0
+const SNOW_VOLCANO_DRY := 300.0
+## On snow only ground steeper than this is rock (35 degrees turned the
+## concepts' mountains brown, 50 still did in the game at Checkpoint B).
+const SNOW_ROCK_SLOPE := deg_to_rad(60.0)
+## Snow is wind-packed (ground_high) where a range stands over SNOW_PACKED
+## metres; on a volcano, over SNOW_CONE_PACKED on ground under
+## SNOW_CONE_PACKED_SLOPE. A cone's other ground is basalt over SNOW_BASALT_SLOPE,
+## so the cones stand dark; its gentlest foot is snow.
+const SNOW_PACKED := 330.0
+const SNOW_CONE_PACKED := 470.0
+const SNOW_CONE_PACKED_SLOPE := deg_to_rad(38.0)
+const SNOW_BASALT_SLOPE := deg_to_rad(12.0)
+## Boulders gather (in_talus) at the ranges' feet: where the mask is SNOW_TALUS.x
+## to SNOW_TALUS.y, on ground under GroundCover.BOULDER_SLOPE.
+const SNOW_TALUS := Vector2(0.05, 0.3)
+## Forests (in_forest; the snow moon spec §7.3, revised at Checkpoint B): an fBm
+## noise of their own (sub-seed &"forest"), FOREST_WAVE metres across, over
+## FOREST_FROM on the valley floors, falling to FOREST_ON_SLOPES as the ranges'
+## mask rises over FOREST_RISE, so more forest stands on the ranges' lower
+## slopes than on the floors (about a third of the gentle low ground in all);
+## on ground under FOREST_SLOPE, under the treeline: TREELINE metres over the
+## radius (the valley floors' datum) times FOREST_RAG.x + FOREST_RAG.y times a
+## hash of the metre it stands on, so it thins out raggedly. None on rock, ice,
+## a volcano's cone, a stream's banks, a lake's shore or a stamp's flat.
+## Godot's fBm spreads less than the concept's: FOREST_FROM and
+## FOREST_ON_SLOPES sit where they leave the concept's shares (Task 13).
+const FOREST_WAVE := 330.0
+const FOREST_OCTAVES := 3
+const FOREST_FROM := 0.2
+const FOREST_ON_SLOPES := 0.02
+const FOREST_RISE := Vector2(0.02, 0.25)
+const FOREST_SLOPE := deg_to_rad(35.0)
+const TREELINE := 350.0
+const FOREST_RAG := Vector2(0.85, 0.3)
+## The ground itself takes the `forest` colour (ground_at) on chunks whose quads
+## are at least this many metres: past where single trees are drawn
+## (CoverField.FAR_FIR_REACH). On Kindl (7 km) depth 4's quads are 42.9 m, drawn
+## from about 1 km off (WorldSurface.SPLIT), under the far firs before they
+## fade; depth 5's, 21.5 m, are not.
+const FOREST_GROUND_QUAD := 40.0
+## Seen from afar (_forest_afar, forest_share) the forests gather in dark bands
+## on the ranges' lower slopes, as conifers stand below the snow in the Alps
+## (Task 15d, the owner on 2026-12-06): over quads FOREST_AFAR_QUAD.x to .y
+## metres across, so on Kindl in one switch about 2 km out: depth 4, 43 m, not
+## at all (the ground is the firs' own forest where they hand over), depth 3,
+## 86 m, and coarser wholly (a half-mix at depth 3 drew a third look, fix
+## round 1).
+## From afar the forest's noise is read FOREST_AFAR_WAVE metres across, coarser
+## than the quads, so it never specks, and a forest stands where it rises over
+## a threshold that follows the land (_forest_far): FOREST_OPEN on open ground,
+## falling to FOREST_BAND as the band rises, the band being the ranges' mask
+## over FOREST_BAND_FOOT (a little above the valley floors) times what is left
+## under FOREST_BAND_TOP times TREELINE (thinning toward the treeline). Its share
+## ramps over FOREST_EDGE of the noise, so a far chunk blends it per vertex
+## into a soft, ragged edge, and is gone over FOREST_TREELINE_FADE times
+## TREELINE to TREELINE. Tuned to Kindl's ground (forest_share's test): about 80%
+## forest 50-100 m up the ranges, half at 200-250 m, a tenth on the valley
+## floors, none over the treeline, a third of the moon.
+const FOREST_AFAR_WAVE := 1400.0
+const FOREST_AFAR_QUAD := Vector2(45.0, 85.0)
+const FOREST_OPEN := 0.3
+const FOREST_BAND := -0.4
+const FOREST_BAND_FOOT := Vector2(0.03, 0.15)
+const FOREST_BAND_TOP := Vector2(0.55, 0.85)
+const FOREST_EDGE := 0.2
+const FOREST_TREELINE_FADE := 0.85
 
 # A planned desert's ground close up (the wadis land spec §6): each kind of
 # land's own detail on the plan's base (WorldPlan.S_BASE), never more than that
@@ -358,12 +559,14 @@ var radius: float
 ## Metres from the ground's lowest to its highest, at most, centred on the
 ## radius: the recipe's relief_m, or on a planned desert the plan's whole range
 ## (_planned_range), which the streaming pads its bounds by on a world with no
-## plan.
+## plan; on a snow world twice the farther of lowest and highest from the
+## radius, since its ground rises from the radius to its relief_m.
 var relief: float
 ## The least and most the ground's height can be, metres above radius: half the
 ## relief under and over it, or on a planned desert its plan's bounds over the
-## whole world, from its seabed to its highest peak. The streaming's horizon
-## reaches by them (WorldSurface.select_for).
+## whole world, from its seabed to its highest peak; on a snow world its hills'
+## and hummocks' depth under the radius, and its relief_m and all its detail over
+## it. The streaming's horizon reaches by them (WorldSurface.select_for).
 var lowest: float
 var highest: float
 ## Metres above radius of a planned desert's sea (its plan's sea_level), and
@@ -397,6 +600,10 @@ const STAMP_GROUP := 1000.0
 ## as this terrain's own copies (a FLATTEN's level filled in), and per stamp the
 ## cosine of the angle past which it is of no concern.
 var stamps: Array[TerrainStamp] = []
+## True on a terrain that colours a whole world seen from afar (BodyLook's
+## own): its forests are read from afar (_forest_afar) at any quad (forest_share,
+## ground_at). Never set on a terrain the chunks or the firs use.
+var forest_afar := false
 var _stamp_cos: PackedFloat64Array = PackedFloat64Array()
 ## The stamps in groups, a place's each (a run of `stamps` within STAMP_GROUP
 ## of its first): each group's end in `stamps` (its start is the one before's
@@ -480,6 +687,60 @@ var _tower_cell: FastNoiseLite
 ## a whole number of them across the face with the face's edges on cell
 ## edges.
 var _tower_scale := 0.0
+## A snow world's alone: its noises (the ranges' mask and its warp, the peaks'
+## ridges, their variety, the hills and hummocks, the streams, their warp, gate
+## and strung lakes), the finer-detail ones with their fewer-octave copies for a
+## coarse chunk (_first_octaves); its recipe's relief_m, the ranges' height
+## (`relief` is its whole range, centred on the radius, which the streaming pads
+## by); and its volcanoes and lakes, picked once (_place_snow_features), each
+## with the cosine of its reach for a dot product before any acos.
+var _snow_ranges: FastNoiseLite
+var _snow_range_warp: FastNoiseLite
+var _snow_peaks: FastNoiseLite
+var _snow_vary: FastNoiseLite
+var _snow_hills: FastNoiseLite
+var _snow_hummocks: FastNoiseLite
+var _snow_gate: FastNoiseLite
+var _snow_streams: FastNoiseLite
+var _snow_stream_warp: FastNoiseLite
+var _snow_strings: FastNoiseLite
+var _snow_forest: FastNoiseLite
+var _snow_peaks_fewer: Array[FastNoiseLite] = []
+var _snow_hills_fewer: Array[FastNoiseLite] = []
+var _snow_hummocks_fewer: Array[FastNoiseLite] = []
+var _snow_relief := 0.0
+var _volcano_dirs := PackedVector3Array()
+var _volcano_cos := PackedFloat64Array()
+var _lake_dirs := PackedVector3Array()
+var _lake_cos := PackedFloat64Array()
+var _lake_radius := PackedFloat64Array()
+var _lake_level := PackedFloat64Array()
+## Per-call state. height_at, ground_at, colour_at, forest_share and the rest
+## write the members below on a snow world as they go, so a terrain is safe on
+## one thread at a time only: each worker job owns its own (WorldSurface's,
+## CoverField's _take_terrain). What they hold after a call returns is
+## unspecified, except where a member's doc says otherwise.
+##
+## What _snow_stream found at the last point it was asked (this terrain's own,
+## as its noises are): the channel's share of the ground there (0 to 1, at that
+## detail), whether it is the stream's ice, and how much of the rolling floor
+## the flood plain leaves.
+var _stream_carve := 0.0
+var _stream_ice := false
+var _stream_plain := 1.0
+## Whether the last _snow_height stood on a volcano's cone.
+var _on_cone := false
+## The last _snow_height's unit direction and detail, and what the forest makes
+## of its ground (_forest_ground): its height, or INF on a cone or a stream's
+## banks. Read by forest_ground right after height_at.
+var _snow_last_dir := Vector3.ZERO
+var _snow_last_q := NAN
+var _snow_last_forest := 0.0
+## Whether the ground the last ground_at or colour_at found on a snow world is
+## one a forest stands on and may cover (snow, packed snow, dust), not rock, a
+## stamp's, a cone's or ice, which come before the forest (_snow_ground): what a
+## far chunk blends its forest into (Task 15d fix round 1). False elsewhere.
+var forest_may_cover := false
 
 ## `p_plan`, when given, is taken as the recipe's plan: WorldPlan.build gives the
 ## plan it is building, to search the lab's canyon over it and work its wild
@@ -523,9 +784,28 @@ func _init(p_recipe: WorldRecipe, p_plan: WorldPlan = null) -> void:
 	if archetype == WorldRecipe.Archetype.CRATERED:
 		for i in rng.randi_range(CRATERS.x, CRATERS.y):
 			craters.append([_direction(rng), rng.randf_range(CRATER_SIZE.x, CRATER_SIZE.y)])
-	if archetype == WorldRecipe.Archetype.DUNES:
+	if archetype == WorldRecipe.Archetype.DUNES or archetype == WorldRecipe.Archetype.SNOW:
 		wind_axis = _direction(WorldSeed.rng(recipe.seed, &"wind"))
 		_wind = _simplex(&"wind", 2)
+	if archetype == WorldRecipe.Archetype.SNOW:
+		_snow_ranges = _simplex(&"ranges", SNOW_RANGE_OCTAVES)
+		_snow_range_warp = _simplex(&"range_warp", 2)
+		_snow_peaks = _simplex(&"peaks", SNOW_PEAK_OCTAVES)
+		_snow_vary = _simplex(&"snow_vary", 2)
+		_snow_hills = _simplex(&"snow_hills", SNOW_HILL_OCTAVES)
+		_snow_hummocks = _simplex(&"snow_hummocks", SNOW_HUMMOCK_OCTAVES)
+		_snow_gate = _simplex(&"stream_gate", 2)
+		_snow_streams = _simplex(&"streams", SNOW_STREAM_OCTAVES)
+		_snow_stream_warp = _simplex(&"stream_warp", 2)
+		_snow_strings = _simplex(&"stream_lakes", 2)
+		_snow_forest = _simplex(&"forest", FOREST_OCTAVES)
+		# Up from the valley floors at the radius: TREELINE is measured from it.
+		_snow_relief = recipe.relief_m
+		lowest = -(SNOW_HILL + SNOW_HUMMOCK + SNOW_LAKE_BELOW)
+		highest = maxf(_snow_relief, SNOW_VOLCANO_HEIGHT) + SNOW_HILL + SNOW_HUMMOCK + SNOW_DRIFT_HEIGHT
+		relief = 2.0 * maxf(-lowest, highest)
+		_place_snow_features()
+	if archetype == WorldRecipe.Archetype.DUNES:
 		_swell = _simplex(&"dunes", 1)
 		_tower_gap = _cells(FastNoiseLite.RETURN_DISTANCE)
 		_tower_cell = _cells(FastNoiseLite.RETURN_CELL_VALUE)
@@ -732,6 +1012,8 @@ func base_height_at(dir: Vector3, quad_m := 0.0) -> float:
 			return lerpf(planned, _kept_height(dir, d, quad_m), w)
 		if _ground != null:
 			return _ground.base_height_at(ground_dir(dir), quad_m)
+	if archetype == WorldRecipe.Archetype.SNOW:
+		return _snow_height(d, quad_m)
 	var continent := _continents.get_noise_3dv(d * CONTINENT_SCALE)
 	if archetype == WorldRecipe.Archetype.DUNES:
 		return _desert_height(d, continent, quad_m)
@@ -768,11 +1050,12 @@ func _mesa_continent(d: Vector3, continent: float) -> float:
 		return layer
 	return layer + MESA_HILLS * _hills.get_noise_3dv(d * (radius / HILL_WAVE))
 
-## Which way the wind blows at `dir` on a desert: the unit tangent from a
-## dune's windward side to its lee, the way the dune phase grows (by central
-## differences 1 m apart). Vector3.ZERO on any other world.
+## Which way the wind blows at `dir` on a desert or a snow world: the unit
+## tangent from a dune's (or a drift's) windward side to its lee, the way the
+## dune phase grows (by central differences 1 m apart). Vector3.ZERO on any
+## other world.
 func wind_at(dir: Vector3) -> Vector3:
-	if archetype != WorldRecipe.Archetype.DUNES:
+	if archetype != WorldRecipe.Archetype.DUNES and archetype != WorldRecipe.Archetype.SNOW:
 		return Vector3.ZERO
 	var d := dir.normalized()
 	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
@@ -788,8 +1071,13 @@ func wind_at(dir: Vector3) -> Vector3:
 ## tower band below a mesa (which holds the MESA_EDGE the dunes fade over),
 ## off the towers themselves. On a planned desert, the feet of its ranges,
 ## plateaus and buttes (_planned_talus), and today's only within a kept disc (over
-## the inner half of its blend). False on any other world.
+## the inner half of its blend). On a snow world the ranges' feet (SNOW_TALUS)
+## where the ground is under GroundCover.BOULDER_SLOPE. False on any other world.
 func in_talus(dir: Vector3) -> bool:
+	if archetype == WorldRecipe.Archetype.SNOW:
+		var u := dir.normalized()
+		var m := range_at(u)
+		return m >= SNOW_TALUS.x and m < SNOW_TALUS.y and _slope_at(u) < GroundCover.BOULDER_SLOPE
 	if archetype != WorldRecipe.Archetype.DUNES:
 		return false
 	var d := dir.normalized()
@@ -799,6 +1087,157 @@ func in_talus(dir: Vector3) -> bool:
 		return _ground.in_talus(ground_dir(dir))
 	var z := _mesa_continent(d, _continents.get_noise_3dv(d * CONTINENT_SCALE))
 	return z >= MESA_FROM - TOWER_BAND and z < MESA_FROM and _tower(d, z) == 0.0
+
+## Whether `dir`, on ground this steep (radians), stands in a snow world's
+## forest (FOREST_WAVE and the rest; GroundCover's firs grow only here). False
+## on any other world. At full detail, as the finest chunks and the firs stand.
+## Writes this terrain's per-call state, as height_at does on snow.
+func in_forest(dir: Vector3, slope: float) -> bool:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return false
+	return _forest(dir.normalized(), slope, 0.0)
+
+## in_forest's first and cheapest test alone: whether the forest's noise lets
+## a forest stand at `dir` (most of the world it does not). False off snow.
+func may_be_forest(dir: Vector3) -> bool:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return false
+	var d := dir.normalized()
+	return _forest_noise_passes(d, _snow_mask(d))
+
+## The ground's slope (radians from level) at `dir`, by differences a metre
+## apart: what in_forest is asked about where a tree would stand.
+func slope_at(dir: Vector3) -> float:
+	return _slope_at(dir.normalized())
+
+## Whether the forest's noise is over its threshold at the unit direction `d`,
+## where the ranges' mask is `m`.
+func _forest_noise_passes(d: Vector3, m: float) -> bool:
+	var from := lerpf(FOREST_FROM, FOREST_ON_SLOPES, smoothstep(FOREST_RISE.x, FOREST_RISE.y, m))
+	return _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) > from
+
+## in_forest at the unit direction `d`, the heights at the detail a quad `q`
+## metres across shows (0: full detail): the slope, the noise over its
+## threshold, a stamp's flat, then the height (_snow_height, which also says
+## whether a cone or a stream's banks are here), the treeline, and a lake's
+## shore. Rock is steeper than FOREST_SLOPE, and the ice lies within the banks
+## and the shores. Where the firs stand, and the forest ground where they hand
+## over to it; from afar forest_share blends in _forest_far.
+func _forest(d: Vector3, slope: float, q: float, known := NAN) -> bool:
+	if slope >= FOREST_SLOPE:
+		return false
+	if not _forest_noise_passes(d, _snow_mask(d)):
+		return false
+	if not _forest_clear(d):
+		return false
+	# INF (over any treeline) on a cone or a stream's banks.
+	var h := _forest_ground(d, q, known)
+	if h >= TREELINE * (FOREST_RAG.x + FOREST_RAG.y * _rag(d)):
+		return false
+	return _off_the_lakes(d)
+
+## The snow world's height at the unit direction `d`, at the detail `q`, as the
+## forest reads it: INF where a cone or a stream's banks stand (no forest
+## there). `known` if given (forest_ground's, from the height_at that already
+## worked it out), else worked out now (_snow_height).
+func _forest_ground(d: Vector3, q: float, known: float) -> float:
+	if not is_nan(known):
+		return known
+	_snow_height(d, q)
+	return _snow_last_forest
+
+## What forest_share needs of the ground at `dir`, at the detail `quad_m`, if the
+## last height worked out on this terrain was there (height_at(dir, quad_m), on
+## a snow world, nothing since): pass it to forest_share as `known`, and the
+## height is not worked out again. NAN otherwise, which forest_share takes as
+## unknown.
+func forest_ground(dir: Vector3, quad_m: float) -> float:
+	if archetype != WorldRecipe.Archetype.SNOW or quad_m != _snow_last_q or dir.normalized() != _snow_last_dir:
+		return NAN
+	return _snow_last_forest
+
+## Whether no stamp's flat lies at the unit direction `d` (a forest may stand).
+func _forest_clear(d: Vector3) -> bool:
+	return stamps.is_empty() or not stamp_clear(d)
+
+## Whether the unit direction `d` is outside every lake's shore.
+func _off_the_lakes(d: Vector3) -> bool:
+	for i in _lake_dirs.size():
+		if d.dot(_lake_dirs[i]) >= _lake_cos[i]:
+			return false
+	return true
+
+## How much of the ground at `dir`, this steep (radians), a chunk whose quads are
+## `quad_m` metres across draws as forest (0 to 1; the forest ground, ground_at's
+## `forest` over a half): none where single trees are drawn (quads under
+## FOREST_GROUND_QUAD), whole or nothing where they hand over to it (_forest, to
+## the bit as it was), and from afar (_forest_afar) the dark bands of _forest_far
+## blended in. 0 on any other world. `known`, if not NAN, is forest_ground's for
+## `dir` and `quad_m`: the same result, without working out the height again.
+## Writes this terrain's per-call state, as height_at does on snow; which
+## stream or cone state it leaves is unspecified.
+func forest_share(dir: Vector3, slope: float, quad_m: float, known := NAN) -> float:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return 0.0
+	return _forest_share(dir.normalized(), slope, quad_m, known)
+
+## forest_share at the unit direction `d`.
+func _forest_share(d: Vector3, slope: float, q: float, known := NAN) -> float:
+	if q < FOREST_GROUND_QUAD:
+		return 0.0
+	var w := _forest_afar(q)
+	var near := 1.0 if w < 1.0 and _forest(d, slope, q, known) else 0.0
+	if w <= 0.0:
+		return near
+	return lerpf(near, _forest_far(d, slope, q, known), w)
+
+## The forest's share from afar at the unit direction `d` (FOREST_AFAR_WAVE and
+## the rest): its noise read coarse over a threshold that falls from FOREST_OPEN
+## to FOREST_BAND on the ranges' lower slopes, ramped over FOREST_EDGE, gone
+## toward the treeline; none on steep ground, a stamp's flat, a cone, a stream's
+## banks or a lake's shore, as near. The heights at the detail `q`.
+func _forest_far(d: Vector3, slope: float, q: float, known := NAN) -> float:
+	if slope >= FOREST_SLOPE:
+		return 0.0
+	var n := _snow_forest.get_noise_3dv(d * (radius / FOREST_AFAR_WAVE))
+	# Under even the lowest threshold's ramp: no forest, whatever the land.
+	if n <= FOREST_BAND - FOREST_EDGE * 0.5 or not _forest_clear(d):
+		return 0.0
+	var foot := smoothstep(FOREST_BAND_FOOT.x, FOREST_BAND_FOOT.y, _snow_mask(d))
+	# Under the lowest threshold the range's foot allows (the band is at most the
+	# foot): none, without the height (most of the open floors).
+	if n <= lerpf(FOREST_OPEN, FOREST_BAND, foot) - FOREST_EDGE * 0.5:
+		return 0.0
+	# INF (over the treeline) on a cone or a stream's banks.
+	var h := _forest_ground(d, q, known)
+	if h >= TREELINE or not _off_the_lakes(d):
+		return 0.0
+	var band := foot * (1.0 - smoothstep(TREELINE * FOREST_BAND_TOP.x, TREELINE * FOREST_BAND_TOP.y, h))
+	var from := lerpf(FOREST_OPEN, FOREST_BAND, band)
+	return clampf((n - from) / FOREST_EDGE + 0.5, 0.0, 1.0) \
+		* (1.0 - smoothstep(TREELINE * FOREST_TREELINE_FADE, TREELINE, h))
+
+## How far a quad `q` metres across shows the forests from afar (0 to 1):
+## not at all where the firs hand over to the forest ground (FOREST_GROUND_QUAD),
+## so the ground is forest where the firs stood; wholly from FOREST_AFAR_QUAD.y,
+## and on the far mesh (forest_afar).
+func _forest_afar(q: float) -> float:
+	return 1.0 if forest_afar else smoothstep(FOREST_AFAR_QUAD.x, FOREST_AFAR_QUAD.y, q)
+
+## The forest's own colour at `dir` as a far chunk blends it in (forest_share):
+## the palette's `forest` in the shade patch colour_at would give it there,
+## patches about `patch_m` metres across.
+func forest_colour(dir: Vector3, patch_m: float) -> Color:
+	return _shaded(dir.normalized(), palette[&"forest"], patch_m)
+
+## A hash of the metre the unit direction `d` points at, 0 to 1: the treeline's
+## rag, the same every time.
+func _rag(d: Vector3) -> float:
+	var p := d * radius
+	var h := AsteroidRecipe.mix(recipe.seed ^ AsteroidRecipe.mix(floori(p.x) + 0x632BE5AB))
+	h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(floori(p.y) + 0x2545F491))
+	h = AsteroidRecipe.mix(h ^ AsteroidRecipe.mix(floori(p.z) + 0x1B873593))
+	return float(h & 0xFFFFFF) / 16777216.0
 
 ## How far `local` (from the world's centre) is above the ground under it.
 func altitude_of(local: Vector3) -> float:
@@ -849,8 +1288,12 @@ func surface_altitude_of(local: Vector3) -> float:
 ## many metres across, leaving out bands of colour narrower than BAND_QUADS of
 ## them; there the ground's height, where a colour asks for it (the sea's wet
 ## sand), is `drawn`, the height the chunk draws there, if given (NAN: worked out
-## at that detail).
-func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> StringName:
+## at that detail). With `woods` false, a snow world's ground under its forest
+## (what a far chunk blends the forest into, forest_share).
+func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN, woods := true) -> StringName:
+	# Before ROCK_SLOPE: on snow only SNOW_ROCK_SLOPE makes rock.
+	if archetype == WorldRecipe.Archetype.SNOW:
+		return _snow_ground(dir.normalized(), slope, quad_m, woods)
 	if slope > ROCK_SLOPE:
 		return &"rock"
 	var d := dir.normalized()
@@ -894,21 +1337,362 @@ func ground_at(dir: Vector3, slope: float, quad_m := 0.0, drawn := NAN) -> Strin
 ## The colour of ground facing `dir`, this steep, in shade patches about
 ## `patch_m` metres across: its ground (ground_at, at the detail `quad_m` asks
 ## for, where the chunk draws the ground `drawn` metres above radius). Where
-## ground_at reads a kept disc from the rolled world, its shade patches too.
-func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN) -> Color:
+## ground_at reads a kept disc from the rolled world, its shade patches too. With
+## `woods` false, a snow world's ground under its forest (ground_at).
+func colour_at(dir: Vector3, slope: float, patch_m: float, quad_m := 0.0, drawn := NAN, woods := true) -> Color:
 	var d := dir.normalized()
 	if _ground != null and _kept(d) > 0.5:
 		return _ground.colour_at(ground_dir(dir), slope, patch_m, quad_m, drawn)
-	var ground := ground_at(d, slope, quad_m, drawn)
+	var ground := ground_at(d, slope, quad_m, drawn, woods)
 	# A canyon's green floor is the oasis's green, linearised as the oasis kit
 	# linearises it (InteriorKit.solid) so it renders as its hex. Only desert
 	# planets with a plan ever return it (_planned_ground); others use palette.
 	var base: Color = OasisPalette.GREEN_PATCH.srgb_to_linear() if ground == CANYON_GREEN else palette[ground]
-	if archetype == WorldRecipe.Archetype.DUNES:
+	return _shaded(d, base, patch_m)
+
+## `base` in its shade patch at the unit direction `d`, patches about `patch_m`
+## metres across (DESERT_PATCH times that on dunes and snow).
+func _shaded(d: Vector3, base: Color, patch_m: float) -> Color:
+	if archetype == WorldRecipe.Archetype.DUNES or archetype == WorldRecipe.Archetype.SNOW:
 		patch_m *= DESERT_PATCH
 	var cell := (_shades.get_noise_3dv(d * (radius / maxf(patch_m, 1.0))) + 1.0) * 0.5
 	var k := clampi(floori(cell * SpacePalette.SHADES.size()), 0, SpacePalette.SHADES.size() - 1)
 	return SpacePalette.shade(base, k)
+
+## The ranges' mask at `dir` on a snow world: 0 on a valley floor, 1 in a range
+## (SNOW_RANGE_WIDTH). The same at every detail: its waves are kilometres. 0 on
+## any other world.
+func range_at(dir: Vector3) -> float:
+	if archetype != WorldRecipe.Archetype.SNOW:
+		return 0.0
+	return _snow_mask(dir.normalized())
+
+## The water's or the ice's height at `dir`, metres above radius: on a snow
+## world its frozen streams and lakes (where ground_at is ice), on a world with
+## a sea the sea where it stands over the ground; -INF where there is none.
+func water_level(dir: Vector3) -> float:
+	if archetype == WorldRecipe.Archetype.SNOW:
+		return height_at(dir) if ground_at(dir, 0.0) == &"ice" else -INF
+	if sea_level == -INF:
+		return -INF
+	return sea_level if sea_level > height_at(dir) else -INF
+
+## A snow world's lakes of their own, picked by seed (_place_snow_features):
+## each {dir, radius, level}, its centre's unit direction, its radius and its
+## ice's height over the world's radius, metres. Empty on any other world.
+func lakes() -> Array:
+	var out := []
+	for i in _lake_dirs.size():
+		out.append({&"dir": _lake_dirs[i], &"radius": _lake_radius[i], &"level": _lake_level[i]})
+	return out
+
+## A snow world's volcanoes, picked by seed: each {dir, radius, height, crater,
+## depth}, metres (the crater's radius, and its depth under the rim). Empty on
+## any other world.
+func volcanoes() -> Array:
+	var out := []
+	for d in _volcano_dirs:
+		out.append({&"dir": d, &"radius": SNOW_VOLCANO_RADIUS, &"height": SNOW_VOLCANO_HEIGHT,
+			&"crater": SNOW_CRATER, &"depth": SNOW_CRATER_DEPTH})
+	return out
+
+## Picks a snow world's volcanoes and lakes from its seed, as the concept's
+## place() does: the volcanoes first, on valley floors SNOW_VOLCANO_APART apart;
+## then the lakes, each at its level from the ground round its rim with the
+## lakes before it already in (they are too far apart to change it).
+func _place_snow_features() -> void:
+	var rng := WorldSeed.rng(recipe.seed, &"snow_features")
+	var tries := 0
+	while _volcano_dirs.size() < SNOW_VOLCANOES and tries < 4000:
+		tries += 1
+		var d := _direction(rng)
+		if _snow_mask(d) > SNOW_VOLCANO_VALLEY or _metres_to_any(d, _volcano_dirs) < SNOW_VOLCANO_APART:
+			continue
+		_volcano_dirs.append(d)
+		_volcano_cos.append(cos((SNOW_VOLCANO_RADIUS + SNOW_VOLCANO_DRY) / radius))
+	tries = 0
+	while _lake_dirs.size() < SNOW_LAKES and tries < 12000:
+		tries += 1
+		var d := _direction(rng)
+		var r := lerpf(SNOW_LAKE_RADIUS.x, SNOW_LAKE_RADIUS.y, rng.randf())
+		if _snow_mask(d) > SNOW_LAKE_VALLEY \
+				or _metres_to_any(d, _volcano_dirs) < SNOW_VOLCANO_RADIUS + SNOW_LAKE_CLEAR \
+				or _metres_to_any(d, _lake_dirs) < SNOW_LAKE_APART:
+			continue
+		var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+		var e2 := d.cross(e1)
+		var low := _snow_height(d)
+		var walled := false
+		for i in SNOW_LAKE_RIM:
+			var a := TAU * float(i) / float(SNOW_LAKE_RIM)
+			var way := e1 * cos(a) + e2 * sin(a)
+			var p := (d + way * (r / radius)).normalized()
+			if _snow_mask(p) >= SNOW_STREAM_VALLEY.y \
+					or _snow_mask((d + way * ((r + SNOW_LAKE_SHORE) / radius)).normalized()) >= SNOW_LAKE_GUARD:
+				walled = true
+				break
+			low = minf(low, _snow_height(p))
+		if walled:
+			continue
+		_lake_dirs.append(d)
+		_lake_radius.append(r)
+		_lake_level.append(low - SNOW_LAKE_BELOW)
+		_lake_cos.append(cos((r + SNOW_LAKE_SHORE) / radius))
+
+## Metres round the world from the unit direction `d` to the nearest of `dirs`
+## (INF with none).
+func _metres_to_any(d: Vector3, dirs: PackedVector3Array) -> float:
+	var most := -1.0
+	for o in dirs:
+		most = maxf(most, d.dot(o))
+	return INF if dirs.is_empty() else acos(clampf(most, -1.0, 1.0)) * radius
+
+## The ranges' mask at the unit direction `d` (range_at).
+func _snow_mask(d: Vector3) -> float:
+	var warp := _snow_range_warp.get_noise_3dv(d * (radius / SNOW_RANGE_WARP_WAVE)) * (SNOW_RANGE_WARP / SNOW_RANGE_WAVE)
+	var n := _snow_ranges.get_noise_3dv(d * (radius / SNOW_RANGE_WAVE) + Vector3(warp, -warp, warp))
+	return 1.0 - smoothstep(0.0, SNOW_RANGE_WIDTH, absf(n))
+
+## The ridge at the unit direction `d`: 1 - |n| of the peaks' noise, 1 along
+## its crests. On a coarse chunk (`q`, its quads' metres) its finer octaves left
+## out, and |n| its mean over a quad where n rises SNOW_PEAK_GRADIENT a metre:
+## (n^2 + a^2) / 2a within a = SNOW_PEAK_GRADIENT q / 2 of the crest.
+func _snow_ridge(d: Vector3, q: float) -> float:
+	var at := d * (radius / SNOW_PEAK_WAVE)
+	if q <= 0.0:
+		return 1.0 - absf(_snow_peaks.get_noise_3dv(at))
+	var n := _first_octaves(_snow_peaks, _snow_peaks_fewer,
+		_octaves_kept(SNOW_PEAK_WAVE, SNOW_PEAK_OCTAVES, q, false), at)
+	var a := SNOW_PEAK_GRADIENT * q * 0.5
+	var x := absf(n)
+	if x < a:
+		x = (n * n + a * a) / (2.0 * a)
+	return 1.0 - x
+
+## How much of the relief a range may stand at the unit direction `d` (SNOW_VARY).
+func _snow_vary_at(d: Vector3) -> float:
+	return minf(SNOW_VARY.x + SNOW_VARY.y * _snow_vary.get_noise_3dv(d * (radius / SNOW_VARY_WAVE)), 1.0)
+
+## A cone's height `u` of its radius from its centre, gullied by `ridge`: its
+## crater a bowl inside its rim.
+static func _cone(u: float, ridge: float) -> float:
+	var rim := SNOW_CRATER / SNOW_VOLCANO_RADIUS
+	var h := SNOW_VOLCANO_HEIGHT * pow(1.0 - maxf(u, rim), SNOW_VOLCANO_POWER) * (1.0 - SNOW_GULLIES + SNOW_GULLIES * ridge)
+	if u < rim:
+		var k := u / rim
+		h -= SNOW_CRATER_DEPTH * (1.0 - k * k)
+	return h
+
+## A snow world's height at the unit direction `d` (the snow moon spec §7.1, the
+## concept's ground()): its ranges over its rolling valley floors and their
+## drifts; a volcano's cone where it stands higher; a stream's channel cut down
+## to SNOW_WATER; a lake flat at its level. Sets _on_cone. On a coarse chunk
+## (`q`, its quads' metres) each fine noise's finer octaves left out
+## (_octaves_kept), the ridges' crease and a channel their means over the quad,
+## and the drifts' cosine its mean across the waves (times sinc(PI q /
+## SNOW_DRIFT_WAVE)), so they fade out without shimmer.
+func _snow_height(d: Vector3, q := 0.0) -> float:
+	var m := _snow_mask(d)
+	var h := 0.0
+	var ridge := -1.0
+	if m > 0.0:
+		ridge = _snow_ridge(d, q)
+		h = _snow_relief * _snow_vary_at(d) * pow(m, SNOW_RISE) * (0.5 + 0.5 * ridge * ridge)
+	var cone := -INF
+	var dry := 1.0
+	for i in _volcano_dirs.size():
+		var c := d.dot(_volcano_dirs[i])
+		if c < _volcano_cos[i]:
+			continue
+		var sd := acos(minf(c, 1.0)) * radius
+		dry = minf(dry, smoothstep(SNOW_VOLCANO_RADIUS, SNOW_VOLCANO_RADIUS + SNOW_VOLCANO_DRY, sd))
+		if sd < SNOW_VOLCANO_RADIUS:
+			if ridge < 0.0:
+				ridge = _snow_ridge(d, q)
+			cone = maxf(cone, _cone(sd / SNOW_VOLCANO_RADIUS, ridge))
+	_snow_stream(d, m, q, dry)
+	if _stream_plain > 0.0:
+		var at_hills := d * (radius / SNOW_HILL_WAVE)
+		var at_hummocks := d * (radius / SNOW_HUMMOCK_WAVE)
+		var hills: float
+		var hummocks: float
+		if q > 0.0:
+			hills = _first_octaves(_snow_hills, _snow_hills_fewer,
+				_octaves_kept(SNOW_HILL_WAVE, SNOW_HILL_OCTAVES, q, false), at_hills)
+			hummocks = _first_octaves(_snow_hummocks, _snow_hummocks_fewer,
+				_octaves_kept(SNOW_HUMMOCK_WAVE, SNOW_HUMMOCK_OCTAVES, q, false), at_hummocks)
+		else:
+			hills = _snow_hills.get_noise_3dv(at_hills)
+			hummocks = _snow_hummocks.get_noise_3dv(at_hummocks)
+		var low := (1.0 - m) * _stream_plain
+		h += _stream_plain * SNOW_HUMMOCK * hummocks + low * SNOW_HILL * hills
+		if low > 0.0:
+			var wave := cos(TAU * _phase(d, d.dot(wind_axis)) * (DUNE_WAVE / SNOW_DRIFT_WAVE))
+			if q > 0.0:
+				var x := PI * q / SNOW_DRIFT_WAVE
+				wave *= sin(x) / x
+			h += low * SNOW_DRIFT_HEIGHT * 0.5 * (1.0 - wave)
+	_on_cone = cone > h
+	if _on_cone:
+		h = cone
+	elif _stream_carve > 0.0:
+		h = lerpf(h, SNOW_WATER, _stream_carve)
+	if m < SNOW_LAKE_GUARD:
+		for i in _lake_dirs.size():
+			var c := d.dot(_lake_dirs[i])
+			if c < _lake_cos[i]:
+				continue
+			var sd := acos(minf(c, 1.0)) * radius
+			h = lerpf(_lake_level[i], h, smoothstep(_lake_radius[i], _lake_radius[i] + SNOW_LAKE_SHORE, sd))
+	h = clampf(h, lowest, highest)
+	_snow_last_dir = d
+	_snow_last_q = q
+	_snow_last_forest = INF if _on_cone or _stream_carve > 0.0 else h
+	return h
+
+## The stream noise at the unit direction `d`, its domain warped: 0 along a
+## stream's line. Every octave at every detail, so a stream's line never moves.
+func _stream_noise(d: Vector3) -> float:
+	var warp := _snow_stream_warp.get_noise_3dv(d * (radius / SNOW_STREAM_WARP_WAVE)) * (SNOW_STREAM_WARP / SNOW_STREAM_WAVE)
+	return _snow_streams.get_noise_3dv(d * (radius / SNOW_STREAM_WAVE) + Vector3(warp, warp, -warp))
+
+## A snow world's stream at the unit direction `d`, where the ranges' mask is
+## `m` and `dry` is what a volcano leaves of it (the concept's river()): sets
+## _stream_plain, _stream_carve and _stream_ice. A stream runs on the valley
+## floors where its gate lets it; its channel and ice are measured in metres
+## across its line, the noise over its rise along the ground there (two more
+## samples, only near a line: SNOW_STREAM_STEEPEST). On a coarse chunk (`q`, its
+## quads' metres) the carve is the channel's mean over the quad across the line
+## (_channel_area) and the ice widens SNOW_ICE_WIDEN q either side.
+func _snow_stream(d: Vector3, m: float, q: float, dry: float) -> void:
+	_stream_carve = 0.0
+	_stream_ice = false
+	_stream_plain = 1.0
+	if m >= SNOW_STREAM_VALLEY.y or dry <= 0.0:
+		return
+	var gate := smoothstep(SNOW_GATE.x, SNOW_GATE.y, _snow_gate.get_noise_3dv(d * (radius / SNOW_GATE_WAVE)))
+	var s := (1.0 - smoothstep(SNOW_STREAM_VALLEY.x, SNOW_STREAM_VALLEY.y, m)) * gate
+	if s <= 0.0:
+		return
+	var n := _stream_noise(d)
+	_stream_plain = 1.0 - s * (1.0 - smoothstep(SNOW_PLAIN * 0.25, SNOW_PLAIN, absf(n) / SNOW_STREAM_GRADIENT))
+	var on := smoothstep(SNOW_STREAM_ON.x, SNOW_STREAM_ON.y, s) * dry
+	if on <= 0.0:
+		return
+	var spread := SNOW_ICE_WIDEN * q
+	if absf(n) > (SNOW_STRING_HALF + SNOW_STRING_BANK + spread) * SNOW_STREAM_STEEPEST:
+		return
+	var wide := smoothstep(SNOW_STRING.x, SNOW_STRING.y, _snow_strings.get_noise_3dv(d * (radius / SNOW_STRING_WAVE)))
+	var w := lerpf(SNOW_STREAM_HALF, SNOW_STRING_HALF, wide) * on
+	var bank := lerpf(SNOW_STREAM_BANK, SNOW_STRING_BANK, wide)
+	if absf(n) > (w + bank + spread) * SNOW_STREAM_STEEPEST:
+		return
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var step := SNOW_STREAM_STEP / radius
+	var gx := _stream_noise((d + e1 * step).normalized()) - n
+	var gy := _stream_noise((d + e2 * step).normalized()) - n
+	var g := sqrt(gx * gx + gy * gy) / SNOW_STREAM_STEP
+	var t := n / maxf(g, 1e-12)
+	if q > 0.0:
+		_stream_carve = on * (_channel_area(t + q * 0.5, w, bank) - _channel_area(t - q * 0.5, w, bank)) / q
+		# Far off the line the noise flattens toward a swell and the noise over its
+		# rise reads too far: a coarse chunk's ice, a quad or more wide, reads it at
+		# no less than the median rise, so its line never breaks.
+		_stream_ice = w > SNOW_ICE_LEAST and absf(n) / maxf(g, SNOW_STREAM_GRADIENT) < w + spread
+	else:
+		_stream_carve = on * (1.0 - smoothstep(w, w + bank, absf(t)))
+		_stream_ice = w > SNOW_ICE_LEAST and absf(t) < w
+
+## The area under a channel's cross-section (1 within `w` of its line, easing
+## to 0 over `bank` past that, by a smoothstep) from its line to `t` metres
+## across, signed as `t`: in closed form, so a coarse chunk takes its mean.
+static func _channel_area(t: float, w: float, bank: float) -> float:
+	var a := absf(t)
+	var out := w + bank * 0.5
+	if a <= w:
+		out = a
+	elif a < w + bank:
+		var k := (a - w) / bank
+		out = w + bank * (k - k * k * k + 0.5 * k * k * k * k)
+	return out if t >= 0.0 else -out
+
+## A snow world's grounds at the unit direction `d`, this steep (the concept's
+## colourize()): rock over SNOW_ROCK_SLOPE alone, then a stamp's own ground;
+## on a volcano's cone packed snow (ground_high) high and gentle, basalt on its
+## slopes and snow on its gentlest foot; ice on a stream or a lake; on a chunk
+## whose quads are FOREST_GROUND_QUAD or more, `forest` where a forest stands
+## (_forest at its detail; nearer, the firs themselves are drawn); packed snow
+## where a range stands over SNOW_PACKED; a drift's lee face (its falling half)
+## dust where the drifts stand at least DUST_STAND of their height; and the rest
+## snow (ground_low). On a coarse chunk (`q`, its quads' metres) the ice widens
+## (_snow_stream), and no dust where the lee faces are narrower than BAND_QUADS
+## quads. Only on a cone is the whole height worked out. With `woods` false, no
+## forest (the ground a far chunk blends it into). Sets forest_may_cover.
+func _snow_ground(d: Vector3, slope: float, q := 0.0, woods := true) -> StringName:
+	forest_may_cover = false
+	if slope > SNOW_ROCK_SLOPE:
+		return &"rock"
+	if not stamps.is_empty():
+		var stamped := _stamp_ground(d)
+		if stamped != &"":
+			return stamped
+	var m := _snow_mask(d)
+	var dry := 1.0
+	for i in _volcano_dirs.size():
+		var c := d.dot(_volcano_dirs[i])
+		if c < _volcano_cos[i]:
+			continue
+		var sd := acos(minf(c, 1.0)) * radius
+		if sd < SNOW_VOLCANO_RADIUS:
+			var h := _snow_height(d, q)
+			if _on_cone:
+				if h > SNOW_CONE_PACKED and slope < SNOW_CONE_PACKED_SLOPE:
+					return &"ground_high"
+				return &"basalt" if slope > SNOW_BASALT_SLOPE else &"ground_low"
+		dry = minf(dry, smoothstep(SNOW_VOLCANO_RADIUS, SNOW_VOLCANO_RADIUS + SNOW_VOLCANO_DRY, sd))
+	_snow_stream(d, m, q, dry)
+	if _stream_ice:
+		return &"ice"
+	var spread := SNOW_ICE_WIDEN * q
+	if m < SNOW_LAKE_GUARD:
+		for i in _lake_dirs.size():
+			var c := d.dot(_lake_dirs[i])
+			if c < _lake_cos[i] and spread <= SNOW_LAKE_SHORE:
+				continue
+			if acos(minf(c, 1.0)) * radius < _lake_radius[i] + spread:
+				return &"ice"
+	# Where single trees are no longer drawn, the forest's own ground.
+	forest_may_cover = true
+	if woods and q >= FOREST_GROUND_QUAD and _forest_share(d, slope, q) > 0.5:
+		return &"forest"
+	# The range's height (_snow_height's) as far as it decides: a ridge stands
+	# half to all of the rest.
+	var stands := _snow_relief * pow(m, SNOW_RISE)
+	if stands > SNOW_PACKED:
+		stands *= _snow_vary_at(d)
+		if stands * 0.5 > SNOW_PACKED:
+			return &"ground_high"
+		if stands > SNOW_PACKED:
+			var ridge := _snow_ridge(d, q)
+			if stands * (0.5 + 0.5 * ridge * ridge) > SNOW_PACKED:
+				return &"ground_high"
+	if q > 0.0 and SNOW_DRIFT_WAVE * 0.5 < SNOW_BAND_QUADS * q:
+		return &"ground_low"
+	if (1.0 - m) * _stream_plain >= DUST_STAND \
+			and fposmod(_phase(d, d.dot(wind_axis)) * (DUNE_WAVE / SNOW_DRIFT_WAVE), 1.0) > 0.5:
+		return &"dust"
+	return &"ground_low"
+
+## The ground's slope (radians from level) at the unit direction `d`, by
+## differences a metre apart.
+func _slope_at(d: Vector3) -> float:
+	var e1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := d.cross(e1)
+	var h := height_at(d)
+	var gx := height_at(d + e1 / radius) - h
+	var gy := height_at(d + e2 / radius) - h
+	return atan(sqrt(gx * gx + gy * gy))
 
 ## Mesa: flat steps with steep risers.
 func _terrace(h: float) -> float:

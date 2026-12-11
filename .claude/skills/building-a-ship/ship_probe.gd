@@ -99,7 +99,7 @@ func _fps(seconds: float) -> float:
 ## about shape. Pass false to judge the ship's own lights against the dark.
 func _hull_shots(ship: Ship, tag: String, fill := true) -> void:
 	var cam := Camera3D.new()
-	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	cam.far = 5000.0
 	ship.exterior.add_child(cam)
 	var light: DirectionalLight3D = null
@@ -137,7 +137,7 @@ func _star_shots(scene: Node, ship: Ship) -> void:
 	var focus := universe.to_universe(universe.focus.global_position)
 	var toward := star_system.recipe.star.point.minus(focus).normalized()
 	var cam := Camera3D.new()
-	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	cam.far = BodyProxy.VIEW_FAR
 	ship.exterior.add_child(cam)
 	cam.global_transform = Transform3D(Basis.looking_at(toward, Vector3.UP if absf(toward.y) < 0.9 else Vector3.RIGHT),
@@ -198,7 +198,7 @@ func _park_by_a_rock(scene: Node, ship: Ship, gap: float, belly_down := false) -
 ## With `fps_label`, the frame rate from the last view is printed under it.
 func _rock_shots(ship: Ship, tag: String, views: Dictionary, fps_label := "") -> void:
 	var cam := Camera3D.new()
-	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER
+	cam.cull_mask = 1 | ExteriorBuilder.OWN_HULL_LAYER | BodyProxy.FAR_VISUAL_LAYER
 	cam.far = 5000.0
 	ship.exterior.add_child(cam)
 	for view: String in views:

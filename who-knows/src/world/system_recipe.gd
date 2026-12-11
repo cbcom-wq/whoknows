@@ -187,6 +187,33 @@ func asteroid_shapes(with_clusters := true) -> AsteroidShapes:
 			shapes.clusters.append(lift)
 	return shapes
 
+## How far `u` can fly in open space before anything changes, for the speed
+## limit (the snow moon spec §9): -1 outside every planet's neighbourhood or
+## inside any well; else the least of the neighbourhood's edge, each well's edge
+## among the planet and its moons, and the gaps to the planet's debris disc, its
+## ring and every belt; never below 0.
+func open_reach(u: UniversePoint) -> float:
+	var all := planets()
+	for i in all.size():
+		var p := all[i]
+		var to_p := u.minus(p.point).length()
+		if to_p > p.neighbourhood:
+			continue
+		var reach := p.neighbourhood - to_p
+		for b: SystemBody in [p] + moons_of(p):
+			var edge := u.minus(b.point).length() - b.well_radius
+			if edge < 0.0:
+				return -1.0
+			reach = minf(reach, edge)
+		if i < debris.size():
+			reach = minf(reach, debris[i].gap(u))
+		if p.ring != null:
+			reach = minf(reach, p.ring.gap(u))
+		for belt in belts:
+			reach = minf(reach, belt.gap(u))
+		return maxf(reach, 0.0)
+	return -1.0
+
 ## Every place a warp can take you (the warp spec §3.1): the star, the planets
 ## in slot order, the moons, then the clusters.
 func warp_targets() -> Array[WarpTarget]:
@@ -212,6 +239,8 @@ func problems() -> PackedStringArray:
 			var d := m.point.minus(p.point).length()
 			if d + m.neighbourhood > p.neighbourhood:
 				out.append("%s pokes out of %s" % [m.id, p.id])
+			if d < MOON_NEAR - 0.01:
+				out.append("%s is nearer than MOON_NEAR" % m.id)
 			if d - m.well_radius < p.well_radius + CLEAR:
 				out.append("%s is in %s's well" % [m.id, p.id])
 			if p.ring != null and d - m.well_radius < p.ring.outer + CLEAR:
@@ -457,6 +486,7 @@ func _make_moons(i: int, p: SystemBody, room: float) -> Array:
 		var far := minf(MOON_FAR, room - m.neighbourhood - MOON_ROOM)
 		# The same draws whether or not it fits, so one that fails never
 		# reshuffles the next.
+		var fitted := false
 		for t2 in MOON_TRIES:
 			var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 			var d := rng.randf_range(near, maxf(near, far))
@@ -471,7 +501,15 @@ func _make_moons(i: int, p: SystemBody, room: float) -> Array:
 					break
 			if clear:
 				out.append([m, offset])
+				fitted = true
 				break
+		# A pin takes the moon's place whether or not a draw fitted.
+		if design != null and design.pin_of(m.id) != null:
+			var pinned: Vector3 = design.pin_of(m.id)
+			if fitted:
+				out[out.size() - 1][1] = pinned
+			else:
+				out.append([m, pinned])
 	return out
 
 func _make_belt(i: int) -> void:

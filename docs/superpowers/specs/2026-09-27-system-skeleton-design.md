@@ -496,6 +496,15 @@ built ones. Where the build differs from the first draft of this spec, and why:
 
 The amendments §14 lists are noted at the head of each spec they touch.
 
+### 16.0 Amended 2026-12 (the snow moon)
+
+- **A design file may pin a moon** (`data/systems/kesdra.json`, `SystemDesign.pin_of`; the snow moon spec §5): a
+  pinned moon is placed by how it looks from a place on its planet, not by the seeded draw of §7. The slot
+  rules and `problems()` still apply to it, and no other body moves. Kindl, WADIS's `p3.m1`, is pinned.
+- **The open-space limit:** between wells and rock fields, inside a planet's neighbourhood, the assist's speed
+  limit climbs with the distance to the nearest edge (`SystemRecipe.open_reach`; the world-scale spec §3.3), so the
+  gap to a moon is minutes, not a long crawl.
+
 ### 16.1 Left to do
 
 1. **The owner's play-test.** The owner will fly it before judging the look. Tune from what they
