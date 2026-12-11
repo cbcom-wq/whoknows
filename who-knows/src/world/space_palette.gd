@@ -133,7 +133,7 @@ const WORLDS: Array[Dictionary] = [
 		&"rock": Color("4a4a4e"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
 		&"sky": Color("c4cbdc"), &"sky_low": Color("d6cdc4"), &"sky_high": Color("7a93bc"),
 		&"boulder": Color("4e4c50"), &"grass": Color("9fc0c8"),
-		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),
+		&"flake": Color("f0ece4"), &"fir": Color("16281e"), &"fir_snow": Color("c8c0b2"),
 		&"forest": Color("0e1812")},
 ]
 

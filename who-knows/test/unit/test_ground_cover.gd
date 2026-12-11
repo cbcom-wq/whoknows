@@ -809,7 +809,7 @@ func test_fir_faces_look_out():
 		var cover := GroundCover.scatter(_kindl_t, key)
 		var faces := cover.fir_faces()
 		var per := faces.size() / maxi(cover.firs.size(), 1)
-		assert_eq(per, GroundCover.FIR_HULL_SIDES * 3, "a fir's hull is one cone, a triangle a side: cheap for the physics")
+		assert_eq(per, GroundCover.FIR_HULL_SIDES * 6, "a fir's hull is its trunk, two triangles a side: cheap for the physics")
 		for i in cover.firs.size():
 			var place: Transform3D = cover.firs[i][0]
 			var up := place.basis.y.normalized()
@@ -849,6 +849,8 @@ func test_a_fir_is_fir_green_with_snow_on_its_tiers():
 				snowy_up += 1
 		var tiers := GroundCover.FIR_TIERS - 1 + v
 		assert_eq(bases, tiers * GroundCover.FIR_SIDES, "variety %d has %d tiers, each a cone on its base" % [v, tiers])
+		assert_gte(tiers, 6)
+		assert_lte(tiers, 8)
 		assert_gt(snowy_up, tiers, "snow on the tiers' upward faces")
 		assert_almost_eq(top, 1.0, 1e-4, "a unit tall; the instance scales it")
 	var far := GroundCover.far_fir_mesh(palette)
@@ -860,3 +862,57 @@ func test_a_fir_is_fir_green_with_snow_on_its_tiers():
 		assert_true(c == fir or c == snow, "only fir and fir_snow")
 		has[c] = true
 	assert_eq(has.size(), 2, "green with a snowy top")
+
+func test_firs_are_15_to_30_m():
+	var count := 0
+	var low := 0
+	for key in _forest_keys(10, 71):
+		for f: Array in GroundCover.scatter(_kindl_t, key).firs:
+			var place: Transform3D = f[0]
+			var tall := place.basis.y.length()
+			assert_between(tall, 15.0 - 0.01, 30.0 + 0.01, "a spruce's height")
+			count += 1
+			if tall < 22.5:
+				low += 1
+	assert_gt(count, 50, "a forest")
+	var share := float(low) / float(count)
+	gut.p("%d firs, %.0f%% under 22.5 m" % [count, share * 100.0])
+	assert_between(share, 0.35, 0.50, "weighted a little to the low end")
+
+func test_a_fir_is_bare_below():
+	var palette: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var verts: PackedVector3Array = GroundCover.fir_mesh(palette, 1).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var checked := 0
+	for p in verts:
+		if p.y < 0.19:
+			assert_lte(Vector2(p.x, p.z).length(), GroundCover.FIR_TRUNK.x * 1.01, "only the trunk under the lowest tier")
+			checked += 1
+	assert_gt(checked, 0, "there is a trunk")
+
+func test_a_fir_has_snow_only_on_tier_tops():
+	var palette: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
+	var snow: Color = palette[&"fir_snow"]
+	for v in GroundCover.FIR_VARIETIES:
+		var arrays := GroundCover.fir_mesh(palette, v).surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var tiers := GroundCover.FIR_TIERS - 1 + v
+		var snowy := 0
+		for i in verts.size():
+			if colours[i] != snow:
+				continue
+			snowy += 1
+			var in_a_top := false
+			for k in tiers:
+				var tier := GroundCover.FIR_LOW_TIER.lerp(GroundCover.FIR_TOP_TIER, float(k) / float(tiers - 1))
+				if verts[i].y >= tier.z + tier.y * 0.74 - 1e-4 and verts[i].y <= tier.z + tier.y + 1e-4:
+					in_a_top = true
+			assert_true(in_a_top, "snow at height %.3f lies in the top 26%% of a tier" % verts[i].y)
+		assert_gt(snowy, 0)
+
+func test_fir_hull_is_the_trunk():
+	var hull := GroundCover.fir_hull()
+	assert_eq(hull.size(), GroundCover.FIR_HULL_SIDES * 6)
+	for p in hull:
+		assert_lte(Vector2(p.x, p.z).length(), GroundCover.FIR_TRUNK.x + 1e-6)
+		assert_between(p.y, -1e-6, GroundCover.FIR_TRUNK.y + 1e-6)
