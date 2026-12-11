@@ -11,7 +11,8 @@ extends RefCounted
 ## Tweak keys: name, radius (the rolled one is kept as ground_radius_m, which
 ## a kept disc's ground is drawn on), gravity, palette (a palette's name), archetype and
 ## atmosphere (enum names), relief (metres, 0 to WorldRecipe.RELIEF_MAX: a SNOW world's
-## peaks over its valleys need more than the roll's share of radius). Stamp keys: id, kind (flatten / basin / mesa), lat +
+## peaks over its valleys need more than the roll's share of radius).
+## Stamp keys: id, kind (flatten / basin / mesa), lat +
 ## lon or place + at ([east, north] in that place's frame), radius, edge, level,
 ## raise, keep, floor, depth, height (a mesa's top over its level), ground.
 ## Place keys: id, name, lat, lon, heading, beacon.

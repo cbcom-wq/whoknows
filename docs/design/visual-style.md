@@ -957,9 +957,9 @@ the builder's, tuned from renders; what the owner decided is a rule.
   of the moon, thicker on the ranges' lower slopes than on the valley floors, up to a ragged treeline
   350 m over the valley floors, on slopes under 35°, never on rock, ice, a stream's banks, a lake's shore,
   a town site or a stamp. Open snowfields stay between them. **Three distances:** full firs to 220 m
-  (each tier a cone, a capsule collider near you, shadows to 80 m), one cone each to about 1.25 km,
-  and beyond that the ground itself takes the `forest` colour. The 80 fps floor set those reaches
-  (the range route reads 81-85 fps).
+  (each tier a cone; near you a collider, a 5-sided cone hull as wide as the lowest tier; shadows to
+  80 m), one cone each to about 1.25 km, and beyond that the ground itself takes the `forest`
+  colour. The 80 fps floor set those reaches (the range route reads 81-85 fps).
 - **Forests from afar are dark bands** (the owner at Checkpoint C, 2026-12-06: "keep as is"). Far chunks and the far
   mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 0e1812 (near the
   firs' green-black), on the ranges' lower slopes where conifers stand below the snow in the Alps

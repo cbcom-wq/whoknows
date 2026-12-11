@@ -176,11 +176,12 @@ const INTERIOR_ENVIRONMENT: Environment = preload("res://data/environments/ship_
 ## lights, and a gentle bloom on lenses, windows and strips. Tuned at the
 ## renders.
 const OUTSIDE_AMBIENT_ENERGY := AirMood.SPACE_AMBIENT_ENERGY
-const OUTSIDE_GLOW_INTENSITY := 0.6
+const OUTSIDE_GLOW_INTENSITY := AirMood.TODAY_GLOW
 const OUTSIDE_GLOW_BLOOM := AirMood.SPACE_BLOOM
 ## Screen, not the engine's default soft light: soft light on a near-black
 ## night draws no visible halo round a lens, however strong the light is.
-const OUTSIDE_GLOW_BLEND := Environment.GLOW_BLEND_MODE_SCREEN
+## AirMood's today look, which it gives back when the filmic look ends.
+const OUTSIDE_GLOW_BLEND := AirMood.TODAY_GLOW_BLEND
 
 func _ready() -> void:
 	_load_library()

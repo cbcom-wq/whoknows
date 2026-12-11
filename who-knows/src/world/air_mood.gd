@@ -57,7 +57,8 @@ const FILMIC_WHITE := 6.0
 const FILMIC_GLOW := 0.35
 const FILMIC_GLOW_LEVELS := [1, 2, 3, 4, 5]
 const FILMIC_THRESHOLD := 1.0
-## Today's outside, which flight_test.gd gives it: linear tone, screen glow.
+## Today's outside: linear tone, screen glow (flight_test.gd's OUTSIDE_GLOW_* are
+## these).
 const TODAY_GLOW := 0.6
 const TODAY_GLOW_BLEND := Environment.GLOW_BLEND_MODE_SCREEN
 const TODAY_GLOW_LEVELS := [3, 5]

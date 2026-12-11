@@ -424,6 +424,31 @@ func test_flying_time_reads_in_minutes_then_hours():
 	assert_eq(MapPage.flying_text(10.0), "1 MIN FLYING")
 	assert_eq(MapPage.flying_text(4600000.0), "11 H FLYING")
 
+func test_flying_time_counts_the_faster_gap_between_wells():
+	var s := _with_system()
+	var planet: SystemBody = null
+	var moon: SystemBody = null
+	for b in s.bodies:
+		if b.kind == SystemBody.Kind.MOON:
+			moon = b
+			planet = s.body(b.parent_id)
+			break
+	assert_not_null(moon, "the system has a moon")
+	if moon == null:
+		return
+	# From just outside the planet's well to just outside the moon's: the open gap.
+	var way := moon.point.minus(planet.point).normalized()
+	var from := planet.point.plus(way * (planet.well_radius + 1.0))
+	var to := moon.point.plus(-way * (moon.well_radius + 1.0))
+	var d := to.minus(from).length()
+	var t := MapPage.flying_seconds(s, from, to)
+	assert_lt(t, d / FlightComputer.CRUISE_LIMIT_MPS * 0.75, "the gap is flown faster than the cruise ceiling")
+	assert_gt(t, d / FlightComputer.LIMIT_CAP, "never faster than the cap")
+	# Outside every neighbourhood the cruise ceiling holds.
+	var far := s.entry().plus(Vector3(1.0e9, 0.0, 0.0))
+	assert_almost_eq(MapPage.flying_seconds(s, far, far.plus(Vector3(72000.0, 0.0, 0.0))), 600.0, 0.01)
+	assert_eq(MapPage.time_text(600.0), "10 MIN FLYING")
+
 func test_a_moon_s_screen_says_moon_and_its_size():
 	var s := _with_system()
 	var moons := s.bodies.filter(func(b: SystemBody) -> bool: return b.kind == SystemBody.Kind.MOON)

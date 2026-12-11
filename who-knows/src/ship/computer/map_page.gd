@@ -54,6 +54,8 @@ const SCALE_TICKS := 32
 const LIMIT_TICKS := 24
 ## The charted warp's line.
 const LINE_TICKS := 24
+## The pieces a flying time takes its line in (flying_seconds).
+const FLYING_STEPS := 20
 const SHIP_PIP := 0.014
 const HEADING_TICK := 0.025
 ## Mark sizes by class once the map is round the star (the warp spec §7.1).
@@ -694,7 +696,8 @@ func warp_lines(ctx: ComputerContext, t: WarpTarget) -> PackedStringArray:
 			var cls := String(size_class_of_radius(t.radius)).to_upper()
 			what = "PLANET · %s · %d KM ACROSS" % [cls, roundi(t.radius * 2.0 / 1000.0)]
 	var travel := d - t.limit
-	var how := "%d KM · %s" % [roundi(d / 1000.0), flying_text(d)]
+	var flying := flying_seconds(ctx.warp.system, focus, t.point) if focus != null else 0.0
+	var how := "%d KM · %s" % [roundi(d / 1000.0), time_text(flying)]
 	if travel >= WarpPlan.MIN_TRAVEL:
 		how += " · %d S WARP" % roundi(WarpDrive.SPOOL + WarpProfile.new(travel).duration)
 	var cost := ""
@@ -719,7 +722,25 @@ func warp_lines(ctx: ComputerContext, t: WarpTarget) -> PackedStringArray:
 ## minutes -- most trips at the world scale are hours of flying, which is
 ## why you warp.
 static func flying_text(metres: float) -> String:
-	var minutes := metres / FlightComputer.CRUISE_LIMIT_MPS / 60.0
+	return time_text(metres / FlightComputer.CRUISE_LIMIT_MPS)
+
+## How many seconds of flying it takes in a straight line from `from` to `to`
+## in `system`, at the assist's limit: the cruise ceiling, faster in an open gap
+## between wells as the flight is (FlightComputer.open_limit of
+## SystemRecipe.open_reach), the line taken in FLYING_STEPS pieces, each at
+## its middle's limit. Wells' own curves are left at the cruise ceiling.
+static func flying_seconds(system: SystemRecipe, from: UniversePoint, to: UniversePoint) -> float:
+	var line := to.minus(from)
+	var piece := line.length() / FLYING_STEPS
+	var seconds := 0.0
+	for i in FLYING_STEPS:
+		var reach := system.open_reach(from.plus(line * ((i + 0.5) / FLYING_STEPS))) if system != null else -1.0
+		seconds += piece / FlightComputer.open_limit(reach)
+	return seconds
+
+## `seconds` of flying as text: minutes, or hours past 90 minutes.
+static func time_text(seconds: float) -> String:
+	var minutes := seconds / 60.0
 	if minutes > 90.0:
 		return "%d H FLYING" % roundi(minutes / 60.0)
 	return "%d MIN FLYING" % maxi(1, roundi(minutes))
