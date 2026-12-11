@@ -291,33 +291,14 @@ func test_streaks_keep_their_place_across_a_shift():
 	var moved := m.emission_shape_offset - offset
 	assert_almost_eq((moved - up * moved.dot(up)).length(), 50.0, 0.5, "the slab came along")
 
-## Task 14: the sand runs on Kindl too, in the snow palette's `streak`.
-func test_blows_on_kindl_in_the_snow_palettes_streak():
+## No blowing snow on Kindl (the owner, 2026-12-10: the moving lines did not
+## look good beside the falling snow): the streaks blow on dunes only.
+func test_no_blowing_snow_on_kindl():
 	var kindl := _body(&"p3.m1")
 	assert_eq(kindl.recipe.archetype, WorldRecipe.Archetype.SNOW)
 	await _set_down(&"p3.m1")
-	assert_true(_sand.emitting, "wind-blown snow at Kindl's ground")
-	var streak: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"streak"]
-	var albedo := ((_sand.draw_pass_1 as QuadMesh).material as StandardMaterial3D).albedo_color
-	assert_true(Color(albedo.r, albedo.g, albedo.b).is_equal_approx(Color(streak.r, streak.g, streak.b)),
-		"%s is the snow's streak %s" % [albedo, streak])
-	var wind := _where().terrain_of(kindl).wind_at(_where().up())
-	var m := _process_material()
-	assert_lt(rad_to_deg(m.direction.angle_to(_sand.global_basis.inverse() * wind)), 1.0)
-
-## Review fix: Kindl's wind swirls round its wind axis's poles as the desert's
-## does, so the blowing snow fades out toward them by the same pole_fade.
-func test_blowing_snow_fades_out_at_kindl_s_wind_poles():
-	var kindl := _body(&"p3.m1")
-	await _set_down(&"p3.m1")
-	assert_true(_sand.emitting, "snow blows on the open ground")
-	var axis := _where().terrain_of(kindl).wind_axis
-	assert_ne(axis, Vector3.UP, "Kindl has a wind axis of its own")
-	var across := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
-	await _move_over(kindl, (axis * 0.98 + across * sqrt(1.0 - 0.98 * 0.98)).normalized())
-	assert_almost_eq(_where().up().dot(axis), 0.98, 0.001)
-	assert_lt(_where().altitude(), BlowingSand.SAND_LOW, "low over the pole")
-	assert_eq(_sand.amount_ratio, 0.0, "none at the pole")
+	assert_lt(_where().altitude(), BlowingSand.SAND_LOW, "low over Kindl's ground")
+	assert_eq(_sand.amount_ratio, 0.0, "none on Kindl")
 	assert_false(_sand.emitting)
 
 func test_colours_come_from_the_palette():

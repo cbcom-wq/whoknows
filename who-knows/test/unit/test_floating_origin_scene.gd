@@ -639,7 +639,8 @@ func test_everything_outside_is_covered_at_a_canyon_grove():
 	assert_eq(_uncovered(), [], "the grove, its palms and the ground all shift")
 
 ## Kindl, the snow moon (Kindl spec, Checkpoint C): the starter set down on the `landing_ground` flat,
-## its cover (stones, shards, grass), firs near and far, and the blowing and falling snow all loaded;
+## its cover (stones, shards, grass), firs near and far, and the falling snow all loaded (no blowing
+## snow: removed at the owner's word, 2026-12-10);
 ## every chunk, block and particle system outside the interior is covered, and a shift leaves the
 ## flakes' box where it was over the hull.
 func test_everything_outside_is_covered_on_kindl_with_cover_firs_and_weather():
@@ -681,7 +682,7 @@ func test_everything_outside_is_covered_on_kindl_with_cover_firs_and_weather():
 	assert_gt(firs, 0, "drawn as MultiMeshes")
 	var snow: FallingSnow = _root.star_system.snow
 	assert_true(snow.emitting, "the snow is falling on Kindl's ground")
-	assert_true(_root.star_system.sand.emitting, "and blowing along it")
+	assert_false(_root.star_system.sand.emitting, "no blowing snow")
 	assert_eq(_uncovered(), [], "the ground, its cover, the firs and the weather all shift")
 	var before := snow.global_position - hull.global_position
 	_universe.shift(Vector3(Universe.STEP, 0.0, 0.0))

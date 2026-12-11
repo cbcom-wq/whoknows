@@ -3,8 +3,8 @@
 Status: **approved by the owner 2026-11-30** ("we can start with just the moon and terrain/environment"). Drafted 2026-11-29. Branch `snow-moon`, worktree `D:/git/whoknows-snow-moon`.
 **Built 2026-12-06** on `snow-moon` (not yet merged): the moon pinned as WADIS's `p3.m1`, the faster open-space gap, far worlds
 through air, the `SNOW` land with its ranges, frozen streams and lakes, volcanoes and drifts, the golden sun, WADIS-shine, the
-middle look and Kindl's air (look D), capped stones, ice shards, firs and forests (dark bands from afar), blowing and falling
-snow, and smooth-lit distant ground. The owner approved it at Checkpoints A (2026-12-05), B (2026-12-05) and C (2026-12-06);
+middle look and Kindl's air (look D), capped stones, ice shards, firs and forests (dark bands from afar), falling
+snow (blowing snow was built and removed, §7.4), and smooth-lit distant ground. The owner approved it at Checkpoints A (2026-12-05), B (2026-12-05) and C (2026-12-06);
 §11 records C. What is left: the owner's tuning of the falling snow, and the later designs (the towns, the moon's other
 places). The style guide's §3.9 (*The snow*, *Kindl's light*, *Far worlds through air*) and §7 record the rules and the
 look test.
@@ -364,7 +364,8 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
 - `ice`: the frozen lakes and streams, a pale grey-teal, opaque, flat facets (as the sea: no transparency, no
   specular).
 - `sky_low` / `sky_high`: a pale warm horizon over a soft steel-blue top. *Builder's from renders.*
-- `boulder`, `grass` (ice shards' tint), `streak` (blowing snow), `flake` (falling snow).
+- `boulder`, `grass` (ice shards' tint), `flake` (falling snow). (`streak`, for blowing snow, was
+  removed with it: §7.4.)
 
 **Every colour is the owner's to approve from renders** (Checkpoint B). The style guide gets a
 *The snow* subsection under §3.9 with what is approved.
@@ -408,6 +409,10 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
 
 - **Blowing snow:** `BlowingSand`'s streaks in `streak`, along the wind, near the ground, by air
   and altitude as on the desert. Extend `BlowingSand` (or a sibling) to SNOW; do not fork it.
+  *Built in Task 14, then removed at the owner's word on 2026-12-10:* "The 'blowing snow' just
+  lines moving by does not look good and there's too much between that and the falling snow from
+  the sky. So I say we just remove the blowing lines." `BlowingSand` is the desert's alone again;
+  falling snow stays as built.
 - **Falling snow:** a slow fall of small flakes (`flake`) in a box round the eye, on foot and in
   low flight, thinning out by 60 m up. *Starting point:* the same budget as blowing sand, 160
   quads, faded within 2 m of the eye (style guide §2.6). Particles, `StandardMaterial3D`.
@@ -590,6 +595,8 @@ Built in three parts, each ending with renders for the owner:
    the owner's to tune in a separate session.
 6. **The dotted column** sometimes seen through WADIS's disc from Kindl is the system's asteroid belt seen edge-on, not
    a bug.
+7. **No blowing snow** (the owner, 2026-12-10, after Checkpoint C): the blowing lines were removed, as they did not
+   look good and crowded the falling snow (§7.4). `BlowingSand` blows on deserts only; falling snow is unchanged.
 
 Frame rates on the GTX 960 after the last of these changes (`kindl_trip.gd`, `kindl_render.gd`, one Godot on a quiet GPU):
 seated on the landing ground and in the firs 103 to 125 fps; flown at the assist's limit about 100 m over the highest

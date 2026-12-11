@@ -929,7 +929,7 @@ the builder's, tuned from renders; what the owner decided is a rule.
   glare; `dust` 8c97b4, the drifts' cool lee faces; `ground_high` b6b5b8, wind-packed;
   `rock` 4a4a4e only on faces over 60° (35° and 50° turned the mountains brown); `basalt` 1e1e23;
   `ice` 6f9a9e; `forest` 0e1812 (below); `fir` 1f3a2a and `fir_snow` c8c0b2; `flake` f0ece4,
-  `streak` e8e4dc, `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
+  `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
   `SpacePalette.SNOW_SUN` fff2e2 is the sun's colour there.
 - **The sun stays golden.** On snow `AirMood` holds the sun's colour at what it is 30° up
   (`WARM_CAP` 0.5) however high it climbs and turns the star's light 85% toward `SNOW_SUN`
@@ -967,12 +967,15 @@ the builder's, tuned from renders; what the owner decided is a rule.
   treeline). One switch at about 2 km (`WorldTerrain.FOREST_AFAR_QUAD` (45, 85) m quads: a half-mix between
   two depths drew a third look), where the firs' forest ground and the far blend agree; ice, rock and
   stamps are never tinted. The first build, a sage camouflage over the whole moon from orbit, was dull.
-- **Weather.** Blowing snow is `BlowingSand`'s streaks in `streak`, along the wind (extended, not forked).
+- **Weather.** No blowing snow: it was built (`BlowingSand`'s streaks in a snow `streak`, Task 14) and
+  removed at the owner's word on 2026-12-10, "just lines moving by does not look good and there's too
+  much between that and the falling snow from the sky". `BlowingSand` blows on dunes only, and the
+  snow palette has no `streak`.
   **Falling snow** (`FallingSnow`) is 400 flakes (`FALL_AMOUNT`: the plan said 160, and 160 looked empty), 4-6.5 cm,
   falling 0.6-1.2 m/s in a box (30 x 20 x 30 m) stood to the local up round the eye, in the `flake` colour, billboard
   quads and no shader, from air 0.3, thinning out between 30 and 60 m over the ground, faded
-  within 7 m of the eye, none under a roof. Both are in `Universe.EXTERIOR_SPACE` with local coordinates, never
-  `HOLDS_SHIFT`, and neither shows in the cabin. **The owner will tune the flakes' density and colour in a
+  within 7 m of the eye, none under a roof. It is in `Universe.EXTERIOR_SPACE` with local coordinates, never
+  `HOLDS_SHIFT`, and never shows in the cabin. **The owner will tune the flakes' density and colour in a
   separate session**; they are hard to see against the snow in stills.
 - **Checkpoint C (2026-12-06), what the owner decided:** Kindl's air, look D (*Kindl's light*, below); distant
   ground smooth-lit on every world design from now on (the rule at the head of this section); forests from

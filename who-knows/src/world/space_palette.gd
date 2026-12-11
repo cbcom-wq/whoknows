@@ -84,7 +84,7 @@ const SNOW_PALETTE := 9
 ## dark, `dust` loose stuff, `accent` a site's lit parts, `sky` the
 ## atmosphere's tint (`sky_low` at the horizon, `sky_high` overhead),
 ## `boulder` a lifted rock, `grass` the cover plants (drawn on deserts only for
-## now), `streak` a pale wind line, `sea_shallow` and `sea_deep` the desert's
+## now), `streak` a pale wind line (deserts only), `sea_shallow` and `sea_deep` the desert's
 ## water over a shallow and a deep seabed; the snow world's `ice` its frozen
 ## streams and lakes, `basalt` its volcanoes' slopes (darker and cooler than its
 ## `rock`), `fir` and `fir_snow` its firs, `forest` its forests' own ground from
@@ -132,7 +132,7 @@ const WORLDS: Array[Dictionary] = [
 	{&"name": &"snow", &"ground_low": Color("c8c3bb"), &"dust": Color("8c97b4"), &"ground_high": Color("b6b5b8"),
 		&"rock": Color("4a4a4e"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
 		&"sky": Color("c4cbdc"), &"sky_low": Color("d6cdc4"), &"sky_high": Color("7a93bc"),
-		&"boulder": Color("4e4c50"), &"grass": Color("9fc0c8"), &"streak": Color("e8e4dc"),
+		&"boulder": Color("4e4c50"), &"grass": Color("9fc0c8"),
 		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),
 		&"forest": Color("0e1812")},
 ]

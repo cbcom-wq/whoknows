@@ -94,7 +94,7 @@ func test_the_snow_palette_has_its_keys_and_is_held_under_white():
 	var p: Dictionary = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE]
 	assert_eq(p[&"name"], &"snow")
 	for key in [&"ground_low", &"dust", &"ground_high", &"rock", &"basalt", &"ice", &"accent", &"sky", &"sky_low",
-			&"sky_high", &"boulder", &"grass", &"streak", &"flake", &"fir", &"fir_snow", &"forest"]:
+			&"sky_high", &"boulder", &"grass", &"flake", &"fir", &"fir_snow", &"forest"]:
 		assert_true(p.has(key), str(key))
 	var c: Color = p[&"ground_low"]
 	assert_lt(maxf(c.r, maxf(c.g, c.b)), 0.8)
