@@ -293,6 +293,27 @@ the `snow` palette's `fir` `16281e` (*starting*; the owner sees it at A), `fir_s
 - [ ] **Step 7: Checkpoint C.** Show the owner under attack beside the concept, the rooms and the fps table. **Stop until they approve.**
 - [ ] **Step 8: Commit** `feat(world): Kerzental's church, inn, town hall and home`.
 
+### Task 12a: The Gasthof and the Badehaus (the owner, Checkpoint C, 2026-12-11)
+
+Spec §6.5a. Concept: `D:/git/whoknows/docs/concepts/kindl-village/bar-and-spa.html` (pool option B, plus two round tubs from option A).
+
+**Files:**
+- Modify: `tools/blender/kerzental_rooms.py` (two more rooms), create `who-knows/assets/kindl/gasthof.glb`, `badehaus.glb`
+- Modify: `who-knows/src/world/kerzental_rooms.gd` (`SCENES` gains `gasthof`, `badehaus`), `who-knows/src/world/kerzental_build.gd` and `who-knows/data/places/kerzental.json` (the Gasthof replaces one front-only house; the Badehaus and its deck on the lake shore by Seestraße), `who-knows/data/systems/kesdra.json` (a flatten stamp if the shore needs one), `who-knows/test/probes/kerzental.gd` (spots: gasthof_hall, gasthof_room, badehaus_out, sauna, quiet, massage, deck)
+- Test: `who-knows/test/unit/test_kerzental_rooms.gd`, `who-knows/test/unit/test_kerzental_build.gd`
+
+**Interfaces:**
+- Consumes: `KerzentalRooms.put(room, holder, f, attack)`, `MAX_LAMPS` 4, `wake_nearest` (20 m), the async build's slices (Task 11), `TownHouse` for the Gasthof's shell (open, storeys 3) or a landmark builder of its own.
+- Produces: rooms `&"gasthof"` (with an upstairs reached by a stair) and `&"badehaus"` (sauna, quiet room, massage room, deck with the long pool and two tubs); steam `GPUParticles3D` children of the room, `local_coords` true.
+
+- [ ] **Step 1: Model** both in the room script, sized to their shells.
+- [ ] **Step 2: Write the failing tests:** the four rooms' tests extended to six (`test_each_room_loads_and_is_lit`, `test_each_room_paints_from_the_palette`, `test_you_can_walk_in` including the Gasthof's stair to each guest room and the Badehaus's door to the deck, `test_attack_shows_the_attack_set`, the real-terrain floor and door test); `test_the_spa_steams_less_under_attack`; `test_houses_are_the_concepts_seventy_six` becomes 75 front-only houses plus the Gasthof; the ≤ 16 active real lights test covers the new spots.
+- [ ] **Step 3: Run** them. Expected: FAIL.
+- [ ] **Step 4: Implement** the rooms, their places and the steam.
+- [ ] **Step 5: Run** `test_kerzental_rooms.gd`, `test_kerzental_build.gd`, `test_kerzental_state.gd`, `test_system_design.gd`, `test_visual_style_rules.gd`, `test_floating_origin_scene.gd`. Expected: PASS (known failures aside).
+- [ ] **Step 6: Render** the new spots in both states and the sweep in both states; every reading at least 80.
+- [ ] **Step 7: Commit** `feat(world): Kerzental's Gasthof and Badehaus`, then show the owner the renders.
+
 ### Task 13: Documents; Checkpoint D
 
 **Files:**

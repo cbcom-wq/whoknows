@@ -220,6 +220,37 @@ refuge), the town hall (council room, the radio set the distress call came from,
 mast), and the home (a family's living room, its own small tree). Warm, lived-in, empty of people.
 Each has an under-attack dressing (overturned chairs, a barricaded inner door) where it is cheap.
 
+### 6.5a The Gasthof and the Badehaus (the owner, 2026-12-11)
+
+Asked for at Checkpoint C and drawn in the concept `docs/concepts/kindl-village/bar-and-spa.html`
+(https://claude.ai/artifact/Qaxvq2iGuxRgxP9enR2zaR), which the owner liked. Two more open buildings,
+made as the four rooms are (Blender script, `.glb` in `assets/kindl/`, `KerzentalRooms`), walk-in only
+for now: what they are *for* (sleeping, resting, healing) belongs to the villagers and mission designs.
+
+- **The Gasthof**, a bar with rooms upstairs to sleep in: a half-timbered house of two to three
+  storeys (stone base, balcony over the door, a hanging sign, garlands) that takes the place of one of
+  the concept's front-only houses on the main street or the square. Downstairs a beer hall: long
+  tables and benches, a tap counter with brass taps and steins, barrels, a tiled stove, a
+  Herrgottswinkel corner, antlers, pendant lamps. A stair to a landing and **two or three guest
+  rooms**: a wooden bed with a red-check duvet, a washstand, a wardrobe, a rug, a candle in the window.
+  The inn stays the refuge; the Gasthof is the other place to drink and sleep.
+- **The Badehaus**, the spa, at the town's edge on the lake shore by Seestraße: a timber building with
+  an entry hall, a **pine sauna** (three tiers of benches, a stove with stones, a small window), a
+  **quiet room** (loungers with blankets, a window on the lake) and a **massage room with hot stones**
+  (a padded table, a tray or stove of glowing stones, oils, folded towels, candles). It opens onto a
+  lantern-lit deck at the water with **one long stone-edged pool along the shore** (the concept's B,
+  snow-capped boulders on its rim) and **two round wooden hot tubs** beside it, all steaming into the
+  dusk, the dark spruce behind.
+- **Steam** is soft billboard sprites from built-in particles in the place's local space (no world-space
+  particles, so no `HOLDS_SHIFT`, and no `ShaderMaterial`), thinned under attack.
+- **Light** as the four rooms': at most 4 real lamps per room, waking only for the room you are within
+  20 m of, no shadows; the deck counts as the spa's room. The water glows by emission, not by lights.
+- **Under attack** (cheap, as §6.5): windows dark or boarded, benches, stools and loungers overturned,
+  duvets pulled off, garlands cut, the deck's lanterns out and the steam thin, claw marks on the
+  Gasthof's door, a guest room's door and the sauna's door barricaded.
+- **Ground:** each sits on the village floor or its own flatten stamp; the deck's edge meets the lake
+  without terrain through floors or water (the four rooms' lesson). Both pass the walk-in test.
+
 ### 6.6 The forest track
 
 From Seestraße's end east into the trees, toward night (the concept picks the flattest heading
