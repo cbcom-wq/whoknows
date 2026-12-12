@@ -61,7 +61,7 @@ Status: done, with concerns (below). Commits on `kindl-village`: see the end of 
 ## Frame rates (1280x720, GTX 960, floor 80)
 
 Restored: square 127, main 137, back 126, see 118, hover 110, church 118, inn 108, rathaus 112, home 115, gasthof_hall 118,
-gasthof_room 112, badehaus_out 154, sauna 121, quiet 115, massage 148, deck 147, hill 138, track_0 124, track_300 163, track_700 (see log),
+gasthof_room 112, badehaus_out 154, sauna 121, quiet 115, massage 148, deck 147, hill 138, track_0 124, track_300 163, track_700 141,
 track_end 93, air 92, range 102, orbit 251. **Worst 92 (air).**
 
 Attack: square 140, main 147, back 134, see 124, hover 112, church 122, inn 113, rathaus 115, home 122, gasthof_hall 126,
