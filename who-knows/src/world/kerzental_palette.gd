@@ -35,7 +35,9 @@ const PINE := Color("c09058")
 const PINE_DARK := Color("a97a46")
 const WATER := Color("5f9aa8")
 ## Steam over the Badehaus's pools: soft warm white, and the same clear (a puff's edge and its ends).
-const STEAM := Color(0.93, 0.9, 0.86, 0.34)
+const STEAM := Color(0.93, 0.9, 0.86, 0.22)
+## The steam's thin end, higher up a wisp.
+const STEAM_THIN := Color(0.93, 0.9, 0.86, 0.1)
 const STEAM_SOLID := Color(0.93, 0.9, 0.86, 1.0)
 const STEAM_CLEAR := Color(0.93, 0.9, 0.86, 0.0)
 ## A window that is dark.

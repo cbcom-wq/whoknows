@@ -83,3 +83,20 @@ Inspected: no black or blown-out frames, nothing floating or sunk, no terrain th
   glow faces the wall.
 - Houses far from a place's middle tilt against gravity (0.05 per m); the Badehaus floor is visibly sloped relative to the bank.
 - Not done: no skill or docs changes beyond a short "as built" note in spec section 6.5a.
+
+## Fix round 1
+
+Changes: pool basin lowered to y-0.25 and the water raised to y+0.14 (a hand under the 0.3 m kerb), same pale `water` as the tubs;
+Gasthof slabs plastered underneath with beams under the first-floor ceiling, a sill with two glowing candles at each guest-room
+window, lamps now hall a, hall c, rooms (first floor), suite (second floor) (attack: hall + rooms); sauna stove stones emissive
+`ember` (cold `cobble` under attack); steam now 0.45-0.9 m sprites, density 1.2 (restored 39 particles, attack 13),
+turbulence, widening and thinning as they rise (palette `STEAM_THIN`); probe `sauna` moved to the back corner looking at tiers and
+stove, `gasthof_room` looks at window, wardrobe, washstand and bed; build test asserts 74 front-only + home + gasthof and no `row23_0`;
+rooms test asserts every stoop ends on the ground (each drop at most 0.3 m).
+
+Tests (one file per call): test_kerzental_rooms 15/15, test_kerzental_build 12/12, test_visual_style_rules 5/5,
+test_floating_origin_scene 35/35. Renders: `probe kerzental.gd -- <out> spot=badehaus_out,deck,gasthof_room,sauna,gasthof_hall,massage,quiet state=<restored|attack>`
+(no --headless, 1280x720, no other Godot running); PNGs overwritten in checkpoint-12a, fps in `fix1_fps.log`.
+
+fps restored: badehaus_out 159, deck 148, gasthof_room 113, sauna 116, gasthof_hall 121, massage 150, quiet 115.
+fps attack: badehaus_out 161, deck 155, gasthof_room 121, sauna 123, gasthof_hall 127, massage 160, quiet 125. Lowest 113.

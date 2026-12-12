@@ -356,6 +356,7 @@ func test_the_floor_is_over_the_ground_and_the_door_is_a_step():
 			var stoop: bool = room in [&"gasthof", &"badehaus"]
 			var space := node.get_world_3d().direct_space_state
 			var last := floor_top
+			var stoop_ended := false
 			for k in range(0, 46):
 				var d := 0.1 * k + 0.05
 				if not stoop and not d in [0.5, 1.0, 2.0]:
@@ -364,11 +365,15 @@ func test_the_floor_is_over_the_ground_and_the_door_is_a_step():
 				var g := (on.call(q.x, -q.z) as Vector3).y
 				if stoop:
 					var top := _floor_at(space, r.transform * Vector3(door.x, 0.0, door.z - wall - d), floor_top + 0.5)
+					if is_nan(top) and d > 1.0:
+						stoop_ended = true
 					g = maxf(g, top) if not is_nan(top) else g
 					assert_lte(last - g, MAX_STEP + 0.001, "%s: the way down from the door drops %.2f at %.1f m" % [room, last - g, d])
 					last = g
 				else:
 					assert_lte(absf(floor_top - g), MAX_STEP, "%s: the step from the ground %.1f m outside is %.2f" % [room, d, floor_top - g])
+			if stoop:
+				assert_true(stoop_ended, "%s: the stoop ends on the ground within 4.6 m of the door (each drop at most a step)" % room)
 
 
 ## A walk along `way` (room frame points; y ignored): the floor under every 0.12 m never rises more than

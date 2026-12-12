@@ -82,8 +82,8 @@ const ATTACK := "attack_"
 ## STEAM_FADE_TO m off, fading out from STEAM_FADE_FROM.
 const STEAM_LIFE := 5.0
 const STEAM_RISE := Vector2(0.25, 0.5)
-const STEAM_SIZE := Vector2(1.3, 2.4)
-const STEAM_DENSITY := 0.35
+const STEAM_SIZE := Vector2(0.45, 0.9)
+const STEAM_DENSITY := 1.2
 const STEAM_LEAST := 4
 const STEAM_FADE_FROM := 45.0
 const STEAM_FADE_TO := 70.0
@@ -246,10 +246,19 @@ static func _steam(e: Node3D) -> void:
 		m.initial_velocity_max = STEAM_RISE.y
 		m.scale_min = STEAM_SIZE.x
 		m.scale_max = STEAM_SIZE.y
+		m.turbulence_enabled = true
+		m.turbulence_noise_strength = 0.6
+		m.turbulence_noise_scale = 2.5
+		var shrink := Curve.new()
+		shrink.add_point(Vector2(0.0, 0.6))
+		shrink.add_point(Vector2(1.0, 1.6))
+		var shrink_tex := CurveTexture.new()
+		shrink_tex.curve = shrink
+		m.scale_curve = shrink_tex
 		if _steam_ramp == null:
 			var ramp := Gradient.new()
-			ramp.offsets = PackedFloat32Array([0.0, 0.2, 0.75, 1.0])
-			ramp.colors = PackedColorArray([KerzentalPalette.STEAM_CLEAR, KerzentalPalette.STEAM, KerzentalPalette.STEAM, KerzentalPalette.STEAM_CLEAR])
+			ramp.offsets = PackedFloat32Array([0.0, 0.12, 0.5, 1.0])
+			ramp.colors = PackedColorArray([KerzentalPalette.STEAM_CLEAR, KerzentalPalette.STEAM, KerzentalPalette.STEAM_THIN, KerzentalPalette.STEAM_CLEAR])
 			_steam_ramp = GradientTexture1D.new()
 			_steam_ramp.gradient = ramp
 		m.color_ramp = _steam_ramp

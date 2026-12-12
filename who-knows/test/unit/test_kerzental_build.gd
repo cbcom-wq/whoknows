@@ -104,6 +104,12 @@ func test_houses_are_the_concepts_seventy_six():
 	# The concept's buildVillage lays 74 houses in its rows and two one-offs (run in node); the Gasthof (Task 12a) replaces row 23's first house, so the count holds; the spec's
 	# "30-40" undercounts the approved concept, whose rows are the layout (spec §6.1).
 	assert_eq(_of_kind(_restored, "house").size(), 76)
+	var closed := _of_kind(_restored, "house").filter(func(p: Dictionary) -> bool: return not p["open"])
+	assert_eq(closed.size(), 74, "74 front-only houses; the other two are the home and the Gasthof")
+	var inn_ids := _of_kind(_restored, "house").filter(func(p: Dictionary) -> bool: return p["open"]).map(func(p: Dictionary) -> String: return p["id"])
+	inn_ids.sort()
+	assert_eq(inn_ids, ["gasthof", "home"])
+	assert_false(_of_kind(_restored, "house").any(func(p: Dictionary) -> bool: return p["id"] == "row23_0"), "the Gasthof took row 23's first house")
 	assert_eq(_of_kind(_restored, "gate").size(), 2)
 
 func test_lights_are_at_most_12():

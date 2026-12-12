@@ -1223,7 +1223,7 @@ def chandelier(x, top, z, y):
 
 def slab(name, y0, y1, x0, x1, z0, z1, walk=True):
     """A floor between storeys: dark joists under, boards on top, and (walk) the solid you stand on."""
-    block(uid(name), (x0, y0, z0), (x1, y1 - 0.04, z1), "timber")
+    block(uid(name), (x0, y0, z0), (x1, y1 - 0.04, z1), "plaster")
     block(uid(name + "_boards"), (x0, y1 - 0.04, z0), (x1, y1, z1), "wood")
     if walk:
         walked(name, (x0, y0, z0), (x1, y1, z1))
@@ -1585,6 +1585,8 @@ def gasthof():
     # the second floor's slab, with its well
     slab("slab3_e", CEIL2, S3, HOLE2[1], hx + 0.1, -hz - 0.1, hz + 0.1)
     slab("slab3_s", CEIL2, S3, -hx - 0.1, HOLE2[1], HOLE2[3], hz + 0.1)
+    for z in (-0.2, 1.6, 3.4):
+        block(uid("beam"), (-hx, CEIL2 - 0.18, z - 0.1), (hx, CEIL2, z + 0.1), "timber", 0.01)
     # rails round the wells (first floor level, second floor level)
     rail("rail1_w", (3.66, S2, -3.4), (3.66, S2, HOLE1[3] - 0.05))
     rail("rail2_s", (-3.3, S3, HOLE2[3] - 0.04), (HOLE2[1], S3, HOLE2[3] - 0.04))
@@ -1622,13 +1624,13 @@ def gasthof():
     solid("landing_chest", (0.0, S3, -hz), (1.6, S3 + 0.55, -hz + 0.6))
     # the lights: three real lamps in the hall and one on the landing; under attack two
     with group("restored_lights"):
-        empty("lamp_hall_a", (-3.0, 2.45, -1.0))
-        empty("lamp_hall_b", (-0.6, 2.45, 1.0))
-        empty("lamp_hall_c", (1.8, 2.45, 2.9))
-        empty("lamp_landing", (0.4, S2 + 2.4, -2.6))
+        empty("lamp_hall_a", (-2.4, 2.45, -0.5))
+        empty("lamp_hall_c", (1.4, 2.45, 2.2))
+        empty("lamp_rooms", (-0.9, S2 + 2.4, 1.0))
+        empty("lamp_suite", (-2.4, S3 + 2.4, 1.2))
     with group("attack_lights"):
         empty("lamp_hall_low", (-0.6, 2.45, 1.0))
-        empty("lamp_landing_low", (0.4, S2 + 2.4, -2.6))
+        empty("lamp_rooms_low", (-0.9, S2 + 2.4, 1.0))
     # the windows boarded under attack (planks over five panes), room A's door barricaded
     with group("attack_boards"):
         for x in (-2.08, 0.0, 4.16):
@@ -1687,13 +1689,13 @@ def guest_room(name, bx, y0, x0, x1, k=0, two=None, y_win=4.2):
         solid("wash_a", (-2.5, y0, 3.2), (-1.85, y0 + 0.9, 3.8))
         wardrobe(-2.28, 0.3, y0, -math.pi * 0.5)
         solid("ward_a", (-2.6, y0, -0.2), (-1.85, y0 + 2.1, 0.8))
-        candle(-ex + 0.12, y_win - 0.05, 0.0)
+        _sill_candles(-1, y_win, (0.0, 3.33))
     elif name == "b":
         washstand(4.3, 2.4, y0, math.pi * 0.5)
         solid("wash_b", (4.05, y0, 2.1), (4.85, y0 + 0.9, 2.7))
         wardrobe(4.32, 0.6, y0, math.pi * 0.5)
         solid("ward_b", (4.0, y0, 0.05), (4.88, y0 + 2.1, 1.15))
-        candle(ex - 0.12, y_win - 0.05, 0.0)
+        _sill_candles(1, y_win, (0.0, 3.33))
         block(uid("trunk"), (2.9, y0, 3.6), (3.8, y0 + 0.5, 4.2), "wood", 0.015)
         solid("trunk_b", (2.85, y0, 3.55), (3.85, y0 + 0.55, 4.25))
     else:
@@ -1701,7 +1703,7 @@ def guest_room(name, bx, y0, x0, x1, k=0, two=None, y_win=4.2):
         solid("wash_c", (-4.55, y0, 1.7), (-3.9, y0 + 0.9, 2.3))
         wardrobe(-4.35, 0.1, y0, math.pi * 0.5)
         solid("ward_c", (-4.65, y0, -0.45), (-3.95, y0 + 2.1, 0.7))
-        candle(-ex + 0.12, y_win - 0.05, 3.33)
+        _sill_candles(-1, y_win, (0.0, 3.33))
         with at(0.0, y0 - FLOOR, 0.0):
             table_round(-0.2, 0.9, r=0.4, h=0.74)
             chair(-0.2, 0.2, 0.0)
@@ -1709,6 +1711,15 @@ def guest_room(name, bx, y0, x0, x1, k=0, two=None, y_win=4.2):
         solid("table_c", (-0.6, y0, 0.5), (0.2, y0 + 0.8, 1.3))
         solid("chairs_c", (-0.55, y0, 0.0), (0.15, y0 + 0.9, 0.5))
         solid("chairs_c2", (-0.55, y0, 1.3), (0.15, y0 + 0.9, 1.85))
+
+
+def _sill_candles(side, y_win, zs):
+    """A sill under each of a guest room's side windows with a lit candle (two, a pair) on it."""
+    x = side * (GAST[0] - T)
+    for z in zs:
+        block(uid("sill"), (min(x, x - side * 0.2), y_win - 0.04, z - 0.5), (max(x, x - side * 0.2), y_win + 0.03, z + 0.5), "white")
+        candle(x - side * 0.1, y_win + 0.03, z - 0.2, h=0.22)
+        candle(x - side * 0.1, y_win + 0.03, z + 0.2, h=0.18)
 
 
 def store_room():
@@ -1872,8 +1883,10 @@ def sauna():
     for i in range(7):
         a = i * 0.9
         r = 0.13 + 0.02 * (i % 3)
-        lathe(uid("stone"), [(0.0, 0.0), (r, 0.0), (r * 0.8, r), (0.0, r * 1.1)],
-              (-3.4 + math.cos(a) * 0.15, FLOOR + 0.8, 1.45 + math.sin(a) * 0.12), "cobble", 5)
+        for tag, mat in (("restored_flames", "ember"), ("attack_stones", "cobble")):
+            with group(tag):
+                lathe(uid("stone"), [(0.0, 0.0), (r, 0.0), (r * 0.8, r), (0.0, r * 1.1)],
+                      (-3.4 + math.cos(a) * 0.15, FLOOR + 0.8, 1.45 + math.sin(a) * 0.12), mat, 5)
     rod("stove_pipe", (-3.36, FLOOR + 0.8, 1.45), (-3.36, 2.6, 1.45), 0.06, "iron", 6)
     rod("stove_pipe2", (-3.36, 2.66, 1.45), (-3.36, CEIL, 1.45), 0.06, "iron", 6)
     for z in (1.0, 1.9):
@@ -2007,8 +2020,8 @@ def deck():
         for a0, a1 in ((z0, pz0), (pz1, z1)):
             block(uid("seam"), (x - 0.012, y, a0), (x + 0.012, y + 0.004, a1), "wood")
     # the pool: a dark basin, water just under the deck's top, a stone kerb, boulders with snow on them
-    block("pool_basin", (px0, y - 0.4, pz0), (px1, y - 0.1, pz1), "dark")
-    block("pool_water", (px0 + 0.3, y - 0.14, pz0 + 0.3), (px1 - 0.3, y - 0.1, pz1 - 0.3), "water")
+    block("pool_basin", (px0, y - 0.5, pz0), (px1, y - 0.25, pz1), "dark")
+    block("pool_water", (px0 + 0.3, y - 0.25, pz0 + 0.3), (px1 - 0.3, y + 0.14, pz1 - 0.3), "water")   # a hand under the kerb
     kerb = 0.34
     block("kerb_n", (px0 - 0.1, y, pz0 - 0.1), (px1 + 0.1, y + 0.3, pz0 + kerb), "stone", 0.02)
     block("kerb_s", (px0 - 0.1, y, pz1 - kerb), (px1 + 0.1, y + 0.3, pz1 + 0.1), "stone", 0.02)
