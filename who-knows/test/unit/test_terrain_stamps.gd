@@ -455,3 +455,212 @@ func test_a_shaped_basin_follows_its_rim():
 	assert_eq(basin.dig(3.0), basin.depth, "asked toward no way it is round")
 	var c := basin.copy()
 	assert_eq(c.flat_radius(_at(basin.centre, 1.0, 0.7, r.radius_m)), basin.flat_radius(_at(basin.centre, 1.0, 0.7, r.radius_m)), "a copy keeps its shape")
+
+# --- CLEAR stamps (the Kerzental plan, Task 1) ---------------------------------
+
+## Kindl (seed 1337, p3.m1) as test_kindl builds it, from a fresh recipe each call
+## so a stamp added to one never reaches another; and a direction on it in the forest
+## nearest its landing.
+func _kindl() -> SystemBody:
+	return SystemRecipe.from_seed(1337).body(&"p3.m1")
+
+func _kindl_forest(t: WorldTerrain, kindl: SystemBody) -> Vector3:
+	var land := Vector3.ZERO
+	for p in SystemRecipe.from_seed(1337).places():
+		if p.id == &"landing" and p.body_id == kindl.id:
+			land = p.local_dir(0.0, 0.0, kindl.radius)
+	var t1 := land.cross(Vector3.UP if absf(land.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := land.cross(t1)
+	for r in range(1, 40):
+		for a in 16:
+			var ang := TAU * a / 16.0
+			var d := (land + (t1 * cos(ang) + t2 * sin(ang)) * (r * 50.0 / t.radius)).normalized()
+			if t.in_forest(d, t.slope_at(d)):
+				return d
+	return Vector3.ZERO
+
+## A CLEAR of long half axis `radius` and `stretch`, its long axis toward the
+## tangent `along`.
+static func _clear(id: StringName, centre: Vector3, radius: float, stretch: float, along: Vector3) -> TerrainStamp:
+	var s := TerrainStamp.new()
+	s.id = id
+	s.kind = TerrainStamp.Kind.CLEAR
+	s.centre = centre.normalized()
+	s.radius = radius
+	s.stretch = stretch
+	s.axis = along
+	s.shape()
+	return s
+
+static func _tangent(centre: Vector3) -> Vector3:
+	return centre.cross(Vector3.UP if absf(centre.y) < 0.9 else Vector3.RIGHT).normalized()
+
+func test_a_clear_stamp_changes_no_height():
+	var k := _kindl()
+	var plain := WorldTerrain.new(k.recipe)
+	var d0 := _kindl_forest(plain, k)
+	assert_ne(d0, Vector3.ZERO)
+	var with_recipe := _kindl().recipe
+	var clear := _clear(&"track", d0, 60.0, 10.0, _tangent(d0))
+	with_recipe.stamps.append(clear)
+	var t := WorldTerrain.new(with_recipe)
+	assert_eq(t.stamps.size(), plain.stamps.size() + 1)
+	assert_false(clear.has_level())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 20:
+		var d := _on_axes(clear, rng.randf_range(-70.0, 70.0), rng.randf_range(-12.0, 12.0), plain.radius)
+		assert_true(is_equal_approx(t.height_at(d), plain.height_at(d)), "height at %d" % i)
+	assert_true(is_equal_approx(t.height_at(clear.centre), plain.height_at(clear.centre)))
+
+func test_a_clear_stamp_keeps_cover_off():
+	var k := _kindl()
+	var d0 := _kindl_forest(WorldTerrain.new(k.recipe), k)
+	var r := _kindl().recipe
+	var clear := _clear(&"track", d0, 60.0, 10.0, _tangent(d0))
+	r.stamps.append(clear)
+	var t := WorldTerrain.new(r)
+	assert_true(clear.is_round() == false)
+	assert_almost_eq(clear.reach(), 60.0, 1e-9)
+	assert_true(t.stamp_clear(clear.centre), "at its centre")
+	assert_true(t.stamp_clear(_on_axes(clear, 50.0, 0.0, t.radius)), "50 m along its long axis")
+	assert_false(t.stamp_clear(_on_axes(clear, 0.0, 10.0, t.radius)), "10 m off it across (6 m + 2 m margin)")
+
+func test_firs_keep_off_a_clear_stamp():
+	var k := _kindl()
+	var plain := WorldTerrain.new(k.recipe)
+	var d0 := _kindl_forest(plain, k)
+	assert_ne(d0, Vector3.ZERO)
+	var r := _kindl().recipe
+	var clear := _clear(&"track", d0, 60.0, 10.0, _tangent(d0))
+	r.stamps.append(clear)
+	var t := WorldTerrain.new(r)
+	var finest := CubeSphere.depth_for(t.radius)
+	var inside_before := 0
+	for far in [false, true]:
+		var key := CubeSphere.key_for(d0, finest - (CoverField.FAR_FIR_BLOCK_UP if far else CoverField.FIR_BLOCK_UP))
+		var spacing := CoverField.FAR_FIR_SPACING if far else GroundCover.FIR_SPACING
+		var centre := TerrainChunkData.centre_of(t, key)
+		for f: Array in GroundCover.firs_of(plain, key, spacing, centre, far):
+			if _in_ellipse(clear, (f[0] as Transform3D).origin + Vector3(centre), t.radius):
+				inside_before += 1
+		for f: Array in GroundCover.firs_of(t, key, spacing, centre, far):
+			var p: Vector3 = (f[0] as Transform3D).origin + Vector3(centre)
+			assert_false(_in_ellipse(clear, p, t.radius), "a fir stands in the cleared ellipse (far %s)" % far)
+	assert_gt(inside_before, 0, "without the stamp firs did stand there")
+
+static func _in_ellipse(s: TerrainStamp, p: Vector3, world_radius: float) -> bool:
+	var d := p.normalized()
+	return s.metres_from(d, world_radius) <= s.flat_radius(d)
+
+func test_a_clear_stamp_paints_its_ground():
+	var k := _kindl()
+	var plain := WorldTerrain.new(k.recipe)
+	var d0 := _kindl_forest(plain, k)
+	var r := _kindl().recipe
+	var clear := _clear(&"pad_ground", d0, 60.0, 10.0, _tangent(d0))
+	clear.ground = &"pad"
+	r.stamps.append(clear)
+	var t := WorldTerrain.new(r)
+	assert_eq(t.ground_at(clear.centre, 0.0), &"pad")
+	assert_eq(t.ground_at(_on_axes(clear, 50.0, 0.0, t.radius), 0.0), &"pad")
+	var out := _on_axes(clear, 0.0, 20.0, t.radius)
+	assert_eq(t.ground_at(out, 0.0), plain.ground_at(out, 0.0), "outside it is unchanged")
+	var bare := _clear(&"bare", d0, 60.0, 10.0, _tangent(d0))
+	var r2 := _kindl().recipe
+	r2.stamps.append(bare)
+	assert_eq(WorldTerrain.new(r2).ground_at(bare.centre, 0.0), plain.ground_at(bare.centre, 0.0), "no ground, no paint")
+
+# --- FOREST stamps (the Kerzental plan, Task 6a) --------------------------------
+
+static func _forest_stamp(id: StringName, centre: Vector3, radius: float, stretch: float, along: Vector3) -> TerrainStamp:
+	var s := _clear(id, centre, radius, stretch, along)
+	s.kind = TerrainStamp.Kind.FOREST
+	return s
+
+## A direction on Kindl where the forest's noise fails (may_be_forest false) on gentle
+## ground and a FOREST disc of `radius` there makes a forest stand at the centre: the
+## first such, searched out from the landing; ZERO if none.
+func _forest_gap(radius: float) -> Vector3:
+	var k := _kindl()
+	var plain := WorldTerrain.new(k.recipe)
+	var land := Vector3.ZERO
+	for p in SystemRecipe.from_seed(1337).places():
+		if p.id == &"landing" and p.body_id == k.id:
+			land = p.local_dir(0.0, 0.0, k.radius)
+	var t1 := _tangent(land)
+	var t2 := land.cross(t1)
+	for r in range(4, 60):
+		for a in 24:
+			var ang := TAU * a / 24.0
+			var d := (land + (t1 * cos(ang) + t2 * sin(ang)) * (r * 40.0 / plain.radius)).normalized()
+			if plain.may_be_forest(d) or plain.slope_at(d) > deg_to_rad(12.0):
+				continue
+			var r2 := _kindl().recipe
+			r2.stamps.append(_forest_stamp(&"f", d, radius, 1.0, _tangent(d)))
+			if WorldTerrain.new(r2).in_forest(d, plain.slope_at(d)):
+				return d
+	return Vector3.ZERO
+
+func test_a_forest_stamp_plants_forest():
+	var d0 := _forest_gap(80.0)
+	assert_ne(d0, Vector3.ZERO, "a gap in the forest to plant")
+	var plain := WorldTerrain.new(_kindl().recipe)
+	var r := _kindl().recipe
+	var forest := _forest_stamp(&"belt", d0, 80.0, 1.0, _tangent(d0))
+	r.stamps.append(forest)
+	var t := WorldTerrain.new(r)
+	assert_false(forest.has_level())
+	assert_almost_eq(forest.reach(), 80.0, 1e-9)
+	assert_false(plain.may_be_forest(d0))
+	assert_true(t.may_be_forest(d0), "the noise test passes inside")
+	assert_true(t.in_forest(d0, t.slope_at(d0)), "forest stands at the centre")
+	assert_false(t.stamp_clear(d0), "a forest stamp is not itself a clearing")
+	var finest := CubeSphere.depth_for(t.radius)
+	var key := CubeSphere.key_for(d0, finest - CoverField.FIR_BLOCK_UP)
+	var centre := TerrainChunkData.centre_of(t, key)
+	var inside := 0
+	for f: Array in GroundCover.firs_of(t, key, GroundCover.FIR_SPACING, centre):
+		if _in_ellipse(forest, (f[0] as Transform3D).origin + Vector3(centre), t.radius):
+			inside += 1
+	assert_gt(inside, 0, "firs stand inside the stamp")
+	for f: Array in GroundCover.firs_of(plain, key, GroundCover.FIR_SPACING, centre):
+		assert_false(_in_ellipse(forest, (f[0] as Transform3D).origin + Vector3(centre), t.radius), "none stood there before")
+	var out := _on_axes(forest, 120.0, 0.0, t.radius)
+	assert_eq(t.may_be_forest(out), plain.may_be_forest(out), "outside it is unchanged")
+	assert_eq(t.in_forest(out, t.slope_at(out)), plain.in_forest(out, plain.slope_at(out)))
+
+func test_a_forest_stamp_keeps_other_rules():
+	var d0 := _forest_gap(80.0)
+	assert_ne(d0, Vector3.ZERO)
+	var r := _kindl().recipe
+	r.stamps.append(_forest_stamp(&"belt", d0, 80.0, 1.0, _tangent(d0)))
+	var clear := _clear(&"clearing", d0, 20.0, 1.0, _tangent(d0))
+	r.stamps.append(clear)
+	var t := WorldTerrain.new(r)
+	assert_false(t.in_forest(d0, t.slope_at(d0)), "not inside another stamp's clear")
+	assert_false(t.in_forest(d0, deg_to_rad(40.0)), "not on a steep slope")
+	var lake := Vector3.ZERO
+	for p in SystemRecipe.from_seed(1337).places():
+		if p.id == &"lake":
+			lake = p.local_dir(0.0, 0.0, t.radius)
+	var r2 := _kindl().recipe
+	r2.stamps.append(_forest_stamp(&"on_lake", lake, 100.0, 1.0, _tangent(lake)))
+	var t2 := WorldTerrain.new(r2)
+	assert_true(t2.may_be_forest(lake))
+	assert_false(t2.in_forest(lake, 0.0), "none on the lake's ice and shore")
+
+func test_a_forest_stamp_changes_no_height():
+	var d0 := _forest_gap(80.0)
+	assert_ne(d0, Vector3.ZERO)
+	var plain := WorldTerrain.new(_kindl().recipe)
+	var r := _kindl().recipe
+	var forest := _forest_stamp(&"belt", d0, 90.0, 3.0, _tangent(d0))
+	r.stamps.append(forest)
+	var t := WorldTerrain.new(r)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	for i in 20:
+		var d := _on_axes(forest, rng.randf_range(-100.0, 100.0), rng.randf_range(-40.0, 40.0), plain.radius)
+		assert_true(is_equal_approx(t.height_at(d), plain.height_at(d)), "height at %d" % i)
+	assert_eq(t.ground_at(forest.centre, 0.0), plain.ground_at(forest.centre, 0.0), "no ground painted")

@@ -133,8 +133,9 @@ const WORLDS: Array[Dictionary] = [
 		&"rock": Color("4a4a4e"), &"basalt": Color("1e1e23"), &"ice": Color("6f9a9e"), &"accent": Color("ffd9a8"),
 		&"sky": Color("c4cbdc"), &"sky_low": Color("d6cdc4"), &"sky_high": Color("7a93bc"),
 		&"boulder": Color("4e4c50"), &"grass": Color("9fc0c8"),
-		&"flake": Color("f0ece4"), &"fir": Color("1f3a2a"), &"fir_snow": Color("c8c0b2"),
-		&"forest": Color("0e1812")},
+		&"flake": Color("f0ece4"), &"fir": Color("050b07"), &"fir_snow": Color("c8c0b2"),
+		&"forest": Color("030705"),
+		&"pad": Color("a8a49c"), &"track": Color("b9bcc8")},
 ]
 
 ## Space as the outside shows it with no air (desert-world spec §6.2): the

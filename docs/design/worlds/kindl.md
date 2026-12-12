@@ -17,13 +17,19 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
 
 - **Palettes:** `SpacePalette.WORLDS` entry `snow` (index 9), for everything on Kindl. Every
   colour is the owner's to approve from renders.
+- **Kerzental's palette:** `KerzentalPalette` (`src/world/kerzental_palette.gd`) is the town's palette: tile, timber, plaster, shutters, gold, copper, window and lamp glow, bulbs.
 - **Light and environment:** the middle look (below) wherever you are in Kindl's air; above it,
   and on every other world and in space, the outside keeps today's look. The cabin keeps its own.
-- **Shaders:** none of its own yet. `ground_ease.gdshader` as every world (§8.2). The Christmas
-  towns' window glow, when that design asks for it, is added here and to `WORLD_SHADERS`.
+- **Shaders:** none of its own yet (Kerzental's windows are emissive materials). `ground_ease.gdshader` as every world (§8.2). A window glow
+  shader, if a town ever asks for it, is added here and to `WORLD_SHADERS`.
 - **Approvals:** the feel, 2026-11-30 (snow-moon spec §1); the middle look, 2026-12-01; the ground,
   colours, night light and middle look as built, Checkpoint B, 2026-12-05; air look D, smooth far
-  ground and the forest bands, Checkpoint C, 2026-12-06; no blowing snow, 2026-12-10.
+  ground and the forest bands, Checkpoint C, 2026-12-06; no blowing snow, 2026-12-10; Kerzental
+  (`docs/superpowers/specs/2026-12-11-kindl-village-design.md`): the site, pad, stream crossing and the
+  darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
+  look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
+  Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.
 
 ## The middle look
 
@@ -63,7 +69,7 @@ the builder's, tuned from renders; what the owner decided is a rule.
   `ground_low` c8c3bb, creamy snow held well under white so the warm sun reads as snow and not
   glare; `dust` 8c97b4, the drifts' cool lee faces; `ground_high` b6b5b8, wind-packed;
   `rock` 4a4a4e only on faces over 60° (35° and 50° turned the mountains brown); `basalt` 1e1e23;
-  `ice` 6f9a9e; `forest` 0e1812 (below); `fir` 1f3a2a and `fir_snow` c8c0b2; `flake` f0ece4,
+  `ice` 6f9a9e; `forest` 030705 (below); `fir` 050b07 (black-green, darkened from 1f3a2a at Checkpoint A, 2026-12-11) and `fir_snow` c8c0b2; `flake` f0ece4,
   `grass` 9fc0c8 (the ice shards' tint); `sky_low` d6cdc4, `sky_high` 7a93bc.
   `SpacePalette.SNOW_SUN` fff2e2 is the sun's colour there.
 - **The sun stays golden.** On snow `AirMood` holds the sun's colour at what it is 30° up
@@ -86,17 +92,29 @@ the builder's, tuned from renders; what the owner decided is a rule.
   stone turns only about the up, `SNOW_TILT` 10°, so the cap lies on its top); ice shards stand in clumps where
   the desert has grass (`RockMesh`'s shard, 0.3-1.2 m, tinted `grass`); stones gather at a range's foot;
   none on ice.
-- **Firs and forests.** A fir is a chunky low-poly evergreen built from the idea of the oasis's palms: a
-  short trunk and three to five stacked tiers of cones, each tier's upper half in `fir_snow` (4-9 m
-  tall, a tree about every 6.5 m inside a forest). Forests have a noise of their own, about a third
+- **Firs and forests.** A fir is a **spruce**, tall and dark and closing over you (the owner, 2026-12-11:
+  "taller, more foreboding"): 15-30 m (`FIR_HEIGHT`; about 41% under 22.5 m), a bare trunk to 0.37 of its height,
+  seven narrow drooping tiers, each turned against the last, a thin spike at the crown, `fir_snow` only on each
+  tier's top quarter (`FIR_SNOW_FROM` 0.74), in `fir` 050b07; a tree about every 6.5 m inside a forest, so
+  the canopy overlaps. 215 triangles a tree. The collider is **the trunk only** (a 5-sided prism, about 0.36 m
+  across on a 20 m tree): you walk under the branches. Concept v2's `firGeometry` is the look; Kerzental's market
+  trees keep the older, friendlier fir (`KerzentalPalette.XFIR`). Forests have a noise of their own, about a third
   of the moon, thicker on the ranges' lower slopes than on the valley floors, up to a ragged treeline
   350 m over the valley floors, on slopes under 35°, never on rock, ice, a stream's banks, a lake's shore,
-  a town site or a stamp. Open snowfields stay between them. **Three distances:** full firs to 220 m
-  (each tier a cone; near you a collider, a 5-sided cone hull as wide as the lowest tier; shadows to
-  80 m), one cone each to about 1.25 km, and beyond that the ground itself takes the `forest`
-  colour. The 80 fps floor set those reaches (the range route reads 81-85 fps).
+  a town site or a stamp. Open snowfields stay between them. **Three distances:** full spruce to 220 m
+  (each tier a cone; near you the trunk's collider; shadows to 80 m), cones to 500 m, far cones (one tall narrow
+  cone each, every 16 m) to 1.25 km, and beyond that the ground itself takes the `forest`
+  colour (these reaches were measured again for the 15-30 m spruce, 2026-12-11: **none shrank**; the far spacing went from
+  13 m to 16 m, and the range route reads 78-84 fps, 87.9 with the old trees: it straddles the 80 fps floor on the
+  GTX 960, a thin margin the owner knows). The 80 fps floor set those reaches. **Pads are kept clear:** a `clear`
+  stamp (no height change, no firs or cover) rings Kindl's landing (100 m) and the village's pad (66 m), so a 30 m tree
+  never crowds a landed ship.
+  **Kerzental's belt:** a FOREST stamp kind (changes no height; the forest noise test passes inside its ellipse, every other
+  rule holds) plants a 450 m disc round the village and a 120 m wide band along the whole forest track (`kerzental_belt`,
+  `kerzental_belt_<n>`), so the track runs into dense dark forest (the owner's "Sure", Checkpoint A, 2026-12-11, after the first render showed
+  sparse patches on open snow and sage-green spruce in the dusk light; ice on the track stays bare). Spruce `fir` 050b07, `forest` 030705.
 - **Forests from afar are dark bands** (the owner at Checkpoint C, 2026-12-06: "keep as is"). Far chunks and the far
-  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 0e1812 (near the
+  mesh blend forest into the ground per vertex, so the edge is soft, in `forest` 030705 (near the
   firs' green-black), on the ranges' lower slopes where conifers stand below the snow in the Alps
   (80% forest 50-100 m up a range, half at 200-250 m, a tenth on the valley floors, none over the
   treeline). One switch at about 2 km (`WorldTerrain.FOREST_AFAR_QUAD` (45, 85) m quads: a half-mix between
@@ -136,6 +154,8 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
     hills fade.
   - **A low mist:** `KINDL_MIST` 2.5, a further 2.5 times as thick near the ground, thinning smoothly to nothing
     by `KINDL_MIST_TOP` 120 m, so valleys and lakes sit in a soft band.
+    It thickens to `KINDL_MIST_NIGHT` 4.0 by the sun 12° down (the true sun, not the twilight sky's), so night
+    comes in thick as you walk east (approved at Checkpoint A, 2026-12-11).
   - **A twilight sky:** the air overhead stays sunlit after the sun has left your horizon. The sky's
     day starts `TWILIGHT_DIP` 0.29 earlier (in sun elevation, sine) and ends `TWILIGHT_LATE` 0.15 later, and its dusk warmth
     is centred half a dip below the horizon, `TWILIGHT_DUSK_BAND` 0.55 wide. Only the sky's colours, ambient and
@@ -143,8 +163,14 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
   - **Soft shade:** `KINDL_SOFT_SHADE` 1.8, the sky lights the shade 1.8 times as strongly, so shadows on snow stay
     blue and open, not black.
 - **Volumetric fog was tried and dropped:** murky, and dearer. The haze is the plain exponential fog.
-- **What the towns take later:** the middle look's practical lights (rooms lit behind windows, pools of
-  light under lamps, shop spill lights, coloured bulbs). A window shader would be a new exterior shader
+- **Kerzental's lights** (the village spec §6.3, as built): windows and lamp glass glow by **emissive
+  `StandardMaterial3D`** (`KerzentalPalette.WINDOW_GLOW`, `LAMP_GLOW`), bulbs are instanced emissive spheres at energy 1.5
+  (`ChristmasLooks.BULB_ENERGY`, so colour holds under ACES), and **no new shader** was needed. The town has **about 12 real omni
+  lights outside** (no shadows) and each room up to 4 more, awake only for the nearest room within 20 m, so at most
+  16 real lights ever shine. **The mist thickens toward night** (`KINDL_MIST_NIGHT`, above): the village stands
+  on the dusk line (the sun 8.24° up there) and the track runs into night. The town's colours are `KerzentalPalette`
+  (the owner approved them at Checkpoint B).
+- **What other towns take later:** a window shader (a fake room behind the glass) would be a new exterior shader
   (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
 
 ## Tried and rejected

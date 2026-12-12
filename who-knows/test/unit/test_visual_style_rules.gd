@@ -10,7 +10,8 @@ const EXTERIOR_SHADER_DIR := "res://data/materials/exterior/"
 ## Code that paints: every colour must come from a palette -- InteriorPalette
 ## inside, HullPalette for the hull's outside (the airlock's hatch face),
 ## SpacePalette for space: rocks, worlds and stars, OasisPalette for the
-## oasis's outside: palms, water, grass, brick (desert world phase 3).
+## oasis's outside: palms, water, grass, brick (desert world phase 3),
+## KerzentalPalette for Kerzental, Kindl's village: roofs, plaster, timber, lights.
 ## InteriorKit is exempt -- it packs data (screen modes, glow energy) into
 ## vertex colours rather than choosing colours.
 const PAINTING_FILES := [
@@ -78,8 +79,13 @@ const PAINTING_FILES := [
 	"res://src/world/body_proxy.gd",
 	"res://src/world/star_system.gd",
 	"res://src/world/place_field.gd",
+	"res://src/world/kerzental_build.gd",
 	"res://src/world/oasis_looks.gd",
 	"res://src/world/brick_shell.gd",
+	"res://src/world/town_house.gd",
+	"res://src/world/town_landmarks.gd",
+	"res://src/world/kerzental_rooms.gd",
+	"res://src/world/christmas_looks.gd",
 	"res://src/world/ring_look.gd",
 	"res://src/world/belt_look.gd",
 	"res://src/world/space_dust.gd",
@@ -148,6 +154,9 @@ const REUSABLE_FILES := [
 	"res://src/ship/computer/ship_computer.gd",
 	"res://src/ship/computer/computer_station.gd",
 	"res://src/world/brick_shell.gd",
+	"res://src/world/town_house.gd",
+	"res://src/world/town_landmarks.gd",
+	"res://src/world/christmas_looks.gd",
 ]
 const GRID_SIDE := ["ShipGrid", "BlockCatalog", "DeckGraph", "InteriorLayout", "InteriorBuilder",
 	"InteriorDressing"]

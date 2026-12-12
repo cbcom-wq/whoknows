@@ -387,6 +387,12 @@ from `ground_at` as on every world, so the far mesh, chunks and cover agree:
   a chunky low-poly evergreen built from the idea of the oasis's palms (`OasisLooks.palm`), a
   short trunk and three to five stacked tiers of cones, dark green with a snow-coloured top face on
   each tier, in the snow palette (`fir`, `fir_snow`); a capsule collider each near you.
+  - **Superseded in part, 2026-12-11:** the owner asked for taller, darker, more foreboding forests over all
+    of Kindl and the Kerzental village in them. The fir became a 15-30 m spruce (seven tiers, a bare trunk,
+    trunk-only collision, `fir` 050b07), and a forest belt grows round Kerzental and its track; the sizes,
+    reaches (full spruce to 220 m, cones to 500 m, far cones every 16 m to 1.25 km) and numbers here are the
+    first build's, the village spec's §5 and Kindl's sheet are as built:
+    `docs/superpowers/specs/2026-12-11-kindl-village-design.md`.
   - **Where:** forests by a noise of their own, more on the ranges' lower slopes than on the
     valley floors (*starting:* about a third of the moon), **up to a treeline** (*starting:* about
     350 m over the valley floor, ragged; revised from 400 m with the 600 m peaks), on slopes under

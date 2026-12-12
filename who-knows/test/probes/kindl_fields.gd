@@ -32,7 +32,7 @@ var _terrain: WorldTerrain
 var _r := 0.0
 
 func _init() -> void:
-	var opts := {"moon": "p3.m1", "body": "p3", "near": "", "sun": "30", "sun_tol": "2", "wadis": "60", "wadis_tol": "5"}
+	var opts := {"moon": "p3.m1", "body": "p3", "near": "", "sun": "30", "sun_tol": "2", "wadis": "60", "wadis_tol": "5", "show": "25"}
 	for a in OS.get_cmdline_user_args():
 		if a.contains("="):
 			var kv := a.split("=", true, 1)
@@ -201,7 +201,7 @@ func _near_samples(members: Dictionary, kept_roots: Array, lats: PackedFloat32Ar
 		print("sample lat %.3f lon %.3f floor %.1f m, %.0f m from the target; wall %.0f m; forest-able rise within 300 m %.0f m; sun %.1f WADIS %.1f; ice within 300 m: %s" % [
 			lats[f["k"]], lons[f["k"]], h, f["away"], wall, forest, f["sun"], f["wadis"], _ice_within(d, 300.0)])
 		shown += 1
-		if shown >= 25:
+		if shown >= int(opts.get("show", "25")):
 			break
 
 ## Whether a stream or lake (ground ice) lies within `metres` of `d`; "yes (distance)" or "no".

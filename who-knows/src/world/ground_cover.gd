@@ -93,37 +93,43 @@ const SHARD_LEAN := deg_to_rad(20.0)
 const SHARD_SUNK := 0.3
 const SHARD_CLUMP := 0.35
 const SHARD_CLUMP_WAVE := 40.0
-## Firs, on a snow world where WorldTerrain.in_forest (the snow moon spec §7.3):
-## one a cell of a jittered grid FIR_SPACING metres square over each cube face
-## (the world's, not a chunk's, so a forest runs across chunk edges and is the
-## same whoever asks), each FIR_JITTER of a cell off the cell's corner at most;
-## FIR_HEIGHT metres tall, as wide as FIR_WIDTH of that times its mesh, sunk
-## FIR_SUNK metres, upright. FIR_VARIETIES meshes (fir_mesh): FIR_TIERS - 1 to
-## FIR_TIERS + 1 stacked cones (the middle twice as common), FIR_SIDES sides
-## each, on a short trunk; each tier's upper part, from FIR_SNOW_FROM of its
-## height, in `fir_snow` and the rest `fir`. Far off (CoverField) one six-sided
-## cone each (far_fir_mesh, FAR_FIR_SIDES), `fir` with a `fir_snow` top from
+## Firs, spruce really, on a snow world where WorldTerrain.in_forest (the snow
+## moon spec §7.3, Kerzental's §5): one a cell of a jittered grid FIR_SPACING
+## metres square over each cube face (the world's, not a chunk's, so a forest
+## runs across chunk edges and is the same whoever asks), each FIR_JITTER of a
+## cell off the cell's corner at most; FIR_HEIGHT metres tall (skewed to the
+## high end: pow(u, 0.8)), as wide as FIR_WIDTH of that times its mesh, sunk FIR_SUNK metres,
+## upright. FIR_VARIETIES meshes (fir_mesh): FIR_TIERS - 1 to FIR_TIERS + 1
+## narrow stacked cones (the middle twice as common), FIR_SIDES sides each, on
+## a thin trunk bare for the lowest fifth of the tree, with a crown spike on
+## top; snow only on each tier's top, from FIR_SNOW_FROM of its height, in
+## `fir_snow` and the rest `fir`. Far off (CoverField) one six-sided cone each
+## (far_fir_mesh, FAR_FIR_SIDES), `fir` with a `fir_snow` top from
 ## FAR_FIR_SNOW_FROM of its height. Built from the idea of the oasis's palms:
 ## one shared mesh a variety in MultiMesh blocks, flat colour.
 const FIR_SPACING := 6.5
 const FIR_JITTER := 0.8
-const FIR_HEIGHT := Vector2(4.0, 9.0)
-const FIR_WIDTH := Vector2(1.1, 1.4)
+const FIR_HEIGHT := Vector2(15.0, 30.0)
+const FIR_WIDTH := Vector2(0.9, 1.0)
 const FIR_SUNK := 0.3
-const FIR_TIERS := 4
+const FIR_TIERS := 7
 const FIR_VARIETIES := 3
 const FIR_SIDES := 7
-const FIR_SNOW_FROM := 0.5
+const FIR_SNOW_FROM := 0.74
 const FAR_FIR_SIDES := 6
-const FAR_FIR_SNOW_FROM := 0.6
-## A fir at unit height (the concept's firGeom over its 9.6 m): its trunk's
-## radius and top; the lowest tier's [radius, height, base] and the top's, the
-## tiers between spread evenly; the far cone's radius at its foot.
-const FIR_TRUNK := Vector2(0.042, 0.23)
+const FAR_FIR_SNOW_FROM := 0.88
+## A fir at unit height (the concept's firGeometry): its trunk's radius and top
+## (the bare trunk shows below the lowest tier, then runs up into the tiers); the
+## lowest tier's [radius, height, base] and the top's, the tiers between spread
+## evenly; the crown spike's radius and its [base, top]; the far cone's radius
+## at its foot.
+const FIR_TRUNK := Vector2(0.018, 0.37)
 const FIR_TRUNK_SIDES := 6
-const FIR_LOW_TIER := Vector3(0.323, 0.417, 0.156)
-const FIR_TOP_TIER := Vector3(0.099, 0.26, 0.74)
-const FAR_FIR_RADIUS := 0.3
+const FIR_LOW_TIER := Vector3(0.136, 0.22, 0.20)
+const FIR_TOP_TIER := Vector3(0.04, 0.14, 0.86)
+const FIR_SPIKE_RADIUS := 0.02
+const FIR_SPIKE := Vector2(0.93, 1.0)
+const FAR_FIR_RADIUS := 0.12
 ## The sides of a fir's collision hull (fir_hull).
 const FIR_HULL_SIDES := 5
 
@@ -217,7 +223,7 @@ static func firs_of(terrain: WorldTerrain, key: Vector4i, spacing: float, centre
 				continue
 			if not terrain.in_forest(dir, terrain.slope_at(dir)):
 				continue
-			var tall := lerpf(FIR_HEIGHT.x, FIR_HEIGHT.y, _unit(h, 2))
+			var tall := lerpf(FIR_HEIGHT.x, FIR_HEIGHT.y, pow(_unit(h, 2), 0.8))
 			var wide := tall * lerpf(FIR_WIDTH.x, FIR_WIDTH.y, _unit(h, 3))
 			var roll := _unit(h, 4)
 			var variety := 0 if far else (0 if roll < 0.25 else (1 if roll < 0.75 else 2))
@@ -265,15 +271,15 @@ func fir_faces() -> PackedVector3Array:
 			out.append(place * p)
 	return out
 
-## A fir's hull at unit height, as triangles (fir_faces): one cone of
-## FIR_HULL_SIDES sides from the ground, as wide as the lowest tier, to that
-## tier's tip, with no base (nothing comes at it from under the ground). One
-## triangle a side: a forest's chunk takes it in a frame, where the trunk and
-## the whole tier made the physics' build of a dense chunk a 25 ms hitch.
+## A fir's hull at unit height, as triangles (fir_faces): the trunk, a
+## FIR_HULL_SIDES-sided prism of radius FIR_TRUNK.x from the ground to
+## FIR_TRUNK.y, with no base (nothing comes at it from under the ground). The
+## tiers have none: they hang over the ground a ship or a walker can pass
+## under, and the trunk is what is solid. Two triangles a side: a forest's chunk
+## takes it in a frame.
 static func fir_hull() -> PackedVector3Array:
 	var parts := _FirParts.new()
-	var low := FIR_LOW_TIER
-	parts.cone(0.0, low.z + low.y, low.x, FIR_HULL_SIDES, 0.0, 1.0, SpacePalette.UNTINTED, SpacePalette.UNTINTED, false)
+	parts.trunk(SpacePalette.UNTINTED, FIR_HULL_SIDES)
 	var out := PackedVector3Array()
 	for p in parts.positions:
 		out.append(p)
@@ -281,10 +287,10 @@ static func fir_hull() -> PackedVector3Array:
 
 ## A fir of `variety` (0 to FIR_VARIETIES - 1) at unit height, in `palette`'s
 ## `fir` and `fir_snow` as vertex colours (the instance colour shades it): a
-## short trunk and FIR_TIERS - 1 + `variety` tiers of FIR_SIDES-sided cones
+## thin trunk and FIR_TIERS - 1 + `variety` tiers of FIR_SIDES-sided cones
 ## from FIR_LOW_TIER up to FIR_TOP_TIER, each on its base, each turned half a
 ## side from the one below, its upper part from FIR_SNOW_FROM of its height in
-## snow. Flat faces. Built once a palette and variety; call it on the main
+## snow, and a crown spike in `fir`. Flat faces. Built once a palette and variety; call it on the main
 ## thread before any worker might.
 static func fir_mesh(palette: Dictionary, variety: int) -> ArrayMesh:
 	var key := [palette.get(&"name", &""), variety]
@@ -299,6 +305,7 @@ static func fir_mesh(palette: Dictionary, variety: int) -> ArrayMesh:
 		var t := float(k) / float(tiers - 1)
 		var tier := FIR_LOW_TIER.lerp(FIR_TOP_TIER, t)
 		parts.cone(tier.z, tier.z + tier.y, tier.x, FIR_SIDES, PI * float(k) / FIR_SIDES, FIR_SNOW_FROM, fir, snow, true)
+	parts.cone(FIR_SPIKE.x, FIR_SPIKE.y, FIR_SPIKE_RADIUS, FIR_SIDES, 0.0, 1.0, fir, fir, false)
 	_firs[key] = parts.mesh()
 	return _firs[key]
 
@@ -339,9 +346,8 @@ class _FirParts:
 	var normals := PackedVector3Array()
 	var colours := PackedColorArray()
 
-	## The trunk: a FIR_TRUNK_SIDES-sided prism from the foot to FIR_TRUNK.y.
-	func trunk(colour: Color) -> void:
-		var n := FIR_TRUNK_SIDES
+	## The trunk: a `n`-sided prism from the foot to FIR_TRUNK.y.
+	func trunk(colour: Color, n: int = FIR_TRUNK_SIDES) -> void:
 		for s in n:
 			var a0 := TAU * float(s) / n
 			var a1 := TAU * float(s + 1) / n

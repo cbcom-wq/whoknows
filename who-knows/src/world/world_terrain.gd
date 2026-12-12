@@ -954,7 +954,7 @@ func height_at(dir: Vector3, quad_m := 0.0) -> float:
 					var w := s.fall(m, d)
 					if w > 0.0:
 						h = lerpf(h, s.level + s.height, w)
-				else:
+				elif s.kind == TerrainStamp.Kind.BASIN:
 					h -= s.dig(m, d)
 		first = end
 	return h
@@ -973,7 +973,28 @@ func stamp_clear(dir: Vector3) -> bool:
 				if d.dot(stamps[i].centre) < _stamp_cos[i]:
 					continue
 				var s := stamps[i]
+				if s.kind == TerrainStamp.Kind.FOREST:
+					continue
 				if s.metres_from(d, radius) <= s.flat_radius(d) + TerrainStamp.CLEAR_MARGIN:
+					return true
+		first = end
+	return false
+
+## Whether `dir` lies within some FOREST stamp's ellipse: where the forest's
+## noise is taken as passed. Culled by the stamp groups, as stamp_clear is.
+func in_forest_stamp(dir: Vector3) -> bool:
+	if stamps.is_empty():
+		return false
+	var d := dir.normalized()
+	var first := 0
+	for g in _group_end.size():
+		var end := _group_end[g]
+		if d.dot(_group_centre[g]) >= _group_cos[g]:
+			for i in range(first, end):
+				var s := stamps[i]
+				if s.kind != TerrainStamp.Kind.FOREST or d.dot(s.centre) < _stamp_cos[i]:
+					continue
+				if s.metres_from(d, radius) <= s.flat_radius(d):
 					return true
 		first = end
 	return false
@@ -989,6 +1010,8 @@ func _stamp_ground(d: Vector3) -> StringName:
 				if d.dot(stamps[i].centre) < _stamp_cos[i]:
 					continue
 				var s := stamps[i]
+				if (s.kind == TerrainStamp.Kind.CLEAR or s.kind == TerrainStamp.Kind.FOREST) and s.ground == &"":
+					continue
 				if s.metres_from(d, radius) <= s.flat_radius(d):
 					found = s.ground
 		first = end
@@ -1114,7 +1137,7 @@ func slope_at(dir: Vector3) -> float:
 ## where the ranges' mask is `m`.
 func _forest_noise_passes(d: Vector3, m: float) -> bool:
 	var from := lerpf(FOREST_FROM, FOREST_ON_SLOPES, smoothstep(FOREST_RISE.x, FOREST_RISE.y, m))
-	return _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) > from
+	return _snow_forest.get_noise_3dv(d * (radius / FOREST_WAVE)) > from or in_forest_stamp(d)
 
 ## in_forest at the unit direction `d`, the heights at the detail a quad `q`
 ## metres across shows (0: full detail): the slope, the noise over its
@@ -1200,6 +1223,9 @@ func _forest_far(d: Vector3, slope: float, q: float, known := NAN) -> float:
 	if slope >= FOREST_SLOPE:
 		return 0.0
 	var n := _snow_forest.get_noise_3dv(d * (radius / FOREST_AFAR_WAVE))
+	# A FOREST stamp is forest whatever the noise says (the rest still holds).
+	if n <= FOREST_OPEN and in_forest_stamp(d):
+		n = 10.0
 	# Under even the lowest threshold's ramp: no forest, whatever the land.
 	if n <= FOREST_BAND - FOREST_EDGE * 0.5 or not _forest_clear(d):
 		return 0.0
