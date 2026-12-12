@@ -69,9 +69,25 @@ static func bulbs(points: PackedVector3Array, colours: PackedColorArray) -> Mult
 	mm.use_colors = true
 	mm.mesh = _bulb_mesh()
 	mm.instance_count = points.size()
+	# One buffer in one call (a row-major 3x4 transform and an rgba colour each): a
+	# call for every bulb costs several ms a few hundred bulbs on a real renderer.
+	var buffer := PackedFloat32Array()
+	buffer.resize(points.size() * 16)
 	for i in points.size():
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, points[i]))
-		mm.set_instance_color(i, colours[i % colours.size()] if colours.size() > 0 else KerzentalPalette.WINDOW_GLOW)
+		var p := points[i]
+		var c: Color = colours[i % colours.size()] if colours.size() > 0 else KerzentalPalette.WINDOW_GLOW
+		var o := i * 16
+		buffer[o] = 1.0
+		buffer[o + 3] = p.x
+		buffer[o + 5] = 1.0
+		buffer[o + 7] = p.y
+		buffer[o + 10] = 1.0
+		buffer[o + 11] = p.z
+		buffer[o + 12] = c.r
+		buffer[o + 13] = c.g
+		buffer[o + 14] = c.b
+		buffer[o + 15] = c.a
+	mm.buffer = buffer
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "Bulbs"
 	mi.multimesh = mm

@@ -109,7 +109,7 @@ func test_a_flip_in_the_middle_of_a_repaint_leaves_the_last_state():
 	var lit := _glow_vertices(node)
 	state.set_attack(true)
 	await wait_process_frames(2)
-	assert_true(KerzentalBuild.busy(node) or true)
+	assert_true(KerzentalBuild.busy(node), "the repaint is still going")
 	state.set_attack(false)
 	await _settle(node)
 	assert_eq(_glow_vertices(node), lit, "restored")
@@ -131,11 +131,20 @@ func test_a_build_spends_little_of_any_frame():
 	assert_lt(worst, 12000, "the first frame's share (us)")
 	var slice := int(node.get_meta(&"kerzental_worst_us", 0))
 	gut.p("worst slice %d us in %s" % [slice, node.get_meta(&"kerzental_worst_stage", "")])
+	var commit := int(node.get_meta(&"kerzental_commit_us", 0))
+	gut.p("longest kit commit %d us" % commit)
+	assert_lt(commit, 8000, "no kit commit is more than 8 ms")
+	var tail := int(node.get_meta(&"kerzental_tail_us", 0))
+	gut.p("tail (lights + swap into the tree) %d us" % tail)
+	assert_lt(tail, 8000, "the unbudgeted tail (lights, swap) is small")
 	assert_lt(slice, 10000, "no frame spends much more than 8 ms on it (stage %s)" % node.get_meta(&"kerzental_worst_stage", ""))
 
 func _tree_bulbs(node: Node3D) -> int:
-	var m := node.get_node("Dressing").get_node_or_null("Bulbs_tree") as MultiMeshInstance3D
-	return m.multimesh.instance_count if m != null else 0
+	var n := 0
+	for c in node.get_node("Dressing").get_children():
+		if (c as Node).name.begins_with("Bulbs_tree") and c is MultiMeshInstance3D:
+			n += (c as MultiMeshInstance3D).multimesh.instance_count
+	return n
 
 func test_under_attack_the_tree_is_down_and_dark():
 	var node := Node3D.new()
@@ -174,7 +183,16 @@ func test_attack_shares_hold():
 	assert_almost_eq(KerzentalBuild.SMASHED, 0.7, 1e-9)
 	assert_almost_eq(KerzentalBuild.BULB_OUT, 0.18, 1e-9)
 
-func test_the_save_carries_the_part():
-	var src := FileAccess.get_file_as_string("res://scenes/flight_test.gd")
-	assert_true(src.contains('"kerzental": kerzental_state.to_dict()'))
-	assert_true(src.contains('saved.get("kerzental", {})'))
+func test_restored_survives_a_save_and_load():
+	var path := "user://test_kerzental_state/game.json"
+	var sg := SaveGame.new(path)
+	var state := KerzentalState.new()
+	state.set_attack(false)
+	assert_eq(sg.write({"kerzental": state.to_dict()}, 1.0), OK)
+	var back := KerzentalState.from_dict(SaveGame.new(path).read().get("kerzental", {}))
+	assert_false(back.attack, "restored comes back restored")
+	sg.write({"world": {"seed": 1}}, 1.0)
+	assert_true(KerzentalState.from_dict(SaveGame.new(path).read().get("kerzental", {})).attack, "a save without the part is under attack")
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(path + suffix):
+			DirAccess.remove_absolute(path + suffix)

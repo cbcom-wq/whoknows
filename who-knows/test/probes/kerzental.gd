@@ -53,6 +53,11 @@ var _spots_wanted := PackedStringArray()
 var _shot_file := ""
 var _table: Array[String] = []
 var _counted := false
+## Every frame since the probe hooked in: [clock us, length ms]; the clock of the last frame.
+var _all: Array = []
+var _last_us := Time.get_ticks_usec()
+var _built_us := 0
+var _place_us := 0
 
 func _run() -> void:
 	await _frames(3)
@@ -107,6 +112,10 @@ func _run() -> void:
 		quit(1)
 		return
 	var places: PlaceField = _scene.get("places")
+	_scene.get_tree().process_frame.connect(func() -> void:
+		var now := Time.get_ticks_usec()
+		_all.append([now, (now - _last_us) / 1000.0])
+		_last_us = now)
 	places.place_built.connect(_on_built)
 	if places.loaded(&"kerzental") != null:
 		_on_built(&"kerzental", places.loaded(&"kerzental"))
@@ -128,6 +137,8 @@ func _run() -> void:
 func _on_built(id: StringName, node: Node3D) -> void:
 	if id != &"kerzental":
 		return
+	_place_us = Time.get_ticks_usec()
+	_built_us = Time.get_ticks_usec()
 	var times: Array[float] = []
 	var last := Time.get_ticks_usec()
 	while KerzentalBuild.busy(node):
@@ -140,9 +151,19 @@ func _on_built(id: StringName, node: Node3D) -> void:
 		times.size(), times[times.size() / 2] if not times.is_empty() else 0.0,
 		times[int(times.size() * 0.95)] if not times.is_empty() else 0.0, times.back() if not times.is_empty() else 0.0,
 		float(node.get_meta(&"kerzental_worst_us", 0)) / 1000.0, node.get_meta(&"kerzental_worst_stage", ""), _state])
+	var tail_us := int(node.get_meta(&"kerzental_tail_us", 0))
+	print("kerzental  the longest dressing kit commit: %.1f ms" % (int(node.get_meta(&"kerzental_commit_us", 0)) / 1000.0))
+	print("kerzental  the build's unbudgeted tail (lights + swap into the tree): %.1f ms" % (tail_us / 1000.0))
+	# The slowest frames overall, and where each stood against the place's being made.
+	var slow := _all.duplicate()
+	slow.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+	for i in mini(4, slow.size()):
+		print("kerzental  slow frame %.1f ms, %+.2f s from place_built" % [slow[i][1], (float(slow[i][0]) - float(_place_us)) / 1e6])
 	if not _counted:
 		_counted = true
+		var t0 := Time.get_ticks_usec()
 		_census(node)
+		print("kerzental  (the probe's own triangle census took %.0f ms, in one frame: that is the long frame after the build)" % ((Time.get_ticks_usec() - t0) / 1000.0))
 
 ## The town's triangles: each mesh's and each MultiMesh's (instances times its mesh's).
 func _census(node: Node3D) -> void:

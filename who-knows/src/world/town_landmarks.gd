@@ -76,6 +76,9 @@ const MAST := 6.5
 ## The barricade: its way's width, and the planks' length.
 const SPAN := 8.0
 const PLANK := Vector3(2.4, 0.22, 0.1)
+## The crates stand this far in from the way's edge, so the gap beside them is 1.2 m
+## (the avatar's capsule is 0.7 m across).
+const CRATE_SHIFT := 0.4
 
 # --- the church ----------------------------------------------------------------
 
@@ -365,8 +368,8 @@ static func barricade(kit: InteriorKit, f: Transform3D, variety: float, opts: Di
 	p.box(Vector3(2.2, 1.0, 1.3), Vector3(-span * 0.5 + 1.8, 0.35, -0.9), wood)
 	p.box(Vector3(0.15, 0.7, 0.7), Vector3(-span * 0.5 + 0.9, 0, -1.5), KerzentalPalette.DARK)
 	p.box(Vector3(0.15, 0.7, 0.7), Vector3(-span * 0.5 + 2.7, 0, -1.5), KerzentalPalette.DARK)
-	p.box(Vector3(0.8, 0.8, 0.8), Vector3(half - 0.8, 0, 0.6), wood)
-	p.box(Vector3(0.6, 0.6, 0.6), Vector3(half - 0.2, 0.8, 0.4), wood)
+	p.box(Vector3(0.8, 0.8, 0.8), Vector3(half - CRATE_SHIFT - 0.8, 0, 0.6), wood)
+	p.box(Vector3(0.6, 0.6, 0.6), Vector3(half - CRATE_SHIFT - 0.2, 0.8, 0.4), wood)
 
 ## barricade's solids: the planks and cart's side as one box (the concept's rect),
 ## the crates' as another. The gap between stays open.
@@ -379,7 +382,7 @@ static func barricade_shapes(f: Transform3D, _variety: float, opts: Dictionary) 
 	var from := -span * 0.5 + 0.3 - 0.9
 	var to := -span * 0.5 + 0.3 + 1.5 * half + 1.15
 	out.append(_box(f, Vector3((from + to) * 0.5, 0.9, 0), Vector3(to - from, 1.8, 1.6)))
-	out.append(_box(f, Vector3(half - 0.55, 0.7, 0.5), Vector3(1.3, 1.4, 0.9)))
+	out.append(_box(f, Vector3(half - CRATE_SHIFT - 0.55, 0.7, 0.5), Vector3(1.3, 1.4, 0.9)))
 	return out
 
 # --- helpers ---------------------------------------------------------------------

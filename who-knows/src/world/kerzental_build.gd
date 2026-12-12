@@ -96,7 +96,7 @@ const SHELL_SHADOWS := true
 const BUDGET_US := 3000
 const LOOK_CHUNK := 3
 ## A kind's bulbs go into MultiMeshes of at most this many (one is a piece of work).
-const BULB_CHUNK := 500
+const BULB_CHUNK := 300
 
 # --- the concept's hash -------------------------------------------------------
 
@@ -192,17 +192,13 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	t.stage = "dressing"
 	if not t.dead:
 		await _dressing(t)
-	if not t.dead:
-		_lights(t)
 	t.pause = Callable()
 	if t.dead:
-		for n in t.pending:
-			if is_instance_valid(n):
-				n.free()
-		if is_instance_valid(node):
-			node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 1)) - 1)
+		_give_up(t)
 		return
-	# All of it is made: it goes in at once, in place of the old.
+	# All of it is made: it goes in over two frames, the shells first (their solids
+	# register with physics), then the dressing and the lights; each step is timed.
+	var step := Time.get_ticks_usec()
 	if whole:
 		for n in ["Shells", "Dressing", "Lights", "Beacon"]:
 			_drop(node, n)
@@ -213,6 +209,14 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	if whole:
 		shells.add_child(t.streets)
 	shells.set_meta(&"pieces", t.pieces)
+	var tail := Time.get_ticks_usec() - step
+	if budget_us > 0:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		if not is_instance_valid(node) or int(node.get_meta(&"kerzental_gen", 0)) != gen:
+			_give_up(t)
+			return
+	step = Time.get_ticks_usec()
+	_lights(t)
 	for n in ["Dressing", "Lights"]:
 		_drop(node, n)
 	node.add_child(t.dressing)
@@ -225,9 +229,20 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 		beacon.layers = OasisLooks.WORLD_LAYER
 		beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(beacon)
+	tail = maxi(tail, Time.get_ticks_usec() - step)
+	node.set_meta(&"kerzental_tail_us", tail)
+	node.set_meta(&"kerzental_commit_us", t.commit_us)
 	node.set_meta(&"kerzental_worst_us", t.worst_us)
 	node.set_meta(&"kerzental_worst_stage", t.worst_stage)
 	node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 1)) - 1)
+
+## A build that is no longer wanted: what it made and never added is freed.
+static func _give_up(t: _Town) -> void:
+	for n in t.pending:
+		if is_instance_valid(n) and n.get_parent() == null:
+			n.free()
+	if is_instance_valid(t.node):
+		t.node.set_meta(&"kerzental_busy", int(t.node.get_meta(&"kerzental_busy", 1)) - 1)
 
 ## Gives the frame back when this one has used its budget; false if the build is
 ## no longer wanted (the node freed, or a newer build of it started).
@@ -295,7 +310,10 @@ static func _look(t: _Town) -> void:
 			return
 
 static func _commit_look(t: _Town) -> void:
-	for mi in t.kit.commit():
+	var t0 := Time.get_ticks_usec()
+	var made := t.kit.commit()
+	t.commit_us = maxi(t.commit_us, Time.get_ticks_usec() - t0)
+	for mi in made:
 		if SHELL_SHADOWS and mi.name == InteriorKit.BATCH_NAMES[InteriorKit.Batch.SOLID]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
@@ -560,7 +578,8 @@ static func _streets(t: _Town) -> void:
 				kit.tri(InteriorKit.Batch.SOLID, p00, p11, p01, n, InteriorKit.solid(colour))
 			if not await _pause(t):
 				return
-	kit.commit()
+	t.kit = kit
+	_commit(t)
 
 # --- the dressing -------------------------------------------------------------
 
@@ -572,8 +591,7 @@ static func _dressing(t: _Town) -> void:
 	holder.name = "Dressing"
 	t.pending.append(holder)
 	t.dressing = holder
-	var kit := OasisLooks.kit_under(holder)
-	t.kit = kit
+	t.kit = null
 	var solids := StaticBody3D.new()
 	solids.name = "Solids"
 	solids.collision_layer = BodyProxy.LAYER
@@ -581,10 +599,12 @@ static func _dressing(t: _Town) -> void:
 	holder.add_child(solids)
 	t.solids = solids
 	t.stage = "market"
+	_next_kit(t, holder)
 	await _market(t, holder)
 	t.stage = "lanterns"
 	if t.dead:
 		return
+	_next_kit(t, holder)
 	await _lanterns(t)
 	if t.dead:
 		return
@@ -597,6 +617,7 @@ static func _dressing(t: _Town) -> void:
 	if t.dead:
 		return
 	t.stage = "barricades"
+	_next_kit(t, holder)
 	var barricades := []
 	if t.attack:
 		var list: Array = t.layout.get("barricades", [])
@@ -606,7 +627,7 @@ static func _dressing(t: _Town) -> void:
 			var g: Vector3 = t.ground.call(float(at[0]), float(at[1]))
 			var f := Transform3D(Basis(Vector3.UP, _yaw(float(b.get("faces", 180.0)))), g)
 			var opts := {&"span": float(b.get("span", TownLandmarks.SPAN))}
-			TownLandmarks.barricade(kit, f, 0.17 + 0.29 * i, opts)
+			TownLandmarks.barricade(t.kit, f, 0.17 + 0.29 * i, opts)
 			_add_solids(t, TownLandmarks.barricade_shapes(f, 0.17 + 0.29 * i, opts))
 			barricades.append("barricade_%d" % i)
 			if not await _pause(t):
@@ -618,11 +639,12 @@ static func _dressing(t: _Town) -> void:
 				return
 	holder.set_meta(&"barricades", barricades)
 	t.stage = "track"
+	_next_kit(t, holder)
 	await _track(t, holder)
 	t.stage = "commit"
 	if t.dead:
 		return
-	kit.commit()
+	_commit(t)
 	t.stage = "bulbs"
 	for kind: StringName in t.points:
 		var pts: PackedVector3Array = t.points[kind]
@@ -635,6 +657,23 @@ static func _dressing(t: _Town) -> void:
 			mm.name = "Bulbs_%s" % kind if from == 0 else "Bulbs_%s_%d" % [kind, from / BULB_CHUNK]
 			mm.layers = OasisLooks.WORLD_LAYER
 			holder.add_child(mm)
+
+## Commits the open kit, timing it (`t.commit_us` keeps the longest).
+static func _commit(t: _Town) -> void:
+	if t.kit == null:
+		return
+	var t0 := Time.get_ticks_usec()
+	t.kit.commit()
+	t.commit_us = maxi(t.commit_us, Time.get_ticks_usec() - t0)
+
+## Commits the dressing's open kit (a commit is one piece of work, so it is done a
+## part at a time) and opens the next in its own `Part<n>` under `holder`.
+static func _next_kit(t: _Town, holder: Node3D) -> void:
+	_commit(t)
+	var part := Node3D.new()
+	part.name = "Part%d" % holder.get_child_count()
+	holder.add_child(part)
+	t.kit = OasisLooks.kit_under(part)
 
 ## The market: the big tree with stalls round it, the small tree and the snowman.
 static func _market(t: _Town, holder: Node3D) -> void:
@@ -887,6 +926,7 @@ class _Town:
 	var gen := 0
 	var dead := false
 	var worst_us := 0
+	var commit_us := 0
 	var pause: Callable
 	var stage := ""
 	var worst_stage := ""

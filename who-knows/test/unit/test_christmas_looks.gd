@@ -249,8 +249,20 @@ func test_a_barricade_leaves_a_gap():
 	assert_false(planks.is_empty(), "the planks' far end (to x 2.1) is blocked too")
 	var far := _ray(Vector3(-4.4, 0.8, -3.0), Vector3(-4.4, 0.8, 3.0))
 	assert_false(far.is_empty(), "so is their near end (from x -4.6)")
-	var gap := _ray(Vector3(3.6, 0.8, -3.0), Vector3(3.6, 0.8, 3.0))
-	assert_true(gap.is_empty(), "there is a gap to squeeze through, past the crates")
+	for x in [3.0, 3.3, 3.6, 3.9]:
+		var gap := _ray(Vector3(x, 0.8, -3.0), Vector3(x, 0.8, 3.0))
+		assert_true(gap.is_empty(), "the gap is open at x %.1f" % x)
+	# The avatar's capsule (radius 0.35, height 1.8) walks through it.
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.8
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule
+	query.collision_mask = BodyProxy.LAYER
+	query.transform = Transform3D(Basis.IDENTITY, Vector3(3.4, 0.95, -3.0))
+	query.motion = Vector3(0, 0, 6.0)
+	var fractions := _root.get_world_3d().direct_space_state.cast_motion(query)
+	assert_almost_eq(fractions[0], 1.0, 1e-4, "a capsule passes the gap")
 
 func _build_everything() -> void:
 	var f := _frame()
