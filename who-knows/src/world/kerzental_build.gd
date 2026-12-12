@@ -206,7 +206,7 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	# register with physics), then the dressing and the lights; each step is timed.
 	var step := Time.get_ticks_usec()
 	if whole:
-		for n in ["Shells", "Rooms", "Dressing", "Lights", "Beacon"]:
+		for n in ["Shells", "Rooms"]:
 			_drop(node, n)
 		node.add_child(shells)
 		node.add_child(t.rooms)
@@ -229,7 +229,11 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	node.add_child(t.dressing)
 	node.add_child(t.lights)
 	_flip_rooms(node, attack)
+	# The old beacon goes in this same step as the new one (a whole build replaces it); a repaint
+	# adds one whenever the mast has none, so a flip between the two steps never leaves it bare.
 	if whole:
+		_drop(node, "Beacon")
+	if node.get_node_or_null("Beacon") == null:
 		var beacon := Blinker.new()
 		beacon.name = "Beacon"
 		beacon.position = t.mast_top
@@ -771,7 +775,10 @@ static func _market(t: _Town, holder: Node3D) -> void:
 		var f := Transform3D(Basis.IDENTITY, t.ground.call(float(at[0]), float(at[1])))
 		var pts := await ChristmasLooks.market_tree(t.kit, f, scale, int(tree.get("bulbs", 420)), down, t.pause)
 		t.bulbs(&"tree", pts, ChristmasLooks.multi(pts.size()), false)
-		_box_solid(t, f, Vector3(0, 1.5, 0), Vector3(1.2, 3.0, 1.2) * scale if not down else Vector3.ZERO)
+		if down:
+			_fallen_solid(t, f, scale)
+		else:
+			_box_solid(t, f, Vector3(0, 1.5, 0), Vector3(1.2, 3.0, 1.2) * scale)
 	holder.set_meta(&"tree_down", down)
 	var small: Dictionary = t.layout.get("small_tree", {})
 	if not small.is_empty():
@@ -800,6 +807,18 @@ static func _market(t: _Town, holder: Node3D) -> void:
 		var f := Transform3D(Basis(Vector3.UP, _yaw(float(sm.get("faces", 180.0)))), t.ground.call(float(at[0]), float(at[1])))
 		ChristmasLooks.snowman(t.kit, f, t.attack)
 		_box_solid(t, f, Vector3(0, 0.7, 0), Vector3(1.2, 1.4, 1.2))
+
+## The thrown-down market tree's trunk: a long thin box along its laid-down axis (the tree's own lean).
+static func _fallen_solid(t: _Town, f: Transform3D, scale: float) -> void:
+	var lean := Basis(Vector3.RIGHT, ChristmasLooks.DOWN_PITCH) * Basis(Vector3.BACK, ChristmasLooks.DOWN_ROLL)
+	var length := ChristmasLooks.FRIENDLY_FIR_HEIGHT * scale * 0.7
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.2 * scale, length, 1.2 * scale)
+	var c := CollisionShape3D.new()
+	c.shape = shape
+	c.name = "FallenTree"
+	c.transform = f * Transform3D(lean, lean * Vector3(0, length * 0.5, 0))
+	t.solids.add_child(c)
 
 ## A box solid of `size` at `at` in `f` (nothing when `size` is zero).
 static func _box_solid(t: _Town, f: Transform3D, at: Vector3, size: Vector3) -> void:

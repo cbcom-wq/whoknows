@@ -254,12 +254,13 @@ One layout, one seed; the state picks what is built (the concept's choices, seed
   without it reads as under attack). It **starts under attack**: the player is drawn there by the distress
   signal. Until the mission exists, a debug key flips it; the mission design will own the flip.
   *As built:* the key is **F5** (F9, as first planned, was taken).
-- Switching rebuilds the village's dressing; the houses' shells and solids do not change.
+- Switching rebuilds the village's dressing; the shells' solids do not change; their look is re-painted (windows go dark).
 - *As built:* the town **builds over frames** (`KerzentalBuild.build_async`, `rebuild_dressing_async`), as does
   a flip. The slice limit first set was 8 ms; the worst builder slice measured **12.5 ms** (15.3 ms in one restored
   reading), accepted by the ruling of 2026-12-11: one frame in about 340 at the 80 fps line is a small stutter,
-  not a hitch. The long frames at arrival (about 5.5 s, from the engine making the place) predate this work
-  (they are in the base commit's run too) and are not the build's.
+  not a hitch. The long frames at arrival (about 5.5 s, from the engine making the place) were compared only with cf2b800, not with main;
+  they start about 0.3 s after `place_built`, while the build's slices stay under 15 ms and nothing is yet in the
+  tree, so they look like a probe start-up cost (the scene starts at the spot) rather than the build.
 
 ### 6.5 The four rooms
 

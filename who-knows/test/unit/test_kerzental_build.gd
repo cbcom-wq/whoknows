@@ -187,6 +187,32 @@ func test_rebuild_dressing_keeps_the_solids():
 	assert_lt(_glow_vertices(node), lit, "the windows go dark")
 	assert_eq((node.get_node("Dressing").get_meta(&"barricades", []) as Array).size(), 4)
 
+func test_the_fallen_market_tree_has_a_collision_body():
+	var solids: StaticBody3D = _attack.get_node("Dressing/Solids")
+	var fallen := solids.get_node_or_null("FallenTree") as CollisionShape3D
+	assert_not_null(fallen, "the thrown-down trunk blocks")
+	assert_null(_restored.get_node("Dressing/Solids").get_node_or_null("FallenTree"), "the standing tree has its upright box")
+
+func test_a_flip_during_the_first_build_leaves_exactly_one_beacon():
+	var node := Node3D.new()
+	add_child_autofree(node)
+	var state := KerzentalState.new()
+	state.set_attack(false)
+	KerzentalBuild.follow(node, _terrain, _place, _layout, state)
+	KerzentalBuild.build_async(node, _terrain, _place, _layout, state.attack)
+	var frames := 0
+	while node.get_node_or_null("Shells") == null and KerzentalBuild.busy(node) and frames < 2000:
+		await wait_process_frames(1)
+		frames += 1
+	assert_not_null(node.get_node_or_null("Shells"), "the shells are in")
+	state.set_attack(true)
+	frames = 0
+	while KerzentalBuild.busy(node) and frames < 2000:
+		await wait_process_frames(1)
+		frames += 1
+	for n in ["Dressing", "Lights", "Beacon"]:
+		assert_eq(node.get_children().filter(func(c: Node) -> bool: return c.name == StringName(n)).size(), 1, "one %s" % n)
+
 func test_the_beacon_blinks_on_a_1600_ms_cycle():
 	assert_true(KerzentalBuild.beacon_lit(0))
 	assert_true(KerzentalBuild.beacon_lit(650))

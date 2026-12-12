@@ -97,8 +97,8 @@ const SHARD_CLUMP_WAVE := 40.0
 ## moon spec §7.3, Kerzental's §5): one a cell of a jittered grid FIR_SPACING
 ## metres square over each cube face (the world's, not a chunk's, so a forest
 ## runs across chunk edges and is the same whoever asks), each FIR_JITTER of a
-## cell off the cell's corner at most; FIR_HEIGHT metres tall (weighted to the
-## low end), as wide as FIR_WIDTH of that times its mesh, sunk FIR_SUNK metres,
+## cell off the cell's corner at most; FIR_HEIGHT metres tall (skewed to the
+## high end: pow(u, 0.8)), as wide as FIR_WIDTH of that times its mesh, sunk FIR_SUNK metres,
 ## upright. FIR_VARIETIES meshes (fir_mesh): FIR_TIERS - 1 to FIR_TIERS + 1
 ## narrow stacked cones (the middle twice as common), FIR_SIDES sides each, on
 ## a thin trunk bare for the lowest fifth of the tree, with a crown spike on
