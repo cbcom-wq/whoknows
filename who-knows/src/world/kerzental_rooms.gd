@@ -40,8 +40,20 @@ const FADE_BEGIN := 40.0
 const FADE_LENGTH := 10.0
 ## The render layer only a room's meshes and lamps share (the lamps do not light the street).
 const ROOM_LAYER := 1024
+## A room's real lamps shine only while the camera is within WAKE_RANGE of the room's walls (the
+## town's own 12 lights are the spec's budget); far rooms keep their glowing fittings, no light.
+## At most MAX_LAMPS per room in either state (test_kerzental_rooms.gd).
+const WAKE_RANGE := 20.0
+const MAX_LAMPS := 4
+const WAKE_EVERY := 0.25
+## Half the room's length and width (the walls' distance from its middle, a little over).
+const HALF := {&"church": Vector2(5.5, 16.5), &"inn": Vector2(5.8, 5.2), &"rathaus": Vector2(5.1, 5.4),
+	&"home": Vector2(3.8, 5.1)}
 ## The depth of the floor's top over the foot of the building (kerzental_rooms.py FLOOR).
 const FLOOR := 0.2
+## A room set this much higher over its building's foot: the church stands on a ground that rolls 0.15 m
+## along its length (the flat under it keeps the village's slight tilt), and its floor stays over all of it.
+const LIFT := {&"church": 0.06}
 ## Roughness by material; gold and copper are metal, iron barely.
 const ROUGH := {"gold": 0.4, "copper": 0.5, "iron": 0.75, "wood": 0.8, "timber": 0.8, "stone": 0.85, "cobble": 0.9,
 	"tile": 0.35, "window": 0.3, "lamp": 0.3}
@@ -70,7 +82,7 @@ static func frame(room: StringName, f: Transform3D, depth := 0.0) -> Transform3D
 			back = TownLandmarks.INN.z
 		&"rathaus":
 			back = TownLandmarks.RATHAUS.z
-	return f * Transform3D(Basis.IDENTITY, Vector3(0, 0, back * 0.5))
+	return f * Transform3D(Basis.IDENTITY, Vector3(0, LIFT.get(room, 0.0), back * 0.5))
 
 ## Builds `room` under `holder` at the room frame `f` (holder-local), in the state `attack`: the
 ## model, its lamps (OmniLight3D), its solid boxes (BodyProxy.LAYER). The room's root node.
@@ -115,7 +127,62 @@ static func put(room: StringName, holder: Node3D, f: Transform3D, attack: bool) 
 			n.get_parent().add_child(light)
 	paint(node)
 	apply(node, attack)
+	var sleeper := _Sleeper.new()
+	sleeper.name = "Lamps"
+	sleeper.wake = wake_nearest
+	node.add_child(sleeper)
+	for l: Node in node.find_children("Light_*", "OmniLight3D", true, false):
+		(l as OmniLight3D).visible = false
 	return node
+
+## How far a camera at `cam` (global) is from `room`'s walls (0 inside it); INF when far over or under it.
+static func reach(room: Node3D, cam: Vector3, half: Vector2) -> float:
+	var local := room.global_transform.affine_inverse() * cam
+	if absf(local.y) > 60.0:
+		return INF
+	return Vector2(maxf(absf(local.x) - half.x, 0.0), maxf(absf(local.z) - half.y, 0.0)).length()
+
+## Wakes `room`'s real lamps (or sleeps them): the lamps are visible while `awake`.
+static func wake(room: Node3D, awake: bool) -> void:
+	for l: Node in room.find_children("Light_*", "OmniLight3D", true, false):
+		(l as OmniLight3D).visible = awake
+
+## For a camera at `cam`, wakes the lamps of the one room of `holder` nearest it, if within WAKE_RANGE of
+## its walls, and sleeps all the rest: the village's budget is the town's 12 lights and at most MAX_LAMPS
+## more. A room is put to sleep as it is made, so no lamp counts until a camera comes.
+static func wake_nearest(holder: Node, cam: Vector3) -> void:
+	var best: Node3D = null
+	var best_d := WAKE_RANGE
+	for room in ROOMS:
+		var r := holder.get_node_or_null(NodePath(ROOT_NAME % room)) as Node3D
+		if r == null:
+			continue
+		var d := reach(r, cam, HALF[room])
+		if d <= best_d:
+			best_d = d
+			best = r
+	for room in ROOMS:
+		var r := holder.get_node_or_null(NodePath(ROOT_NAME % room)) as Node3D
+		if r != null:
+			wake(r, r == best)
+
+## Looks for the camera on a timer (WAKE_EVERY), not every frame. No camera: the lamps stay as they are.
+class _Sleeper extends Node:
+	var wake: Callable
+	var _t := 0.0
+
+	func _ready() -> void:
+		_t = randf() * WAKE_EVERY
+
+	func _process(delta: float) -> void:
+		_t -= delta
+		if _t > 0.0:
+			return
+		_t = WAKE_EVERY
+		var room := get_parent() as Node3D
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		if room != null and cam != null and room.is_inside_tree():
+			wake.call(room.get_parent(), cam.global_position)
 
 ## The set (a `restored_<n>` or `attack_<n>` node, below `root`) `n` is in; null for the room's own.
 static func set_of(n: Node, root: Node) -> Node:

@@ -36,18 +36,19 @@ func _pieces(node: Node3D) -> Array:
 func _of_kind(node: Node3D, kind: String) -> Array:
 	return _pieces(node).filter(func(p: Dictionary) -> bool: return p["kind"] == kind)
 
+## The real lights now shining (a room's lamps are asleep until a camera is near).
 func _lights(node: Node) -> Array:
 	var out := []
 	for c in node.find_children("*", "Light3D", true, false):
-		if (c is OmniLight3D or c is SpotLight3D) and not _in_a_room(c):
+		if (c is OmniLight3D or c is SpotLight3D) and (c as Light3D).visible and not _in_a_sleeping_set(c):
 			out.append(c)
 	return out
 
-## The rooms' own lamps (KerzentalRooms) are not the town's 12 real lights (spec §6.3).
-func _in_a_room(n: Node) -> bool:
+## Light under a hidden set of a room (the other state's) does not shine.
+func _in_a_sleeping_set(n: Node) -> bool:
 	var p := n.get_parent()
 	while p != null:
-		if p.name == &"Rooms":
+		if p is Node3D and not (p as Node3D).visible:
 			return true
 		p = p.get_parent()
 	return false

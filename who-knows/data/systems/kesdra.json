@@ -37,7 +37,7 @@
 				{"id": "lake_shore", "kind": "flatten", "place": "lake", "at": [0, 0], "radius": 20, "edge": 10, "keep": 0.95},
 				{"id": "kerzental_floor", "kind": "flatten", "place": "kerzental", "at": [0, 0], "radius": 141, "edge": 60, "keep": 0.3},
 				{"id": "kerzental_church_floor", "kind": "flatten", "place": "kerzental", "at": [33.3, 28.0], "radius": 15.0, "edge": 2.0},
-				{"id": "kerzental_halls_floor", "kind": "flatten", "place": "kerzental", "at": [-18.125, 28.5], "radius": 15.5, "edge": 4.0},
+				{"id": "kerzental_halls_floor", "kind": "flatten", "place": "kerzental", "at": [-23.0, 28.5], "radius": 18.0, "edge": 8.0, "raise": -0.95},
 				{"id": "kerzental_home_floor", "kind": "flatten", "place": "kerzental", "at": [21.714, 51.44], "radius": 6.4, "edge": 2.0},
 				{"id": "kerzental_pad_clear", "kind": "clear", "place": "kerzental", "at": [-181, -152], "radius": 66},
 				{"id": "kerzental_pad", "kind": "flatten", "place": "kerzental", "at": [-181, -152], "radius": 26, "edge": 4, "raise": 0.15, "ground": "pad"},

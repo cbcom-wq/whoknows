@@ -360,13 +360,14 @@ def barrel(x, z, y=0.0, r=0.3, h=0.7):
               (x, y, z), "iron", 10)
 
 
-def pendant(name, x, y, z, top, shade="iron", glow="lamp"):
-    """A hanging lantern: a chain up to `top`, an iron cap, a glowing glass, with its lamp_<name> light."""
+def pendant(name, x, y, z, top, shade="iron", glow="lamp", light=True):
+    """A hanging lantern: a chain up to `top`, an iron cap, a glowing glass, with its lamp_<name> light (light=False: it only glows)."""
     rod(uid("chain"), (x, top, z), (x, y + 0.26, z), 0.012, "iron", 4)
     lathe(uid("cap"), [(0.0, 0.0), (0.16, 0.0), (0.1, 0.1), (0.0, 0.12)], (x, y + 0.2, z), shade, 6)
     lathe(uid("glass"), [(0.0, 0.0), (0.09, 0.0), (0.12, 0.1), (0.08, 0.2), (0.0, 0.2)], (x, y, z), glow, 6)
     lathe(uid("base"), [(0.0, -0.03), (0.07, -0.03), (0.0, 0.0)], (x, y, z), shade, 6)
-    empty("lamp_%s" % name, (x, y + 0.1, z))
+    if light:
+        empty("lamp_%s" % name, (x, y + 0.1, z))
 
 
 def book_run(x0, x1, y, at_, depth=0.2, seed=0, along="x"):
@@ -643,7 +644,7 @@ def inn():
     # beams hung with lanterns
     pendant("a", -1.6, 2.35, -2.9, CEIL)
     pendant("b", 3.9, 2.35, 0.55, CEIL)
-    pendant("c", -2.0, 2.35, 2.3, CEIL)
+    pendant("c", -2.0, 2.35, 2.3, CEIL, light=False)
     # --- the attack set: the inn is the refuge. Planks over the back door, a table down, bedrolls ---
     with group("attack_boards"):
         for k, (a, b) in enumerate((((dx - 0.8, 0.45, hz - T - 0.12), (dx + 0.8, 1.15, hz - T - 0.12)),
@@ -1072,8 +1073,8 @@ def church():
     block("runner_edge_w", (-runner_x, FLOOR + 0.012, -10.4), (-runner_x + 0.07, FLOOR + 0.016, CHANCEL - 0.45), "gold")
     block("runner_edge_e", (runner_x - 0.07, FLOOR + 0.012, -10.4), (runner_x, FLOOR + 0.016, CHANCEL - 0.45), "gold")
     zs = [-7.2 + 1.2 * k for k in range(9)]
-    toppled_w = (2, 3)    # pews 3 and 4 on the west side lie over under attack; one east
-    toppled_e = (6,)
+    toppled_w = (0, 2, 3, 5)    # pews 3 and 4 on the west side lie over under attack; one east
+    toppled_e = (1, 4, 6)
     for side, sg in (("w", -1), ("e", 1)):
         for k, z in enumerate(zs):
             over = (k in toppled_w) if sg < 0 else (k in toppled_e)
@@ -1086,6 +1087,15 @@ def church():
                     with at(sg * 3.0, 0.0, z + 0.3, 0.0):
                         pew_over(sg, k)
                     solid("pew_over_%s%d" % (side, k), (sg * 3.0 - 1.9, 0.0, z - 0.9), (sg * 3.0 + 1.9, 0.8, z + 0.7))
+    # the vestry door in the east wall: shut in both states, barred and blocked under attack
+    block("vestry_door", (hx - 0.06, FLOOR, 4.55), (hx, 2.4, 5.85), "timber")
+    block("vestry_lintel", (hx - 0.1, 2.4, 4.45), (hx, 2.5, 5.95), "timber")
+    with group("attack_barricade"):
+        for k, y in enumerate((0.7, 1.3, 1.9)):
+            block(uid("bar"), (hx - 0.16, FLOOR + y, 4.3 + 0.05 * k), (hx - 0.06, FLOOR + y + 0.14, 6.1 - 0.05 * k), "wood", 0.01)
+        with at(hx - 0.8, 0.0, 5.2, math.pi * 0.5):
+            pew_over(1, 7)
+        solid("barricade", (hx - 1.4, 0.0, 3.9), (hx - 0.1, 1.0, 6.5))
     # hymn books strewn under attack
     with group("attack_books"):
         for k, (px, pz, a) in enumerate(((-1.8, -3.0, 0.4), (1.5, 0.5, 1.2), (-1.0, 2.0, 2.2), (2.2, -4.5, 0.1), (-2.4, -6.0, 0.9))):
@@ -1128,7 +1138,7 @@ def church():
     # a lamp or two of the church's own, and the empties
     empty("lamp_porch", (0.0, 3.2, -13.4))
     with group("restored_lights"):
-        for name, p in (("nave_a", (0.0, 4.2, -6.4)), ("nave_b", (0.0, 4.2, -0.4)), ("nave_c", (0.0, 4.2, 4.6)),
+        for name, p in (("nave_a", (0.0, 4.2, -5.6)), ("nave_b", (0.0, 4.2, 1.6)),
                         ("altar", (0.0, 2.6, 7.4))):
             empty("lamp_%s" % name, p)
     with group("attack_lights"):

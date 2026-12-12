@@ -63,9 +63,14 @@ func _visible_here(n: Node, root: Node) -> bool:
 		p = p.get_parent()
 	return true
 
+## Wakes a room's lamps (as a camera standing in it would).
+func _wake(r: Node3D) -> void:
+	KerzentalRooms.wake(r, true)
+
 func test_each_room_loads_and_is_lit():
 	for room in ROOMS:
 		var r := _room(_restored, room)
+		_wake(r)
 		assert_not_null(r, "%s is in the town" % room)
 		assert_gt(r.find_children("*", "MeshInstance3D", true, false).size(), 0, "%s has a model" % room)
 		var lamps := _lamps(r)
@@ -226,6 +231,7 @@ func test_attack_shows_the_attack_set():
 				if c.has_meta(&"set"):
 					var group := root.get_node(NodePath(str(c.get_meta(&"set")))) as Node3D
 					assert_eq(c.disabled, not group.visible, "%s: %s follows its set" % [room, c.name])
+		_wake(att)
 		assert_gte(_lamps(att).size(), 1, "%s keeps a lamp lit under attack" % room)
 	assert_gte(_lamps(_room(_attack, &"inn")).size(), 4, "the refuge stays lit")
 	assert_lt(_lamps(_room(_attack, &"home")).size(), _lamps(_room(_restored, &"home")).size(), "the home is dimmer")
@@ -275,3 +281,66 @@ func test_the_town_still_says_four_open_rooms_in_its_pieces():
 	for room in ROOMS:
 		assert_false(_piece(_restored, room).is_empty(), String(room))
 		assert_true(bool(_piece(_restored, room)["open"]))
+
+func test_a_room_has_at_most_four_real_lamps_in_either_state():
+	for node: Node3D in [_restored, _attack]:
+		for room in ROOMS:
+			var r := _room(node, room)
+			_wake(r)
+			var n := _lamps(r).size()
+			assert_lte(n, KerzentalRooms.MAX_LAMPS, "%s (%s): %d lamps" % [room, "attack" if node == _attack else "restored", n])
+			assert_gte(n, 2, "%s still has light" % room)
+
+func test_a_room_made_sleeps_and_the_village_stays_within_its_light_budget():
+	var fresh := Node3D.new()
+	add_child(fresh)
+	var made := KerzentalRooms.put(&"inn", fresh, Transform3D.IDENTITY, false)
+	assert_eq(_lamps(made).size(), 0, "a room made is asleep, its lamps unlit")
+	fresh.free()
+	# a room is asleep when it is made; a camera wakes it only near, and the lights shining at any spot
+	# of the village (the town's own and the rooms') stay under 16
+	var worst := 0
+	var at := Vector3.ZERO
+	for node: Node3D in [_restored, _attack]:
+		var spots: Array[Vector3] = []
+		for i in range(-15, 16):
+			for j in range(-15, 16):
+				spots.append(node.global_transform * Vector3(i * 10.0, 1.7, j * 10.0))
+		for room in ROOMS:
+			var r := _room(node, room)
+			for p: Vector3 in [Vector3(0, 1.6, 0), Vector3(KerzentalRooms.door(room).x, 1.6, KerzentalRooms.door(room).z - 2.0),
+					Vector3(0, 1.6, 3.0)]:
+				spots.append(r.global_transform * p)
+		for spot in spots:
+			var total := 0
+			KerzentalRooms.wake_nearest(node.get_node("Rooms"), spot)
+			for l in node.find_children("*", "OmniLight3D", true, false):
+				var light := l as OmniLight3D
+				if light.visible and _visible_here(light, node):
+					total += 1
+			if total > worst:
+				worst = total
+				at = spot
+		KerzentalRooms.wake_nearest(node.get_node("Rooms"), Vector3(1e5, 0, 1e5))
+	assert_lte(worst, 16, "at most 16 real lights shine anywhere in the village (worst at %s: %d)" % [at, worst])
+
+func test_the_floor_is_over_the_ground_and_the_door_is_a_step():
+	# Kindl's own terrain heights: the ground stays under each room's floor, and the way in is a step
+	var on := PlaceField.ground_fn(_place, _terrain)
+	for node: Node3D in [_restored, _attack]:
+		for room in ROOMS:
+			var r := _room(node, room)
+			var floor_top := r.transform.origin.y + KerzentalRooms.FLOOR
+			var inner := KerzentalRooms.inner(room)
+			var door := KerzentalRooms.door(room)
+			var worst := -INF
+			for i in range(-10, 11):
+				for j in range(-10, 11):
+					var p := r.transform * Vector3(inner.x * i / 10.0, 0, inner.z * j / 10.0)
+					worst = maxf(worst, (on.call(p.x, -p.z) as Vector3).y)
+			assert_lte(worst, floor_top - 0.05, "%s: the ground stays %.2f m under the floor" % [room, floor_top - worst])
+			var wall := TownLandmarks.CHURCH_WALL if room == &"church" else TownHouse.WALL
+			for d in [0.5, 1.0, 2.0]:
+				var q := r.transform * Vector3(door.x, 0, door.z - wall - d)
+				var g := (on.call(q.x, -q.z) as Vector3).y
+				assert_lte(absf(floor_top - g), MAX_STEP, "%s: the step from the ground %.1f m outside is %.2f" % [room, d, floor_top - g])

@@ -19,7 +19,7 @@ func before_all():
 func _lights(node: Node) -> int:
 	var n := 0
 	for c in node.find_children("*", "Light3D", true, false):
-		if c is OmniLight3D and not (node.get_node("Rooms") as Node).is_ancestor_of(c):
+		if c is OmniLight3D and (c as Light3D).visible and c.is_visible_in_tree():
 			n += 1
 	return n
 
