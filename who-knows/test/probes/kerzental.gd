@@ -15,6 +15,7 @@ extends "res://test/probes/kindl_render.gd"
 # primitives, and the town's own triangles are counted once. Spots, in the place's frame (east, north in metres; the concept's (x, z) is
 # east = x, north = -z), the eye 1.6 m over the ground unless the spot says:
 #
+#   pad / pad_path / gate   the village's pad looking at the south gate; half way there; outside the gate looking up the street
 #   square   where the main street comes into the market square (north 44), looking at the tree; the
 #            fallen tree (under attack) lies away from you, toward the forks, as in the concept
 #   main     the concept's walk: the main street's far end, 80 m off, looking up it to the square
@@ -37,6 +38,9 @@ const TOWN_SPOTS := {
 	"back": [[-38.0, 10.0], [-38.0, 100.0], 2.0, 80.0, 1.6],
 	"see": [[10.0, 60.0], [96.0, 60.0], 2.0, 80.0, 1.6],
 	"hover": [[0.0, 28.0], [0.0, 100.0], -40.0, 80.0, 60.0],
+	"pad": [[-176.0, -148.0], [-18.0, -56.0], 2.0, 80.0, 1.6],
+	"pad_path": [[-96.0, -103.0], [-18.0, -56.0], 2.0, 80.0, 1.6],
+	"gate": [[-8.0, -76.0], [0.0, 40.0], 3.0, 80.0, 1.6],
 }
 ## The rooms (Task 12): name -> [building, from (x, z in the room's frame), toward (x, z), pitch deg, fov, eye height over the
 ## ground (the floor is 0.12 up: the eye is 1.6 over it)]. The room's frame: the middle of its floor, the door's wall at -z.
@@ -65,7 +69,7 @@ const TRACK_STARTS := [96.0, 60.0]
 const TRACK_BEARING := 60.0
 const TRACK_LENGTH := 1800.0
 const TRACK_AT := {"track_0": 0.0, "track_300": 300.0, "track_700": 700.0, "track_end": 1800.0}
-const SWEEP := ["square", "main", "back", "see", "hover", "church", "inn", "rathaus", "home", "gasthof_hall", "gasthof_room", "badehaus_out", "sauna", "quiet", "massage", "deck", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
+const SWEEP := ["pad", "pad_path", "gate", "square", "main", "back", "see", "hover", "church", "inn", "rathaus", "home", "gasthof_hall", "gasthof_room", "badehaus_out", "sauna", "quiet", "massage", "deck", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
 const ORBIT_HEIGHT := 25000.0
 const RANGE_HEIGHT := 2000.0
 const AIR_HEIGHT := 400.0
