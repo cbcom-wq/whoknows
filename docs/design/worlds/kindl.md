@@ -28,7 +28,8 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   (`docs/superpowers/specs/2026-12-11-kindl-village-design.md`): the site, pad, stream crossing and the
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
-  Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there.
+  Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.
 
 ## The middle look
 
