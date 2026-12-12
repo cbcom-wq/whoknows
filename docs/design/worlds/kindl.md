@@ -28,8 +28,7 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   (`docs/superpowers/specs/2026-12-11-kindl-village-design.md`): the site, pad, stream crossing and the
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
-  Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the walk from the
-  pad into night, Checkpoint D, 2026-12-12.
+  Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there.
 
 ## The middle look
 
@@ -105,7 +104,7 @@ the builder's, tuned from renders; what the owner decided is a rule.
   (each tier a cone; near you the trunk's collider; shadows to 80 m), cones to 500 m, far cones (one tall narrow
   cone each, every 16 m) to 1.25 km, and beyond that the ground itself takes the `forest`
   colour (these reaches were measured again for the 15-30 m spruce, 2026-12-11: **none shrank**; the far spacing went from
-  13 m to 16 m, and the range route reads 80-84 fps, 87.9 with the old trees: it straddles the 80 fps floor on the
+  13 m to 16 m, and the range route reads 78-84 fps, 87.9 with the old trees: it straddles the 80 fps floor on the
   GTX 960, a thin margin the owner knows). The 80 fps floor set those reaches. **Pads are kept clear:** a `clear`
   stamp (no height change, no firs or cover) rings Kindl's landing (100 m) and the village's pad (66 m), so a 30 m tree
   never crowds a landed ship.
