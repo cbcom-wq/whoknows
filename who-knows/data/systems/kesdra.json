@@ -39,6 +39,8 @@
 				{"id": "kerzental_church_floor", "kind": "flatten", "place": "kerzental", "at": [33.3, 28.0], "radius": 15.0, "edge": 2.0},
 				{"id": "kerzental_halls_floor", "kind": "flatten", "place": "kerzental", "at": [-23.0, 28.5], "radius": 18.0, "edge": 8.0, "raise": -0.95},
 				{"id": "kerzental_home_floor", "kind": "flatten", "place": "kerzental", "at": [21.714, 51.44], "radius": 6.4, "edge": 2.0},
+				{"id": "kerzental_baths_floor", "kind": "flatten", "place": "kerzental", "at": [301.8, 163.5], "radius": 14.6, "edge": 12.0, "level": -1.0},
+				{"id": "kerzental_baths_clear", "kind": "clear", "place": "kerzental", "at": [301.8, 163.5], "radius": 28},
 				{"id": "kerzental_pad_clear", "kind": "clear", "place": "kerzental", "at": [-181, -152], "radius": 66},
 				{"id": "kerzental_pad", "kind": "flatten", "place": "kerzental", "at": [-181, -152], "radius": 26, "edge": 4, "raise": 0.15, "ground": "pad"},
 				{"id": "landing_clear", "kind": "clear", "place": "landing", "at": [0, 0], "radius": 100},

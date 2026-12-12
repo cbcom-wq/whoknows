@@ -23,7 +23,9 @@
    "first": {"open": true, "plaster": 5, "id": "home"}},
   {"from": [4, 60], "to": [96, 60], "side": 1, "depth": 3.6, "s0": 14, "s1": 90, "seed": 62, "shops": 0.25},
   {"from": [0, 84], "to": [0, -12], "side": 1, "depth": 13, "s0": 41, "s1": 48, "seed": 22, "shops": 0.7},
-  {"from": [0, 84], "to": [0, -12], "side": 1, "depth": 13, "s0": 63, "s1": 69, "seed": 23, "shops": 0.7},
+  {"from": [0, 84], "to": [0, -12], "side": 1, "depth": 13.6, "s0": 61, "s1": 71.4, "seed": 23, "shops": 0.7,
+   "over": {"0": {"w": 10.4, "d": 10.0, "open": true, "id": "gasthof", "storeys": 3, "timber": true, "eaves": false,
+                  "shop": false, "shutters": true, "plaster": 0, "seed": 1, "hollow": true, "claws": true, "shuts": true, "peak": true}}},
   {"from": [0, 84], "to": [0, -12], "side": 1, "depth": 4.2, "s0": 70, "s1": 92, "seed": 24},
   {"from": [-38, 88], "to": [-38, -16], "side": 1, "depth": 3.6, "s0": 0, "s1": 55.5, "seed": 51, "shops": 0.2},
   {"from": [-38, 88], "to": [-38, -16], "side": 1, "depth": 3.6, "s0": 63, "s1": 104, "seed": 52, "shops": 0.2},
@@ -37,7 +39,9 @@
   {"id": "lane_end", "at": [-38, -23], "faces": 0, "size": [8.4, 9], "storeys": 3, "plaster": 2, "timber": true,
    "eaves": false, "shop": false, "shutters": true, "seed": 902},
   {"id": "fork_house", "at": [0, -33.5], "faces": 0, "size": [7.2, 8.5], "storeys": 3, "plaster": 0, "timber": true,
-   "eaves": false, "shop": false, "shutters": false, "seed": 901}
+   "eaves": false, "shop": false, "shutters": false, "seed": 901},
+  {"id": "badehaus", "kind": "spa", "at": [299.9, 166.7], "faces": 330, "size": [12.0, 8.0], "storeys": 1, "plaster": 3,
+   "timber": true, "eaves": true, "shop": false, "shutters": false, "seed": 9, "open": true, "back_door": 1.65, "peak": true}
  ],
  "church": {"at": [36, 28], "faces": 270, "seed": 905},
  "inn": {"at": [-18, 37.25], "faces": 90, "seed": 903},

@@ -251,6 +251,15 @@ for now: what they are *for* (sleeping, resting, healing) belongs to the village
 - **Ground:** each sits on the village floor or its own flatten stamp; the deck's edge meets the lake
   without terrain through floors or water (the four rooms' lesson). Both pass the walk-in test.
 
+
+**As built (Task 12a).** The Gasthof replaces row 23's first house (the market square's south-east corner,
+10.4 x 10.0 m, three storeys, hollow to its eaves, `peak` on). The lake lies 160-250 m east of Seestrasse's
+end, beyond forest, so the Badehaus stands on the real shore by forest track 3 (12 x 8 m, front to the track,
+deck and pool toward the lake), with its own flatten and clear stamps (`kerzental_baths_floor`, `_clear`). Both
+houses stand on the *highest* ground under them with a plinth sunk into the slope (`sink`), and a stone stoop
+leads down from each door: far from a place's middle the tangent frame is tilted against the sphere (0.05 m per m
+at 340 m).
+
 ### 6.6 The forest track
 
 From Seestraße's end east into the trees, toward night (the concept picks the flattest heading

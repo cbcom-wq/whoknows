@@ -27,7 +27,7 @@ extends RefCounted
 ##   hoof trails, the forest track's posts and lanterns, and their solids.
 ## - `Lights`: the layout's real lights (at most MAX_LIGHTS), none casting shadows.
 ## - `Beacon`: the red light on the Rathaus's mast, blinking on BLINK_MS.
-## - `Rooms` (the whole town only): the walk-in rooms of the church, inn, Rathaus and the open home,
+## - `Rooms` (the whole town only): the walk-in rooms of the church, inn, Rathaus, the open home, the Gasthof and the Badehaus,
 ##   from KerzentalRooms, each in its building's frame and each a slice of its own. A flip shows
 ##   and hides the attack and restored sets inside the models and never reloads them.
 ##
@@ -263,6 +263,19 @@ static func _room(t: _Town, room: StringName, f: Transform3D, depth := 0.0) -> v
 		t.mark = Time.get_ticks_usec()
 	if not await _pause(t):
 		return
+	# The model's load is a slice of its own (a big room, the Badehaus's, is the longest slice else).
+	if t.budget_us > 0 and not KerzentalRooms._models.has(room):
+		KerzentalRooms.model(room).instantiate().free()
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		t.mark = Time.get_ticks_usec()
+		if not await _pause(t):
+			return
+	if t.budget_us > 0 and room == &"badehaus" and not KerzentalRooms.steam_ready():
+		KerzentalRooms.warm_steam()
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		t.mark = Time.get_ticks_usec()
+		if not await _pause(t):
+			return
 	KerzentalRooms.put(room, t.rooms, KerzentalRooms.frame(room, f, depth), t.attack)
 	await _pause(t)
 
@@ -362,7 +375,9 @@ static func _houses(layout: Dictionary) -> Array:
 			"Y": _yaw(float(h.get("faces", 180.0))), "w": float(size[0]), "d": float(size[1]),
 			"storeys": int(h.get("storeys", 2)), "plaster": int(h.get("plaster", 0)), "timber": bool(h.get("timber", false)),
 			"eaves": bool(h.get("eaves", false)), "shop": bool(h.get("shop", false)),
-			"shutters": bool(h.get("shutters", false)), "seed": int(h.get("seed", 0)), "open": bool(h.get("open", false))})
+			"shutters": bool(h.get("shutters", false)), "seed": int(h.get("seed", 0)), "open": bool(h.get("open", false)),
+			"hollow": bool(h.get("hollow", false)), "back_door": float(h.get("back_door", NAN)), "claws": bool(h.get("claws", false)),
+			"shuts": bool(h.get("shuts", false)), "kind": str(h.get("kind", "house")), "peak": bool(h.get("peak", false))})
 	return out
 
 ## The concept's row(): terraced houses along one side of a street.
@@ -379,6 +394,7 @@ static func _row(r: Dictionary) -> Array:
 	var seed := int(r["seed"])
 	var shops := float(r.get("shops", SHOPS))
 	var first: Dictionary = r.get("first", {})
+	var over: Dictionary = r.get("over", {})
 	var length := Vector2(x1 - x0, z1 - z0).length()
 	var dx := (x1 - x0) / length
 	var dz := (z1 - z0) / length
@@ -391,11 +407,16 @@ static func _row(r: Dictionary) -> Array:
 	while s < s1 - 4.0:
 		var h := concept_hash(seed, k, 3)
 		var w := 6.0 + concept_hash(seed, k, 1) * 3.2
-		if s + w > s1:
+		var ov: Dictionary = over.get(str(k), {})
+		if ov.has("w"):
+			w = float(ov["w"])
+		elif s + w > s1:
 			w = s1 - s
 		if w < 4.5:
 			break
 		var d := 9.0 + concept_hash(seed, k, 2) * 2.5
+		if ov.has("d"):
+			d = float(ov["d"])
 		var c := s + w * 0.5
 		var house := {"id": "row%d_%d" % [seed, k], "x": x0 + dx * c + nx * (setback + d * 0.5),
 			"z": z0 + dz * c + nz * (setback + d * 0.5), "Y": yaw, "w": w, "d": d,
@@ -406,6 +427,9 @@ static func _row(r: Dictionary) -> Array:
 		if k == 0:
 			for key: String in first:
 				house[key] = first[key]
+		for key: String in ov:
+			if key != "w" and key != "d":
+				house[key] = ov[key]
 		out.append(house)
 		s += w + (0.6 if concept_hash(seed, k, 8) < 0.3 else 0.0)
 		k += 1
@@ -427,6 +451,20 @@ static func _variety(seed: int) -> float:
 ## (width, depth) turned by the concept's yaw `y`.
 static func _foot(t: _Town, x: float, z: float, half: Vector2, y: float) -> float:
 	return PlaceField.lowest_ground(t.place, t.terrain, x, -z, half, -rad_to_deg(y), false)
+
+## The highest ground under the same footprint (`_foot`'s mirror).
+static func _peak(t: _Town, x: float, z: float, half: Vector2, y: float) -> float:
+	var on := PlaceField.ground_fn(t.place, t.terrain)
+	var turn := -y
+	var hi := -INF
+	var nx := 8
+	var ny := 8
+	for i in nx + 1:
+		for j in ny + 1:
+			var e := -half.x + 2.0 * half.x * i / nx
+			var n := -half.y + 2.0 * half.y * j / ny
+			hi = maxf(hi, (on.call(x + e * cos(turn) + n * sin(turn), -z - e * sin(turn) + n * cos(turn)) as Vector3).y)
+	return hi
 
 ## The frame TownHouse wants (its front's foot centre, the front toward -z) for a
 ## building `depth` deep whose concept centre is (x, foot, z), turned `y`.
@@ -457,28 +495,40 @@ static func _house(t: _Town, h: Dictionary) -> Dictionary:
 	var variety := _variety(seed)
 	var size := Vector3(w, TownHouse.GROUND + TownHouse.UPPER * (storeys - 1), d)
 	var foot := _foot(t, x, z, Vector2(w, d) * 0.5, y)
+	# A house that stands on the highest of sloping ground (a bank, the world's curve far from the place's
+	# middle) is sunk into it by a deeper plinth, so no ground rises through its floor.
+	var sink := 0.0
+	if bool(h.get("peak", false)):
+		var high := _peak(t, x, z, Vector2(w, d) * 0.5, y) + 0.1
+		sink = high - foot + 0.1
+		foot = high
 	await _pause(t)
 	var f := _front(x, foot, z, y, d)
-	var dark := t.attack and not open and concept_hash(seed, 41) < DARK_HOUSE
+	var shuts: bool = bool(h.get("shuts", false))
+	var dark := t.attack and ((not open and concept_hash(seed, 41) < DARK_HOUSE) or shuts)
 	var dead := t.attack and (dark or concept_hash(seed, 42) < DEAD_HOUSE_BULBS)
 	var marks := &""
-	if t.attack and not open:
+	if t.attack and bool(h.get("claws", false)):
+		marks = &"claws"
+	elif t.attack and not open:
 		if concept_hash(seed, 52) < CLAWS:
 			marks = &"claws"
 		elif concept_hash(seed, 53) < PLANKS / (1.0 - CLAWS):
 			marks = &"planks"
 	var opts := {&"storeys": storeys, &"timber": h["timber"], &"shop": h["shop"],
 		&"plaster": KerzentalPalette.PLASTER[int(h["plaster"])], &"open": open, &"dark": dark,
-		&"boarded": BOARDED if dark else 0.0, &"door_marks": marks, &"eaves": h["eaves"], &"shutters": h["shutters"]}
+		&"boarded": BOARDED if dark else 0.0, &"door_marks": marks, &"eaves": h["eaves"], &"shutters": h["shutters"],
+		&"hollow": bool(h.get("hollow", false)), &"back_door": float(h.get("back_door", NAN)), &"sink": sink}
 	t.stage = "house-body"
 	await TownHouse.house(t.kit, f, size, variety, opts, t.pause)
 	t.stage = "house-shapes-" + str(storeys)
 	_add_solids(t, TownHouse.house_shapes(f, size, variety, opts))
 	if open:
-		await _room(t, &"home", f, d)
+		var room := StringName(str(h["id"]))
+		await _room(t, room if KerzentalRooms.HOUSE_ROOMS.has(room) else &"home", f, d)
 	await _pause(t)
 	_house_bulbs(t, f, size, storeys, bool(h["timber"]), bool(h["eaves"]), bool(h["shop"]), variety, seed, dead)
-	return _piece("house", str(h["id"]), open, x, z, Vector2(w, d) * 0.5, y, foot)
+	return _piece(str(h.get("kind", "house")), str(h["id"]), open, x, z, Vector2(w, d) * 0.5, y, foot)
 
 ## A house's bulbs: its roofline string (multicoloured on 90%), the arch over its
 ## door, candle arches on some ground-floor sills (not a shop's).

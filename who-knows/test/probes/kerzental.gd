@@ -26,7 +26,8 @@ extends "res://test/probes/kindl_render.gd"
 #   air      400 m over the track at 500 m (inside Kindl's air), looking along it 26 deg down: the spruce from the air
 #   range    2 km over the forest along the track, looking along it 52 deg down (Kindl is small: from 2 km its horizon dips 39 deg)
 #   orbit    25 km over Kindl, the site toward the sun side, the moon whole
-#   (Task 12 adds the rooms here: church, inn, rathaus, home)
+#   (Task 12 adds the rooms here: church, inn, rathaus, home; Task 12a: gasthof_hall, gasthof_room,
+#   badehaus_out (the deck from the lake's edge), sauna, quiet, massage, deck)
 
 ## The spots: name -> [from (east, north), toward (east, north), pitch deg, fov, height m over the ground].
 ## `hill`, the track's and the aerial ones are worked out in `_spots`.
@@ -52,12 +53,19 @@ const ROOM_SPOTS := {
 	"rathaus_stair": ["rathaus", [1.0, -2.5], [-4.2, 3.0], 5.0, 80.0, 1.72],
 	"home_tree": ["home", [1.0, 0.2], [-2.3, 3.5], 0.0, 80.0, 1.72],
 	"home_stove": ["home", [-1.0, -0.5], [2.8, 3.8], 0.0, 80.0, 1.72],
+	"gasthof_hall": ["gasthof", [2.2, -0.8], [-2.5, 3.0], 0.0, 80.0, 1.72],
+	"gasthof_room": ["gasthof", [1.2, 0.2], [-0.3, 4.7], 0.0, 80.0, 5.22],
+	"badehaus_out": ["badehaus", [-8.5, 13.4], [1.0, 6.0], 0.0, 80.0, 1.72],
+	"sauna": ["badehaus", [-2.4, 0.4], [-4.6, 1.8], 0.0, 80.0, 1.72],
+	"quiet": ["badehaus", [1.9, 0.9], [-0.8, 3.2], 0.0, 80.0, 1.72],
+	"massage": ["badehaus", [2.95, 2.6], [5.0, 0.9], 0.0, 80.0, 1.72],
+	"deck": ["badehaus", [1.65, 5.2], [-0.5, 11.0], 0.0, 80.0, 1.72],
 }
 const TRACK_STARTS := [96.0, 60.0]
 const TRACK_BEARING := 60.0
 const TRACK_LENGTH := 1800.0
 const TRACK_AT := {"track_0": 0.0, "track_300": 300.0, "track_700": 700.0, "track_end": 1800.0}
-const SWEEP := ["square", "main", "back", "see", "hover", "church", "inn", "rathaus", "home", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
+const SWEEP := ["square", "main", "back", "see", "hover", "church", "inn", "rathaus", "home", "gasthof_hall", "gasthof_room", "badehaus_out", "sauna", "quiet", "massage", "deck", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
 const ORBIT_HEIGHT := 25000.0
 const RANGE_HEIGHT := 2000.0
 const AIR_HEIGHT := 400.0
@@ -278,7 +286,7 @@ func _room_point(id: String, local: Array) -> Array:
 		y = deg_to_rad(180.0 - float(c.get("faces", 180.0)))
 	else:
 		for h: Dictionary in KerzentalBuild._houses(layout):
-			if bool(h["open"]):
+			if str(h["id"]) == id:
 				at = Vector2(float(h["x"]), float(h["z"]))
 				y = float(h["Y"])
 	var a := -float(local[0])

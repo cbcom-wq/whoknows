@@ -1,17 +1,22 @@
-"""Kerzental's four walk-in rooms (docs/superpowers/specs/2026-12-11-kindl-village-design.md §6.5).
+"""Kerzental's six walk-in rooms (docs/superpowers/specs/2026-12-11-kindl-village-design.md §6.5, §6.5a).
 
-Builds what stands inside four open buildings of the Kindl village (data/places/kerzental.json)
+Builds what stands inside six open buildings of the Kindl village (data/places/kerzental.json)
 and writes each as a GLB, <room>.glb:
 
   church   the church's nave and porch: pews, altar, pulpit, font, candles, the bell rope;
   inn      the inn's taproom (the villagers' refuge): bar, hearth, tables, the beer barrels;
   rathaus  the town hall's council room: the council table, the radio set the distress call came
            from, the tiled stove, the stair up to the mast;
-  home     the open home on Seestrasse: a family's living room with its own small tree.
+  home     the open home on Seestrasse: a family's living room with its own small tree;
+  gasthof  the Gasthof on the square: a beer hall, and by its stair two floors of guest rooms
+           (the building is hollow to its eaves), with its balcony, sign and garlands outside;
+  badehaus the spa on the lake shore: an entry hall, a pine sauna, a quiet room and a massage room
+           with hot stones, and behind it a deck with one long stone-edged pool and two round tubs
+           (the deck runs on past the building to +z; `steam_<n>` empties are the steam's boxes).
 
-  blender -b --factory-startup --disable-autoexec --python kerzental_rooms.py -- <out dir> [church] [inn] [rathaus] [home] [render]
+  blender -b --factory-startup --disable-autoexec --python kerzental_rooms.py -- <out dir> [church] [inn] [rathaus] [home] [gasthof] [badehaus] [render]
 
-With no room named, all four. Everything is plain shapes made here, no downloads (CC0 by nature).
+With no room named, all six. Everything is plain shapes made here, no downloads (CC0 by nature).
 
 The game puts a room in its building's frame (KerzentalRooms): its origin the middle of the floor,
 y up, the door's wall toward -z. For the church the middle of the floor is the nave's, and the
@@ -60,8 +65,9 @@ PREVIEW = {
     "window": "ffc26b", "lamp": "ffc26b", "ember": "ff6100",
     "bulb0": "ff1a12", "bulb1": "ff9e14", "bulb2": "1aff40", "bulb3": "3366ff", "bulb4": "ff33a6",
     "bulb5": "1af2d9", "bulb6": "ff610d",
+    "pine": "c09058", "pine_dark": "a97a46", "water": "5f9aa8", "snow": "e8ebf3",
 }
-GLOWS = ("window", "lamp", "ember", "bulb0", "bulb1", "bulb2", "bulb3", "bulb4", "bulb5", "bulb6")
+GLOWS = ("window", "lamp", "ember", "water", "bulb0", "bulb1", "bulb2", "bulb3", "bulb4", "bulb5", "bulb6")
 
 # Godot -> Blender, as a matrix.
 C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -71,6 +77,7 @@ TAG = None                  # the current set
 PARTS = []                  # (object, tag)
 EMPTIES = []                # (object, tag)
 TAGS = []
+PANE_SET = None             # when set, the lit panes of window_pane go in this set (a house that goes dark under attack)
 
 
 def G(x, y, z):
@@ -115,7 +122,7 @@ def group(tag):
     """Everything made inside belongs to the set `tag` (restored_<n> or attack_<n>)."""
     global TAG
     old = TAG
-    TAG = tag
+    TAG = tag if tag is not None else old
     if tag is not None and tag not in TAGS:
         TAGS.append(tag)
     try:
@@ -437,7 +444,7 @@ def skipped(skip, side, v):
     return any(k[0] == side and abs(k[1] - v) < 0.05 for k in skip)
 
 
-def window_pane(x0, z0, wall, y, w, h, facing, skip=False, curtain=None):
+def window_pane(x0, z0, wall, y, w, h, facing, skip=False, curtain=None, pane="window"):
     """A lit pane on the inside of a wall. wall 'x': the wall at x0 (facing +x/-x into the room); wall 'z': at z0."""
     if skip:
         return
@@ -454,7 +461,8 @@ def window_pane(x0, z0, wall, y, w, h, facing, skip=False, curtain=None):
         return (lo, ya, a), (hi, yb, b)
     cx = x0 if wall == "z" else z0
     p0, p1 = pc(cx - w * 0.5, y, cx + w * 0.5, y + h, th)
-    block(uid("pane"), p0, p1, "window")
+    with group(PANE_SET):
+        block(uid("pane"), p0, p1, pane)
     f = 0.05
     for (a, b, ya, yb) in ((cx - w * 0.5 - f, cx - w * 0.5, y - f, y + h + f), (cx + w * 0.5, cx + w * 0.5 + f, y - f, y + h + f),
                            (cx - w * 0.5, cx + w * 0.5, y - f, y), (cx - w * 0.5, cx + w * 0.5, y + h, y + h + f),
@@ -473,8 +481,12 @@ def window_pane(x0, z0, wall, y, w, h, facing, skip=False, curtain=None):
 
 
 def house_lining(hx, hz, door_x, front_xs, side_zs, back_x, plaster="plaster", dado="wood", ceil=CEIL,
-                 skip_side=(), skip_front=(), curtain="red", back_curtain="red", boards=True):
-    """The floor, ceiling, linings, dado, door frame and window panes of a house's ground floor."""
+                 skip_side=(), skip_front=(), curtain="red", back_curtain="red", boards=True,
+                 ceiling=True, inner_h=None, back_pane=True, back_door=None):
+    """The floor, ceiling, linings, dado, door frame and window panes of a house's ground floor.
+    `ceiling` False leaves the ceiling to the caller (a slab with a stairwell); `inner_h` the room's height for its
+    `inner` mark (default the ceiling's); `back_pane` False leaves out the glazed door's pane; `back_door` x a doorway
+    in the back wall (the Badehaus's, onto its deck)."""
     # the floor: a dark base and light boards, a stone threshold through the doorway
     block("floor", (-hx - 0.1, -0.3, -hz - 0.1), (hx + 0.1, FLOOR, hz + 0.1), "timber")
     if boards:
@@ -486,13 +498,24 @@ def house_lining(hx, hz, door_x, front_xs, side_zs, back_x, plaster="plaster", d
     block("threshold", (door_x - DOOR[0] * 0.5, -0.3, -hz - WALL), (door_x + DOOR[0] * 0.5, FLOOR + 0.006, -hz + 0.05), "stone")
     walked("floor", (-hx, -0.4, -hz), (hx, FLOOR, hz))
     # the ceiling and its beams
-    block("ceiling", (-hx, ceil - T * 2, -hz), (hx, ceil + 0.01, hz), plaster)
-    nb = max(3, int(2 * hz / 1.9))
-    for i in range(nb):
-        z = -hz + (i + 0.5) * 2 * hz / nb
-        block(uid("beam"), (-hx, ceil - 0.2, z - 0.09), (hx, ceil - T * 2, z + 0.09), "timber", 0.01)
+    if ceiling:
+        block("ceiling", (-hx, ceil - T * 2, -hz), (hx, ceil + 0.01, hz), plaster)
+        nb = max(3, int(2 * hz / 1.9))
+        for i in range(nb):
+            z = -hz + (i + 0.5) * 2 * hz / nb
+            block(uid("beam"), (-hx, ceil - 0.2, z - 0.09), (hx, ceil - T * 2, z + 0.09), "timber", 0.01)
     # walls: back, two sides, the front round the doorway
-    block("wall_back", (-hx, FLOOR, hz - T), (hx, ceil, hz + T), plaster)
+    if back_door is None:
+        block("wall_back", (-hx, FLOOR, hz - T), (hx, ceil, hz + T), plaster)
+    else:
+        e0, e1 = back_door - DOOR[0] * 0.5, back_door + DOOR[0] * 0.5
+        block("wall_back_w", (-hx, FLOOR, hz - T), (e0, ceil, hz + T), plaster)
+        block("wall_back_e", (e1, FLOOR, hz - T), (hx, ceil, hz + T), plaster)
+        block("wall_back_top", (e0, DOOR[1], hz - T), (e1, ceil, hz + T), plaster)
+        fw = 0.08
+        block("bjamb_w", (e0 - fw, FLOOR, hz - T - 0.04), (e0, DOOR[1] + fw, hz - T), "timber")
+        block("bjamb_e", (e1, FLOOR, hz - T - 0.04), (e1 + fw, DOOR[1] + fw, hz - T), "timber")
+        block("blintel", (e0 - fw, DOOR[1], hz - T - 0.04), (e1 + fw, DOOR[1] + fw, hz - T), "timber")
     block("wall_w", (-hx - T, FLOOR, -hz), (-hx + T, ceil, hz), plaster)
     block("wall_e", (hx - T, FLOOR, -hz), (hx + T, ceil, hz), plaster)
     d0, d1 = door_x - DOOR[0] * 0.5, door_x + DOOR[0] * 0.5
@@ -502,12 +525,20 @@ def house_lining(hx, hz, door_x, front_xs, side_zs, back_x, plaster="plaster", d
     # the dado: panelling 1 m high, a rail on it
     dh = 1.0
     dp = 0.03
-    block("dado_back", (-hx, FLOOR, hz - T - dp), (hx, dh, hz - T), dado)
+    if back_door is None:
+        block("dado_back", (-hx, FLOOR, hz - T - dp), (hx, dh, hz - T), dado)
+    else:
+        block("dado_back_w", (-hx, FLOOR, hz - T - dp), (back_door - DOOR[0] * 0.5 - 0.08, dh, hz - T), dado)
+        block("dado_back_e", (back_door + DOOR[0] * 0.5 + 0.08, FLOOR, hz - T - dp), (hx, dh, hz - T), dado)
     block("dado_w", (-hx + T, FLOOR, -hz), (-hx + T + dp, dh, hz), dado)
     block("dado_e", (hx - T - dp, FLOOR, -hz), (hx - T, dh, hz), dado)
     block("dado_front_w", (-hx, FLOOR, -hz + T), (d0 - 0.06, dh, -hz + T + dp), dado)
     block("dado_front_e", (d1 + 0.06, FLOOR, -hz + T), (hx, dh, -hz + T + dp), dado)
-    block("rail_back", (-hx, dh, hz - T - dp - 0.03), (hx, dh + 0.05, hz - T), "timber")
+    if back_door is None:
+        block("rail_back", (-hx, dh, hz - T - dp - 0.03), (hx, dh + 0.05, hz - T), "timber")
+    else:
+        block("rail_back_w", (-hx, dh, hz - T - dp - 0.03), (back_door - DOOR[0] * 0.5 - 0.08, dh + 0.05, hz - T), "timber")
+        block("rail_back_e", (back_door + DOOR[0] * 0.5 + 0.08, dh, hz - T - dp - 0.03), (hx, dh + 0.05, hz - T), "timber")
     block("rail_w", (-hx + T, dh, -hz), (-hx + T + dp + 0.03, dh + 0.05, hz), "timber")
     block("rail_e", (hx - T - dp - 0.03, dh, -hz), (hx - T, dh + 0.05, hz), "timber")
     block("rail_front_w", (-hx, dh, -hz + T), (d0 - 0.06, dh + 0.05, -hz + T + dp + 0.03), "timber")
@@ -524,8 +555,9 @@ def house_lining(hx, hz, door_x, front_xs, side_zs, back_x, plaster="plaster", d
         window_pane(-hx, z, "x", SILL, WINDOW[0], WINDOW[1], -1, skip=skipped(skip_side, "w", z), curtain=curtain)
         window_pane(hx, z, "x", SILL, WINDOW[0], WINDOW[1], 1, skip=skipped(skip_side, "e", z), curtain=curtain)
     # the back: tall, to the floor, a glazed door (the town's own pane sits behind the wall here)
-    window_pane(back_x, hz, "z", 0.2, 1.4, 2.0, 1, curtain=back_curtain)
-    walls_empties(hx, hz, door_x, ceil)
+    if back_pane:
+        window_pane(back_x, hz, "z", 0.2, 1.4, 2.0, 1, curtain=back_curtain)
+    walls_empties(hx, hz, door_x, ceil if inner_h is None else inner_h)
 
 
 def walls_empties(hx, hz, door_x, ceil):
@@ -1187,12 +1219,886 @@ def chandelier(x, top, z, y):
     lathe(uid("boss"), [(0.0, 0.0), (0.1, 0.0), (0.0, 0.12)], (x, y - 0.12, z), "gold", 6)
 
 
+# --- shared by the Gasthof and the Badehaus --------------------------------------------------
+
+def slab(name, y0, y1, x0, x1, z0, z1, walk=True):
+    """A floor between storeys: dark joists under, boards on top, and (walk) the solid you stand on."""
+    block(uid(name), (x0, y0, z0), (x1, y1 - 0.04, z1), "timber")
+    block(uid(name + "_boards"), (x0, y1 - 0.04, z0), (x1, y1, z1), "wood")
+    if walk:
+        walked(name, (x0, y0, z0), (x1, y1, z1))
+
+
+def upper_lining(y0, y1, hx, hz, front_xs, side_zs, win_y, plaster="plaster", dado="wood", curtain="red", skip_side=(),
+                 skip_front=()):
+    """The walls, a dado and the lit panes of an upper storey (floor top y0, ceiling y1)."""
+    block(uid("uwall_b"), (-hx, y0, hz - T), (hx, y1, hz + T), plaster)
+    block(uid("uwall_w"), (-hx - T, y0, -hz), (-hx + T, y1, hz), plaster)
+    block(uid("uwall_e"), (hx - T, y0, -hz), (hx + T, y1, hz), plaster)
+    block(uid("uwall_f"), (-hx, y0, -hz - T), (hx, y1, -hz + T), plaster)
+    dp = 0.03
+    dh = y0 + 0.9
+    block(uid("udado_b"), (-hx, y0, hz - T - dp), (hx, dh, hz - T), dado)
+    block(uid("udado_w"), (-hx + T, y0, -hz), (-hx + T + dp, dh, hz), dado)
+    block(uid("udado_e"), (hx - T - dp, y0, -hz), (hx - T, dh, hz), dado)
+    block(uid("udado_f"), (-hx, y0, -hz + T), (hx, dh, -hz + T + dp), dado)
+    for x in front_xs:
+        window_pane(x, -hz, "z", win_y, WINDOW[0], WINDOW[1], -1, skip=skipped(skip_front, "f", x), curtain=curtain)
+    for z in side_zs:
+        window_pane(-hx, z, "x", win_y, WINDOW[0], WINDOW[1], -1, skip=skipped(skip_side, "w", z), curtain=curtain)
+        window_pane(hx, z, "x", win_y, WINDOW[0], WINDOW[1], 1, skip=skipped(skip_side, "e", z), curtain=curtain)
+
+
+def rail(name, a, b, h=0.95, thick=0.05):
+    """A railing: posts every ~0.8 m, a top rail, and a solid (named) so it stops you; a, b are floor points (x, y, z)."""
+    d = Vector((b[0] - a[0], 0.0, b[2] - a[2]))
+    n = max(1, int(d.length / 0.8))
+    for i in range(n + 1):
+        t = i / n
+        x, z = a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t
+        block(uid("rpost"), (x - 0.03, a[1], z - 0.03), (x + 0.03, a[1] + h, z + 0.03), "wood")
+    rod(uid("rrail"), (a[0], a[1] + h, a[2]), (b[0], a[1] + h, b[2]), 0.03, "wood", 5)
+    if name:
+        solid(name, (min(a[0], b[0]) - thick, a[1], min(a[2], b[2]) - thick), (max(a[0], b[0]) + thick, a[1] + h, max(a[2], b[2]) + thick))
+
+
+def doorway(x, z, y0, wall="x", w=0.9, h=2.1, leaf=True):
+    """A door frame in a partition (running along x at z, or along z at x when wall == 'z'), with its leaf ajar."""
+    fw = 0.07
+    if wall == "x":
+        block(uid("jamb"), (x - w * 0.5 - fw, y0, z - 0.13), (x - w * 0.5, y0 + h + fw, z + 0.13), "timber")
+        block(uid("jamb"), (x + w * 0.5, y0, z - 0.13), (x + w * 0.5 + fw, y0 + h + fw, z + 0.13), "timber")
+        block(uid("lintel"), (x - w * 0.5 - fw, y0 + h, z - 0.13), (x + w * 0.5 + fw, y0 + h + fw, z + 0.13), "timber")
+        if leaf:
+            with at(x - w * 0.5 + 0.02, y0, z + 0.14, yaw=-1.25):
+                block(uid("leaf"), (0.0, 0.0, -0.02), (w - 0.04, h - 0.02, 0.02), "wood")
+                block(uid("leafp"), (0.08, 0.1, 0.0), (w - 0.12, h - 0.14, 0.012), "timber")
+                block(uid("handle"), (w - 0.2, 1.0, 0.0), (w - 0.14, 1.05, 0.05), "gold")
+    else:
+        block(uid("jamb"), (x - 0.13, y0, z - w * 0.5 - fw), (x + 0.13, y0 + h + fw, z - w * 0.5), "timber")
+        block(uid("jamb"), (x - 0.13, y0, z + w * 0.5), (x + 0.13, y0 + h + fw, z + w * 0.5 + fw), "timber")
+        block(uid("lintel"), (x - 0.13, y0 + h, z - w * 0.5 - fw), (x + 0.13, y0 + h + fw, z + w * 0.5 + fw), "timber")
+
+
+def partition(name, y0, y1, a, b, along, at_, gaps=(), th=0.2, mat="plaster"):
+    """A wall of thickness th from a to b along 'x' (at z = at_) or 'z' (at x = at_), with door gaps [(centre, width)]
+    cut out to height 2.1; a solid for each piece."""
+    pieces = []
+    cur = a
+    for c, w in sorted(gaps):
+        pieces.append((cur, c - w * 0.5, False))
+        pieces.append((c - w * 0.5, c + w * 0.5, True))
+        cur = c + w * 0.5
+    pieces.append((cur, b, False))
+    for k, (s0, s1, gap) in enumerate(pieces):
+        if s1 - s0 < 0.02:
+            continue
+        lo = y0 + 2.1 if gap else y0
+        if along == "x":
+            p0, p1 = (s0, lo, at_ - th * 0.5), (s1, y1, at_ + th * 0.5)
+        else:
+            p0, p1 = (at_ - th * 0.5, lo, s0), (at_ + th * 0.5, y1, s1)
+        block(uid(name), p0, p1, mat)
+        solid("%s_%d" % (name, k), p0, p1)
+
+
+def bed(name, cx, y0, z_head, w=1.0, length=1.95):
+    """A wooden bed with its head to +z at z_head (the wall): frame, headboard, footboard, mattress, a pillow.
+    The duvet is the caller's (so a set can put it elsewhere)."""
+    x0, x1 = cx - w * 0.5, cx + w * 0.5
+    zf = z_head - length
+    block(uid("bframe"), (x0, y0 + 0.12, zf), (x1, y0 + 0.36, z_head - 0.03), "wood", 0.01)
+    for sx in (x0, x1 - 0.07):
+        for sz in (zf, z_head - 0.1):
+            block(uid("bleg"), (sx, y0, sz), (sx + 0.07, y0 + 0.14, sz + 0.07), "timber")
+    block(uid("bmattress"), (x0 + 0.03, y0 + 0.36, zf + 0.04), (x1 - 0.03, y0 + 0.5, z_head - 0.06), "white", 0.02)
+    block(uid("bhead"), (x0 - 0.02, y0 + 0.12, z_head - 0.1), (x1 + 0.02, y0 + 1.3, z_head - 0.03), "wood", 0.015)
+    block(uid("bheadtop"), (x0 - 0.05, y0 + 1.3, z_head - 0.12), (x1 + 0.05, y0 + 1.37, z_head - 0.01), "timber", 0.01)
+    block(uid("bfoot"), (x0 - 0.02, y0 + 0.12, zf), (x1 + 0.02, y0 + 0.62, zf + 0.07), "wood", 0.015)
+    block(uid("bpillow"), (x0 + 0.1, y0 + 0.5, z_head - 0.45), (x1 - 0.1, y0 + 0.62, z_head - 0.12), "white", 0.04)
+    solid(name, (x0 - 0.05, y0, zf), (x1 + 0.05, y0 + 0.62, z_head))
+
+
+def duvet_on(cx, y0, z_head, w=1.0, length=1.95, m="red"):
+    """The duvet drawn over a bed, with a white fold at the pillow and a check of white stripes."""
+    block(uid("duvet"), (cx - w * 0.5 - 0.02, y0 + 0.5, z_head - length + 0.1), (cx + w * 0.5 + 0.02, y0 + 0.58, z_head - 0.5), m, 0.03)
+    block(uid("duvetfold"), (cx - w * 0.5 - 0.03, y0 + 0.575, z_head - 0.62), (cx + w * 0.5 + 0.03, y0 + 0.6, z_head - 0.5), "white", 0.01)
+    for i in range(4):
+        block(uid("duvetcheck"), (cx - w * 0.5 + 0.1 + i * (w - 0.2) / 4, y0 + 0.581, z_head - length + 0.12),
+              (cx - w * 0.5 + 0.1 + i * (w - 0.2) / 4 + 0.05, y0 + 0.586, z_head - 0.64), "white")
+
+
+def duvet_off(x, y0, z, yaw, m="red"):
+    """A duvet pulled off a bed and lying on the floor."""
+    with at(x, y0, z, yaw):
+        block(uid("duvetd"), (-0.5, 0.0, -0.6), (0.5, 0.1, 0.6), m, 0.04)
+        block(uid("duvetdf"), (-0.5, 0.098, -0.6), (0.5, 0.108, -0.45), "white")
+
+
+def washstand(x, z, y0, yaw=0.0):
+    with at(x, y0, z, yaw):
+        block(uid("wcabinet"), (-0.31, 0.0, -0.21), (0.31, 0.84, 0.21), "wood", 0.01)
+        block(uid("wtop"), (-0.34, 0.84, -0.24), (0.34, 0.88, 0.24), "timber", 0.008)
+        lathe(uid("basin"), [(0.0, 0.0), (0.14, 0.0), (0.18, 0.08), (0.0, 0.08)], (0.0, 0.88, 0.0), "white", 8)
+        lathe(uid("pitcher"), [(0.0, 0.0), (0.06, 0.0), (0.07, 0.14), (0.04, 0.22), (0.0, 0.22)], (0.2, 0.88, -0.05), "sky", 7)
+        block(uid("wmirror"), (-0.2, 1.3, 0.2), (0.2, 1.85, 0.23), "timber")
+        block(uid("wglass"), (-0.16, 1.34, 0.19), (0.16, 1.81, 0.205), "sky")
+        block(uid("wtowel"), (-0.34, 0.5, -0.24), (-0.31, 0.8, -0.1), "red")
+
+
+def wardrobe(x, z, y0, yaw=0.0):
+    with at(x, y0, z, yaw):
+        block(uid("wbody"), (-0.5, 0.0, -0.3), (0.5, 2.0, 0.3), "wood", 0.012)
+        block(uid("wcornice"), (-0.55, 2.0, -0.34), (0.55, 2.1, 0.34), "timber", 0.01)
+        block(uid("wdoorline"), (-0.01, 0.1, -0.33), (0.01, 1.9, -0.3), "dark")
+        for sx in (-0.07, 0.07):
+            block(uid("wknob"), (sx - 0.02, 0.95, -0.36), (sx + 0.02, 1.07, -0.3), "gold")
+        for sx in (-1, 1):
+            block(uid("wpanel"), (sx * 0.25 - 0.17, 0.25, -0.325), (sx * 0.25 + 0.17, 1.8, -0.3), "timber")
+
+
+def rug(x0, x1, z0, z1, y0, m, trim="white"):
+    block(uid("rug"), (x0, y0, z0), (x1, y0 + 0.012, z1), m)
+    block(uid("rugtrim"), (x0 + 0.08, y0 + 0.012, z0 + 0.08), (x1 - 0.08, y0 + 0.016, z1 - 0.08), trim)
+    block(uid("rugin"), (x0 + 0.16, y0 + 0.016, z0 + 0.16), (x1 - 0.16, y0 + 0.02, z1 - 0.16), m)
+
+
+def planter_tree(x, z, y0=FLOOR):
+    """A tub with a small spruce in it."""
+    lathe(uid("tub"), [(0.0, 0.0), (0.2, 0.0), (0.24, 0.4), (0.0, 0.4)], (x, y0, z), "wood", 8)
+    for k in range(3):
+        lathe(uid("cone"), [(0.0, 0.0), (0.34 - k * 0.08, 0.0), (0.0, 0.5)], (x, y0 + 0.36 + k * 0.3, z), "fir", 7)
+
+
+def lounger(x, z, yaw, blanket, y0=FLOOR, over=False):
+    """A wooden lounger with a cushion, a raised head and a folded blanket, head to -z at yaw 0."""
+    if over:
+        with at(x, y0 + 0.3, z, yaw, roll=1.45):
+            _lounger(blanket)
+    else:
+        with at(x, y0, z, yaw):
+            _lounger(blanket)
+
+
+def _lounger(blanket):
+    block(uid("lframe"), (-0.33, 0.22, -0.95), (0.33, 0.28, 0.95), "wood", 0.01)
+    for sx in (-0.27, 0.27):
+        for sz in (-0.85, 0.85):
+            block(uid("lleg"), (sx - 0.04, 0.0, sz - 0.04), (sx + 0.04, 0.22, sz + 0.04), "wood")
+    block(uid("lcushion"), (-0.3, 0.28, -0.5), (0.3, 0.38, 0.92), "white", 0.03)
+    with at(0.0, 0.3, -0.5, pitch=0.5):
+        block(uid("lhead"), (-0.3, 0.0, -0.5), (0.3, 0.09, 0.0), "white", 0.03)
+    block(uid("lblanket"), (-0.31, 0.38, 0.35), (0.31, 0.43, 0.9), blanket, 0.02)
+
+
+def post_lantern(x, z, h, y0=0.2):
+    """A timber post with an iron cap and an unlit lantern; the lit glass is a set of the caller's."""
+    block(uid("lpost"), (x - 0.07, y0, z - 0.07), (x + 0.07, y0 + h, z + 0.07), "wood")
+    block(uid("lcap"), (x - 0.16, y0 + h, z - 0.16), (x + 0.16, y0 + h + 0.05, z + 0.16), "iron")
+    lathe(uid("lroof"), [(0.0, 0.0), (0.22, 0.0), (0.0, 0.14)], (x, y0 + h + 0.38, z), "iron", 4)
+    block(uid("lglass"), (x - 0.11, y0 + h + 0.05, z - 0.11), (x + 0.11, y0 + h + 0.38, z + 0.11), "dark")
+
+
+def stoop(dx, hz, n):
+    """A stone stoop outside the door: a landing a hand under the sill and `n` treads down (0.2 each), for a house stood
+    on the highest of a sloping bank; the last treads go under the ground where it rises. Walkable."""
+    zf = -(hz + WALL + 0.05)
+    w = 0.95
+    top = FLOOR - 0.02
+    block("stoop_landing", (dx - w, top - 1.4, zf - 1.2), (dx + w, top, zf + 0.05), "stone", 0.02)
+    walked("stoop_0", (dx - w, top - 1.4, zf - 1.2), (dx + w, top, zf + 0.05))
+    z = zf - 1.2
+    for k in range(1, n + 1):
+        t = top - 0.2 * k
+        block(uid("tread"), (dx - w, t - 1.2, z - 0.32), (dx + w, t, z), "stone", 0.02)
+        walked("stoop_%d" % k, (dx - w, t - 1.2, z - 0.32), (dx + w, t, z))
+        z -= 0.32
+
+
+# --- the Gasthof -----------------------------------------------------------------------------
+
+GAST = (4.9, 4.7, 2.08)   # half width, half depth, door x (TownHouse at its size 10.4 x 10.0, seed 1)
+S2, S3, TOP = 3.7, 6.6, 9.2   # the first and second floors' tops, and the eaves' height (TownHouse: GROUND, UPPER)
+CEIL2 = 6.3                   # the first floor's ceiling (the second floor's slab under)
+STAIR_X = (3.7, 4.88)         # the first stair's width, along the east wall
+HOLE1 = (3.7, 4.9, -4.19, -1.0)    # the first floor's stairwell (x0, x1, z0, z1)
+HOLE2 = (-4.9, -1.5, -4.7, -3.6)   # the second floor's
+
+
+def gasthof():
+    global PANE_SET
+    hx, hz, dx = GAST
+    PANE_SET = "restored_panes"
+    house_lining(hx, hz, dx, front_windows(hx, dx, 10.4), side_windows(10.0), dx, plaster="plaster", dado="wood", ceil=CEIL,
+                 skip_side=(("e", -3.33), ("e", 0.0)), curtain="red", back_curtain="green", ceiling=False, inner_h=TOP)
+    # the first floor's slab with the stairwell, the beams under it
+    slab("slab2_w", CEIL, S2, -hx - 0.1, HOLE1[0], -hz - 0.1, hz + 0.1)
+    slab("slab2_en", CEIL, S2, HOLE1[0], hx + 0.1, -hz - 0.1, HOLE1[2])
+    slab("slab2_es", CEIL, S2, HOLE1[0], hx + 0.1, HOLE1[3], hz + 0.1)
+    for z in (-3.0, -1.0, 1.0, 3.0):
+        block(uid("beam"), (-hx, CEIL - 0.18, z - 0.1), (HOLE1[0], CEIL, z + 0.1), "timber", 0.01)
+    # --- the beer hall ---
+    # the first stair, along the east wall, up toward the front
+    n1 = 17
+    rise1 = (S2 - FLOOR) / n1
+    for i in range(1, n1 + 1):
+        top = FLOOR + rise1 * i
+        zh = 0.4 - 0.27 * (i - 1)
+        block(uid("step"), (STAIR_X[0], FLOOR, zh - 0.27), (STAIR_X[1], top, zh), "wood" if i % 2 else "pine_dark")
+        block(uid("riser"), (STAIR_X[0], top - rise1, zh - 0.012), (STAIR_X[1], top, zh + 0.01), "timber")
+        walked("step%d" % i, (STAIR_X[0], 0.0, zh - 0.27), (STAIR_X[1], top, zh))
+    for i in range(1, n1 - 1, 3):
+        zh = 0.4 - 0.27 * (i - 1) - 0.13
+        rod(uid("spost"), (STAIR_X[0] - 0.04, FLOOR + rise1 * i, zh), (STAIR_X[0] - 0.04, FLOOR + rise1 * i + 0.95, zh), 0.03, "wood", 5)
+    rod("handrail1", (STAIR_X[0] - 0.04, FLOOR + rise1 + 0.95, 0.27), (STAIR_X[0] - 0.04, FLOOR + rise1 * (n1 - 1) + 0.95, -4.05), 0.035, "wood", 6)
+    # a long table either side of the middle, each with a bench a side
+    for name, x0, x1 in (("t1", -3.45, -2.6), ("t2", -1.05, -0.2)):
+        table_box(name, x0, x1, -2.6, 1.6)
+        solid(name, (x0 - 0.05, 0.0, -2.65), (x1 + 0.05, 0.85, 1.65))
+        for k in range(3):
+            for dx_ in (0.18, -0.2):
+                mug(x0 + (x1 - x0) * 0.5 + dx_, FLOOR + 0.76, -1.9 + k * 1.5, "white" if (k + int(dx_ > 0)) % 2 else "gold")
+        candle((x0 + x1) * 0.5, FLOOR + 0.76, -0.4)
+    with group("restored_seats"):
+        for name, xb, back in (("bw1", -3.85, math.pi * 0.5), ("be1", -2.2, -math.pi * 0.5), ("bw2", -1.45, math.pi * 0.5),
+                               ("be2", -0.05, -math.pi * 0.5)):
+            with at(xb, 0.0, -0.5, back):
+                _bench(4.0)
+            solid(name, (xb - 0.2, 0.0, -2.5), (xb + 0.2, 0.95, 1.5))
+        table_round(1.55, 2.9, r=0.5)
+        solid("stamm", (1.0, 0.0, 2.35), (2.1, 0.8, 3.45))
+        for a in (0.3, 1.9, 3.5, 5.1):
+            stool(1.55 + math.cos(a) * 0.82, 2.9 + math.sin(a) * 0.82, yaw=a)
+        solid("stamm_stools", (0.65, 0.0, 2.0), (2.45, 0.5, 3.8))
+    with group("attack_seats"):
+        for xb in (-3.85, -1.45):
+            with at(xb, 0.24, -0.5, math.pi * 0.5, pitch=-math.pi * 0.5):
+                _bench(4.0)
+        solid("bench_down_w", (-4.1, 0.0, -2.0), (-3.5, 0.5, 1.4))
+        solid("bench_down_m", (-1.75, 0.0, -2.0), (-1.2, 0.5, 1.4))
+        with at(-2.2, 0.0, -0.9, math.pi * 0.5 + 0.2):
+            _bench(3.0)
+        solid("bench_skew", (-2.45, 0.0, -2.3), (-1.95, 0.6, 0.5))
+        table_round(1.55, 2.9, r=0.5)
+        solid("stamm_a", (1.0, 0.0, 2.35), (2.1, 0.8, 3.45))
+        stool(1.55 + math.cos(0.3) * 0.82, 2.9 + math.sin(0.3) * 0.82, yaw=0.3)
+        stool(2.6, 2.2, yaw=1.0, over=True)
+        stool(0.7, 3.1, yaw=2.0, over=True)
+        stool(1.2, 3.8, yaw=0.0, over=True)
+        solid("stamm_stools_a", (0.55, 0.0, 1.9), (2.8, 0.5, 3.9))
+        for mx, mz in ((-3.0, -2.0), (-1.3, 0.8), (0.9, -1.2), (-3.4, 1.2)):
+            mug(mx, FLOOR + 0.002, mz, "white")
+    # the tap counter along the back wall, a back-bar of steins, barrels
+    block("counter", (-4.6, FLOOR, 3.1), (-0.4, 1.0, 3.8), "timber", 0.015)
+    block("counter_top", (-4.7, 1.0, 3.04), (-0.3, 1.06, 3.9), "wood", 0.012)
+    rod("footrail", (-4.5, 0.3, 3.0), (-0.5, 0.3, 3.0), 0.025, "gold", 6)
+    solid("counter", (-4.7, 0.0, 3.04), (-0.3, 1.06, 3.9))
+    for i in range(5):
+        lathe(uid("tap"), [(0.0, 0.0), (0.02, 0.0), (0.02, 0.22), (0.0, 0.22)], (-3.6 + i * 0.32, 1.06, 3.5), "gold", 6)
+        rod(uid("tapspout"), (-3.6 + i * 0.32, 1.26, 3.5), (-3.6 + i * 0.32, 1.22, 3.35), 0.012, "gold", 4)
+        block(uid("taphandle"), (-3.62 + i * 0.32, 1.28, 3.47), (-3.58 + i * 0.32, 1.38, 3.53), "red" if i % 2 else "white")
+    block("tap_tower", (-3.9, 1.06, 3.4), (-2.0, 1.3, 3.6), "timber")
+    for i, x in enumerate((-4.4, -4.0, -1.6, -1.2, -0.8)):
+        mug(x, 1.06, 3.4 + 0.05 * (i % 2), "white" if i % 2 else "gold")
+    for k, y in enumerate((1.25, 1.75, 2.25)):
+        block(uid("shelf"), (-4.6, y, 4.35), (-0.4, y + 0.04, hz - T), "wood", 0.01)
+        for j in range(8):
+            x = -4.4 + j * 0.5
+            if k == 0:
+                bottle(x, y + 0.04, 4.5, ["green", "gold", "sky", "red"][j % 4], 0.26 + 0.04 * (j % 3))
+            else:
+                mug(x, y + 0.04, 4.5, "gold" if j % 2 else "white")
+    for x in (-4.65, -0.45):
+        block(uid("bracket"), (x - 0.03, 1.1, 4.35), (x + 0.03, 2.4, hz - T), "timber")
+    barrel(0.55, 4.2, y=FLOOR, r=0.34, h=0.85)
+    barrel(1.3, 4.25, y=FLOOR, r=0.34, h=0.85)
+    solid("barrels", (0.15, 0.0, 3.8), (1.7, 1.05, 4.65))
+    for i in range(4):
+        stool(-4.0 + i * 0.95, 2.6, h=0.68, r=0.2, seat="red", yaw=i * 0.7)
+    solid("barstools", (-4.25, 0.0, 2.35), (-0.8, 0.75, 2.85))
+    # the tiled stove on the east wall, the Herrgottswinkel in the back corner
+    block("stove_base", (3.88, FLOOR, 1.5), (hx - T, 0.45, 2.8), "stone", 0.02)
+    block("stove_body", (3.95, 0.45, 1.58), (hx - T - 0.05, 2.1, 2.72), "green", 0.03)
+    for k in range(4):
+        block(uid("band"), (3.92, 0.6 + k * 0.4, 1.55), (hx - T - 0.02, 0.62 + k * 0.4, 2.75), "gold")
+    block("stove_cap", (3.88, 2.1, 1.5), (hx - T, 2.2, 2.8), "white", 0.02)
+    block("stove_door", (3.9, 0.6, 1.95), (3.95, 1.05, 2.35), "iron")
+    rod("stove_pipe", (4.4, 2.2, 2.15), (4.4, CEIL, 2.15), 0.07, "iron", 6)
+    solid("stove", (3.85, 0.0, 1.5), (hx, 2.2, 2.8))
+    with group("restored_flames"):
+        block("stove_fire", (3.87, 0.72, 2.0), (3.92, 0.95, 2.3), "ember")
+    block("corner_bench_b", (2.3, FLOOR, 4.12), (hx - T, FLOOR + 0.45, 4.62), "wood", 0.012)
+    block("corner_bench_e", (4.32, FLOOR, 3.0), (hx - T, FLOOR + 0.45, 4.12), "wood", 0.012)
+    block("corner_back", (2.3, FLOOR + 0.45, 4.58), (hx - T, FLOOR + 1.0, 4.64), "timber", 0.01)
+    block("corner_table", (3.0, FLOOR + 0.7, 3.1), (3.8, FLOOR + 0.76, 3.9), "wood", 0.012)
+    block("corner_table_leg", (3.37, FLOOR, 3.47), (3.43, FLOOR + 0.7, 3.53), "timber")
+    solid("corner", (2.3, 0.0, 4.1), (hx, 0.7, hz - T))
+    solid("corner_b", (4.3, 0.0, 3.0), (hx, 0.7, 4.1))
+    solid("corner_t", (3.0, 0.0, 3.1), (3.8, 0.8, 3.9))
+    block("cross_v", (3.4, 1.4, 4.6), (3.46, 2.1, 4.64), "gold")
+    block("cross_h", (3.28, 1.85, 4.6), (3.58, 1.9, 4.64), "gold")
+    block("hirsch_shelf", (3.0, 1.2, 4.5), (3.9, 1.25, 4.64), "wood")
+    candle(3.3, 1.25, 4.56)
+    candle(3.65, 1.25, 4.56)
+    candle(3.5, FLOOR + 0.76, 3.5)
+    # antlers over the bar
+    for sg in (-1, 1):
+        rod(uid("antler"), (-2.2, 2.55, hz - T - 0.06), (-2.2 + sg * 0.5, 2.9, hz - T - 0.12), 0.02, "white", 4)
+        rod(uid("antler"), (-2.2 + sg * 0.3, 2.74, hz - T - 0.1), (-2.2 + sg * 0.4, 3.0, hz - T - 0.14), 0.015, "white", 4)
+    block("trophy", (-2.35, 2.3, hz - T - 0.06), (-2.05, 2.6, hz - T), "timber")
+    # pendants over the hall (their lamps are the set's), a coat peg board and a rug by the door
+    pendant("hall_a", -3.0, 2.35, -1.0, CEIL, light=False)
+    pendant("hall_b", -0.6, 2.35, 1.0, CEIL, light=False)
+    pendant("hall_c", 1.8, 2.35, 2.9, CEIL, light=False)
+    block("coatboard", (3.0, 1.5, -hz + T), (4.0, 1.85, -hz + T + 0.04), "timber")
+    for x in (3.15, 3.45, 3.75):
+        block(uid("peg"), (x, 1.6, -hz + T + 0.04), (x + 0.04, 1.64, -hz + T + 0.15), "iron")
+    block("hall_rug", (0.7, FLOOR, -3.4), (3.2, FLOOR + 0.012, -1.0), "red")
+    block("hall_rug_in", (0.85, FLOOR + 0.012, -3.25), (3.05, FLOOR + 0.018, -1.15), "ochre")
+    # garlands along the walls (restored: swags; attack: cut, the ends hanging)
+    with group("restored_garlands"):
+        garland("g_back", (-4.8, 2.95, hz - T - 0.05), (4.8, 2.95, hz - T - 0.05), 0.35, 10)
+        garland("g_west", (-hx + T + 0.05, 2.95, -4.6), (-hx + T + 0.05, 2.95, 4.5), 0.35, 8)
+        garland("g_front", (-4.8, 2.95, -hz + T + 0.05), (1.1, 2.95, -hz + T + 0.05), 0.3, 6)
+    with group("attack_garlands"):
+        garland("gc_back", (-4.8, 2.95, hz - T - 0.05), (-2.0, 2.95, hz - T - 0.05), 0.35, 5)
+        garland("gc_back2", (1.0, 2.95, hz - T - 0.05), (4.8, 2.95, hz - T - 0.05), 0.25, 5)
+        rod(uid("dangle"), (-2.0, 2.95, hz - T - 0.05), (-1.9, 1.7, hz - T - 0.08), 0.03, "garland", 5)
+        rod(uid("dangle"), (1.0, 2.95, hz - T - 0.05), (1.1, 2.2, hz - T - 0.08), 0.03, "garland", 5)
+        garland("gc_west", (-hx + T + 0.05, 2.95, -4.6), (-hx + T + 0.05, 2.95, -1.0), 0.3, 4)
+
+    # --- the first floor: a landing along the front, two guest rooms behind it ---
+    upper_lining(S2, CEIL2, hx, hz, [2.08, 0.0, -2.08], side_windows(10.0), 4.2, curtain="green")
+    # the second stair, along the front wall, up toward the west
+    n2 = 14
+    rise2 = (S3 - S2) / n2
+    for j in range(1, n2 + 1):
+        top = S2 + rise2 * j
+        xh = -0.7 - 0.27 * (j - 1)
+        block(uid("step"), (xh - 0.27, S2, -hz + 0.02), (xh, top, -3.6), "wood" if j % 2 else "pine_dark")
+        block(uid("riser"), (xh - 0.012, top - rise2, -hz + 0.02), (xh + 0.01, top, -3.6), "timber")
+        walked("step2_%d" % j, (xh - 0.27, S2 - 0.3, -hz + 0.02), (xh, top, -3.6))
+    rod("handrail2", (-0.6, S2 + rise2 + 0.95, -3.56), (-0.7 - 0.27 * (n2 - 1), S2 + rise2 * (n2 - 1) + 0.95, -3.56), 0.035, "wood", 6)
+    for j in range(1, n2 - 1, 3):
+        xh = -0.7 - 0.27 * (j - 1) - 0.13
+        rod(uid("spost"), (xh, S2 + rise2 * j, -3.56), (xh, S2 + rise2 * j + 0.95, -3.56), 0.03, "wood", 5)
+    # the second floor's slab, with its well
+    slab("slab3_e", CEIL2, S3, HOLE2[1], hx + 0.1, -hz - 0.1, hz + 0.1)
+    slab("slab3_s", CEIL2, S3, -hx - 0.1, HOLE2[1], HOLE2[3], hz + 0.1)
+    # rails round the wells (first floor level, second floor level)
+    rail("rail1_w", (3.66, S2, -3.4), (3.66, S2, HOLE1[3] - 0.05))
+    rail("rail2_s", (-3.3, S3, HOLE2[3] - 0.04), (HOLE2[1], S3, HOLE2[3] - 0.04))
+    rail("rail2_e", (HOLE2[1] + 0.04, S3, HOLE2[3] - 0.04), (HOLE2[1] + 0.04, S3, -hz + 0.05))
+    # the landing: a runner, a bench, a spruce in a tub, a pendant
+    block("runner", (-3.2, S2, -3.4), (3.2, S2 + 0.012, -1.7), "red")
+    block("runner_in", (-3.1, S2 + 0.012, -3.3), (3.1, S2 + 0.018, -1.8), "ochre")
+    block("landing_bench", (0.6, S2, -hz + 0.05), (2.8, S2 + 0.45, -hz + 0.5), "wood", 0.012)
+    solid("landing_bench", (0.6, S2, -hz), (2.8, S2 + 0.5, -hz + 0.55))
+    pendant("up", 0.4, S2 + 2.3, -2.6, CEIL2, light=False)
+    planter_tree(3.1, -2.2, y0=S2)
+    solid("landing_tree", (2.85, S2, -2.45), (3.35, S2 + 0.5, -1.95))
+    # the partitions: the rooms' wall at z = -0.9 with a door each, room A | B at x = -1.7
+    partition("part_s2", S2, CEIL2, -hx, hx, "x", -0.9, gaps=[(-3.3, 0.9), (0.0, 0.9)])
+    partition("part_ab", S2, CEIL2, -0.8, hz, "z", -1.7)
+    doorway(-3.3, -0.9, S2, "x")
+    doorway(0.0, -0.9, S2, "x")
+    guest_room("a", -3.4, S2, -hx + 0.02, -1.8, k=0)
+    guest_room("b", -0.7, S2, -1.6, hx - 0.02, k=1, two=2.3)
+    # --- the second floor: the landing at the top of the stair, a suite and a store ---
+    upper_lining(S3, TOP, hx, hz, [2.08, 0.0, -2.08], side_windows(10.0), 7.1, curtain="red")
+    block("ceil3", (-hx, TOP - 0.04, -hz), (hx, TOP + 0.01, hz), "plaster")
+    for z in (-3.0, -1.0, 1.0, 3.0):
+        block(uid("beam"), (-hx, TOP - 0.2, z - 0.1), (hx, TOP - 0.04, z + 0.1), "timber", 0.01)
+    partition("part_s3", S3, TOP, -hx, hx, "x", -0.9, gaps=[(-2.4, 0.9), (2.6, 0.9)])
+    partition("part_cd", S3, TOP, -0.8, hz, "z", 0.6)
+    doorway(-2.4, -0.9, S3, "x")
+    doorway(2.6, -0.9, S3, "x")
+    guest_room("c", -3.4, S3, -hx + 0.02, 0.5, k=2, two=-1.4, y_win=7.1)
+    store_room()
+    block("runner3", (-1.0, S3, -3.4), (3.4, S3 + 0.012, -1.7), "red")
+    planter_tree(3.4, -3.8, y0=S3)
+    solid("landing_tree3", (3.15, S3, -4.05), (3.65, S3 + 0.5, -3.55))
+    block("landing_chest", (0.0, S3, -hz + 0.05), (1.6, S3 + 0.5, -hz + 0.55), "wood", 0.015)
+    solid("landing_chest", (0.0, S3, -hz), (1.6, S3 + 0.55, -hz + 0.6))
+    # the lights: three real lamps in the hall and one on the landing; under attack two
+    with group("restored_lights"):
+        empty("lamp_hall_a", (-3.0, 2.45, -1.0))
+        empty("lamp_hall_b", (-0.6, 2.45, 1.0))
+        empty("lamp_hall_c", (1.8, 2.45, 2.9))
+        empty("lamp_landing", (0.4, S2 + 2.4, -2.6))
+    with group("attack_lights"):
+        empty("lamp_hall_low", (-0.6, 2.45, 1.0))
+        empty("lamp_landing_low", (0.4, S2 + 2.4, -2.6))
+    # the windows boarded under attack (planks over five panes), room A's door barricaded
+    with group("attack_boards"):
+        for x in (-2.08, 0.0, 4.16):
+            _board_front(x, hz)
+        _board_side(-hx, 0.0)
+        _board_side(-hx, 3.33)
+    with group("attack_planks"):
+        for a, b in (((-3.8, S2 + 0.5, -0.9 - 0.18), (-2.8, S2 + 1.4, -0.9 - 0.18)),
+                     ((-3.8, S2 + 1.5, -0.9 - 0.2), (-2.8, S2 + 0.6, -0.9 - 0.2)),
+                     ((-3.85, S2 + 1.0, -0.9 - 0.22), (-2.75, S2 + 1.0, -0.9 - 0.22))):
+            beam(uid("plank"), a, b, 0.2, 0.05, "wood")
+        solid("barricade_a", (-3.85, S2, -1.2), (-2.75, S2 + 2.1, -1.0))
+    # outside, over the street: the balcony over the door at the first floor, the sign, garlands, flower boxes
+    gasthof_outside(hz, dx)
+    stoop(dx, hz, 5)
+    PANE_SET = None
+
+
+def _board_front(x, hz):
+    for a, b in ((-0.45, 0.35), (0.35, -0.45)):
+        beam(uid("board"), (x - 0.55, SILL + 0.55 + a, -hz + T + 0.1), (x + 0.55, SILL + 0.55 + b, -hz + T + 0.1), 0.18, 0.04, "wood")
+    beam(uid("board"), (x - 0.6, SILL + 0.55, -hz + T + 0.12), (x + 0.6, SILL + 0.55, -hz + T + 0.12), 0.16, 0.04, "wood")
+
+
+def _board_side(xw, z):
+    for a in (-0.4, 0.0, 0.4):
+        beam(uid("board"), (xw + 0.1, SILL + 0.55 + a, z - 0.55), (xw + 0.1, SILL + 0.55 + a - 0.1, z + 0.55), 0.18, 0.04, "wood")
+
+
+def guest_room(name, bx, y0, x0, x1, k=0, two=None, y_win=4.2):
+    """A guest room behind the partition at z = -0.9: a bed (and a second at x `two`) against the back wall, a washstand,
+    a wardrobe, a rug, a candle in the window; the duvets are sets of their own."""
+    hz = GAST[1]
+    zh = hz - T - 0.02
+    bed("bed_%s" % name, bx, y0, zh)
+    beds = [bx]
+    if two is not None:
+        bed("bed_%s2" % name, two, y0, zh)
+        beds.append(two)
+        xm = (bx + two) * 0.5
+        block(uid("night"), (xm - 0.2, y0, zh - 0.4), (xm + 0.2, y0 + 0.5, zh - 0.02), "wood", 0.01)
+        candle(xm, y0 + 0.5, zh - 0.2)
+    with group("restored_duvets"):
+        for b in beds:
+            duvet_on(b, y0, zh)
+    with group("attack_duvets"):
+        for i, b in enumerate(beds):
+            if i == 0:
+                duvet_off(b + 0.8, y0, 0.4, 0.5)
+            else:
+                duvet_on(b, y0, zh)
+    rug(bx - 0.9, bx + 0.9, zh - 3.3, zh - 2.3, y0, "red" if k % 2 == 0 else "green")
+    ex = GAST[0]
+    if name == "a":
+        washstand(-2.25, 3.5, y0, -math.pi * 0.5)
+        solid("wash_a", (-2.5, y0, 3.2), (-1.85, y0 + 0.9, 3.8))
+        wardrobe(-2.28, 0.3, y0, -math.pi * 0.5)
+        solid("ward_a", (-2.6, y0, -0.2), (-1.85, y0 + 2.1, 0.8))
+        candle(-ex + 0.12, y_win - 0.05, 0.0)
+    elif name == "b":
+        washstand(4.3, 2.4, y0, math.pi * 0.5)
+        solid("wash_b", (4.05, y0, 2.1), (4.85, y0 + 0.9, 2.7))
+        wardrobe(4.32, 0.6, y0, math.pi * 0.5)
+        solid("ward_b", (4.0, y0, 0.05), (4.88, y0 + 2.1, 1.15))
+        candle(ex - 0.12, y_win - 0.05, 0.0)
+        block(uid("trunk"), (2.9, y0, 3.6), (3.8, y0 + 0.5, 4.2), "wood", 0.015)
+        solid("trunk_b", (2.85, y0, 3.55), (3.85, y0 + 0.55, 4.25))
+    else:
+        washstand(-4.3, 2.0, y0, math.pi * 0.5)
+        solid("wash_c", (-4.55, y0, 1.7), (-3.9, y0 + 0.9, 2.3))
+        wardrobe(-4.35, 0.1, y0, math.pi * 0.5)
+        solid("ward_c", (-4.65, y0, -0.45), (-3.95, y0 + 2.1, 0.7))
+        candle(-ex + 0.12, y_win - 0.05, 3.33)
+        with at(0.0, y0 - FLOOR, 0.0):
+            table_round(-0.2, 0.9, r=0.4, h=0.74)
+            chair(-0.2, 0.2, 0.0)
+            chair(-0.2, 1.6, math.pi)
+        solid("table_c", (-0.6, y0, 0.5), (0.2, y0 + 0.8, 1.3))
+        solid("chairs_c", (-0.55, y0, 0.0), (0.15, y0 + 0.9, 0.5))
+        solid("chairs_c2", (-0.55, y0, 1.3), (0.15, y0 + 0.9, 1.85))
+
+
+def store_room():
+    """The second floor's store (east of the suite): trunks, barrels, crates, linen on shelves."""
+    y0 = S3
+    for x, z, w in ((1.4, 4.0, 0.9), (2.5, 4.15, 0.7), (3.6, 4.05, 0.9)):
+        block(uid("trunk"), (x - w * 0.5, y0, z - 0.3), (x + w * 0.5, y0 + 0.5, z + 0.3), "wood", 0.015)
+        block(uid("trunkband"), (x - w * 0.5 - 0.01, y0 + 0.2, z - 0.31), (x + w * 0.5 + 0.01, y0 + 0.25, z + 0.31), "iron")
+    solid("trunks", (0.9, y0, 3.65), (4.1, y0 + 0.55, 4.55))
+    barrel(4.4, 2.8, y=y0, r=0.3, h=0.75)
+    barrel(4.45, 1.9, y=y0, r=0.3, h=0.75)
+    solid("barrels3", (4.1, y0, 1.55), (4.75, y0 + 0.8, 3.15))
+    for k, y in enumerate((0.9, 1.4, 1.9)):
+        block(uid("lshelf"), (4.55, y0 + y, -0.5), (4.85, y0 + y + 0.04, 1.4), "wood", 0.01)
+        for j in range(4):
+            block(uid("linen"), (4.58, y0 + y + 0.04, -0.4 + j * 0.46), (4.82, y0 + y + 0.22, -0.08 + j * 0.46),
+                  "white" if (j + k) % 2 else "sky", 0.02)
+    for i in range(3):
+        block(uid("crate"), (1.0 + i * 0.7, y0, 1.0), (1.55 + i * 0.7, y0 + 0.5, 1.55), "wood", 0.01)
+    solid("crates", (0.95, y0, 0.95), (3.1, y0 + 0.55, 1.6))
+
+
+def gasthof_outside(hz, dx):
+    """The front of the Gasthof, over the street: a balcony over the door at the first floor, its garland, a hanging sign
+    on an iron arm, flower boxes. The front wall's outside is z = -hz - WALL; the first floor juts out JETTY."""
+    zw = -hz - WALL
+    zf = zw - 0.22
+    y = S2 - 0.14
+    x0, x1 = dx - 1.3, dx + 1.3
+    block("balcony_floor", (x0, y, zf - 1.25), (x1, y + 0.14, zf + 0.05), "pine_dark", 0.01)
+    for x in (x0 + 0.05, x1 - 0.05):
+        block(uid("bpost"), (x - 0.04, y + 0.14, zf - 1.25), (x + 0.04, y + 1.05, zf - 1.17), "wood")
+    rod("balcony_rail", (x0 + 0.05, y + 1.05, zf - 1.21), (x1 - 0.05, y + 1.05, zf - 1.21), 0.03, "wood", 5)
+    for sx in (x0 + 0.05, x1 - 0.05):
+        rod(uid("balcony_rail_side"), (sx, y + 1.05, zf - 1.21), (sx, y + 1.05, zf), 0.03, "wood", 5)
+    for i in range(int((x1 - x0) / 0.22) + 1):
+        block(uid("baluster"), (x0 + 0.08 + i * 0.22, y + 0.14, zf - 1.23), (x0 + 0.12 + i * 0.22, y + 1.02, zf - 1.19), "wood")
+    for i in range(3):
+        block(uid("bbracket"), (x0 + 0.3 + i * 0.9, y - 0.4, zf - 0.6), (x0 + 0.36 + i * 0.9, y, zf), "timber")
+        rod(uid("bbrace"), (x0 + 0.33 + i * 0.9, y - 0.4, zf), (x0 + 0.33 + i * 0.9, y, zf - 0.9), 0.025, "timber", 4)
+    with group("restored_garlands"):
+        garland("balcony_garland", (x0 + 0.05, y + 0.95, zf - 1.28), (x1 - 0.05, y + 0.95, zf - 1.28), 0.2, 8)
+        garland("door_garland", (x0 - 1.2, 2.75, zw - 0.08), (x1 + 1.2, 2.75, zw - 0.08), 0.45, 10)
+    with group("attack_garlands"):
+        garland("balcony_garland_c", (x0 + 0.05, y + 0.95, zf - 1.28), (dx - 0.3, y + 0.95, zf - 1.28), 0.2, 4)
+        rod(uid("dangle"), (dx - 0.3, y + 0.95, zf - 1.28), (dx - 0.25, y + 0.1, zf - 1.3), 0.03, "garland", 5)
+    # the sign: an iron arm, a board hung from it, a gold border and a stag's head
+    sx = -1.04
+    rod("sign_arm", (sx, 3.0, zw), (sx, 3.0, zw - 1.1), 0.025, "iron", 5)
+    rod("sign_brace", (sx, 2.4, zw), (sx, 3.0, zw - 0.8), 0.02, "iron", 4)
+    for dz in (-0.35, -0.95):
+        rod(uid("sign_chain"), (sx, 3.0, zw + dz), (sx, 2.62, zw + dz), 0.008, "iron", 3)
+    block("sign_board", (sx - 0.03, 2.0, zw - 1.1), (sx + 0.03, 2.62, zw - 0.25), "dark", 0.01)
+    block("sign_border", (sx - 0.04, 1.97, zw - 1.14), (sx - 0.032, 2.65, zw - 0.21), "gold")
+    block("sign_head", (sx - 0.05, 2.1, zw - 0.8), (sx - 0.04, 2.4, zw - 0.55), "gold", 0.02)
+    for sg in (-1, 1):
+        rod(uid("sign_antler"), (sx - 0.05, 2.4, zw - 0.675 + sg * 0.05), (sx - 0.05, 2.55, zw - 0.675 + sg * 0.22), 0.012, "gold", 4)
+    # flower boxes of little spruces under the ground-floor windows
+    for x in (-4.16, -2.08, 0.0):
+        block(uid("fbox"), (x - 0.5, 0.9, zw - 0.22), (x + 0.5, 1.12, zw), "wood", 0.01)
+        for j in range(4):
+            lathe(uid("fspruce"), [(0.0, 0.0), (0.12, 0.0), (0.0, 0.3)], (x - 0.38 + j * 0.25, 1.1, zw - 0.11), "fir", 5)
+
+
+# --- the Badehaus ----------------------------------------------------------------------------
+
+BADE = (5.7, 3.7, 1.0)    # half width, half depth, door x (TownHouse at its size 12 x 8, seed 9)
+BACK_DOOR = 1.65          # the back doorway's x, onto the deck
+DECK = (-9.5, 9.5, 3.95, 14.3)    # x0, x1, z0, z1: the deck, from the back wall's outside to the lake's edge
+POOL = (-5.2, 5.2, 8.8, 11.8)
+DECK_Y = FLOOR            # the deck's top: the house floor's
+
+
+def badehaus():
+    global PANE_SET
+    hx, hz, dx = BADE
+    PANE_SET = "restored_panes"
+    house_lining(hx, hz, dx, front_windows(hx, dx, 12.0), side_windows(8.0), 0.0, plaster="plaster", dado="wood", ceil=CEIL,
+                 skip_side=(("w", 2.0),), curtain="sage", back_curtain="sage", back_pane=False, back_door=BACK_DOOR)
+    PANE_SET = None
+    # --- the hall: a bench, robes on pegs, towels on a rack, a rug, a pendant ---
+    block("hall_bench", (-5.6, FLOOR, -3.3), (-5.05, FLOOR + 0.45, -1.2), "pine", 0.012)
+    for z in (-3.2, -1.3):
+        block(uid("benchleg"), (-5.55, FLOOR, z - 0.04), (-5.1, FLOOR + 0.43, z + 0.04), "pine_dark")
+    solid("hall_bench", (-5.62, 0.0, -3.35), (-5.0, 0.5, -1.15))
+    block("hook_rail", (-hx + T, 1.65, -3.4), (-hx + T + 0.07, 1.72, -1.0), "wood")
+    for i in range(4):
+        block(uid("robe"), (-hx + T + 0.02, 0.85, -3.2 + i * 0.6), (-hx + T + 0.12, 1.6, -2.95 + i * 0.6), "white" if i % 2 else "sky", 0.03)
+        block(uid("hook"), (-hx + T, 1.6, -3.1 + i * 0.6), (-hx + T + 0.1, 1.66, -3.06 + i * 0.6), "gold")
+    for k, y in enumerate((1.15, 1.7)):
+        block(uid("tshelf"), (hx - T - 0.5, y, -3.3), (hx - T, y + 0.05, -1.2), "pine")
+        for i in range(4):
+            block(uid("towel"), (hx - T - 0.42, y + 0.05, -3.2 + i * 0.5), (hx - T - 0.05, y + 0.2, -2.8 + i * 0.5),
+                  "white" if (i + k) % 2 else "sky", 0.02)
+    block("tshelf_post", (hx - T - 0.06, FLOOR, -3.3), (hx - T, 1.7, -3.24), "pine_dark")
+    block("tshelf_post2", (hx - T - 0.06, FLOOR, -1.26), (hx - T, 1.7, -1.2), "pine_dark")
+    rug(-1.3, 2.2, -3.4, -1.1, FLOOR, "red")
+    planter_tree(-4.2, -3.2)
+    planter_tree(3.0, -3.1)
+    solid("hall_trees", (-4.45, 0.0, -3.45), (-3.95, 0.5, -2.95))
+    solid("hall_trees_e", (2.75, 0.0, -3.35), (3.25, 0.5, -2.85))
+    pendant("hall", 0.0, 2.35, -2.2, CEIL, light=False)
+    # a sign in the hall over the partition, garlands under the ceiling
+    block("hall_sign", (-0.8, 2.5, -0.6 - 0.1 - 0.06), (0.8, 3.0, -0.6 - 0.1), "dark", 0.01)
+    block("hall_sign_b", (-0.84, 2.46, -0.6 - 0.1 - 0.065), (0.84, 3.04, -0.6 - 0.1 - 0.06), "gold")
+    block("hall_sign_t", (-0.6, 2.66, -0.6 - 0.1 - 0.08), (0.6, 2.8, -0.6 - 0.1 - 0.065), "gold")
+    garland("hall_garland", (-5.5, 3.1, -hz + T + 0.05), (5.5, 3.1, -hz + T + 0.05), 0.35, 10)
+    # --- the partitions: z = -0.6 (hall | rooms), x = -1.95 (sauna | quiet), x = 2.45 (quiet | massage) ---
+    partition("part_h", 0.0, CEIL, -hx, hx, "x", -0.6, gaps=[(-3.8, 0.9), (0.6, 1.1), (4.0, 0.9)])
+    partition("part_sq", 0.0, CEIL, -0.5, hz, "z", -1.95)
+    partition("part_qm", 0.0, CEIL, -0.5, hz, "z", 2.45)
+    doorway(-3.8, -0.6, 0.0, "x")
+    doorway(0.6, -0.6, 0.0, "x", w=1.1)
+    doorway(4.0, -0.6, 0.0, "x")
+    stoop(dx, hz, 4)
+    sauna()
+    quiet_room()
+    massage_room()
+    deck()
+    # the lamps: four real ones restored (hall, sauna, quiet room, massage), two under attack
+    with group("restored_lights"):
+        empty("lamp_hall", (0.0, 2.45, -2.2))
+        empty("lamp_sauna", (-3.5, 2.0, 2.4))
+        empty("lamp_quiet", (0.2, 2.5, 1.6))
+        empty("lamp_massage", (4.2, 2.3, 1.2))
+    with group("attack_lights"):
+        empty("lamp_hall_low", (0.0, 2.45, -2.2))
+        empty("lamp_quiet_low", (0.2, 2.5, 1.6))
+    # the sauna's door barricaded under attack, two hall windows boarded
+    with group("attack_planks"):
+        for a, b in (((-4.25, 0.5, -0.6 - 0.2), (-3.35, 1.4, -0.6 - 0.2)), ((-4.25, 1.5, -0.6 - 0.22), (-3.35, 0.6, -0.6 - 0.22)),
+                     ((-4.3, 1.0, -0.6 - 0.24), (-3.3, 1.0, -0.6 - 0.24))):
+            beam(uid("plank"), a, b, 0.2, 0.05, "wood")
+        solid("barricade_sauna", (-4.3, 0.0, -0.95), (-3.3, 2.1, -0.75))
+    with group("attack_boards"):
+        for x in (-3.0, 3.0):
+            _board_front(x, hz)
+    PANE_SET = None
+
+
+def sauna():
+    hx, hz = BADE[0], BADE[1]
+    # pine on the west wall and the partitions, a low pine ceiling over the whole room (2.6 m)
+    block("sauna_pine_w", (-hx + T, FLOOR, -0.5), (-hx + T + 0.03, 2.6, hz - T), "pine")
+    block("sauna_pine_p", (-1.95 - 0.1 - 0.03, FLOOR, -0.5), (-1.95 - 0.1, 2.6, hz - T), "pine")
+    block("sauna_pine_h", (-hx + T, FLOOR, -0.5), (-4.25, 2.6, -0.5 + 0.03), "pine_dark")
+    block("sauna_pine_h2", (-3.35, FLOOR, -0.5), (-2.05, 2.6, -0.5 + 0.03), "pine_dark")
+    block("sauna_pine_h3", (-4.25, 2.1, -0.5), (-3.35, 2.6, -0.5 + 0.03), "pine_dark")
+    block("sauna_ceiling", (-hx + T, 2.6, -0.5), (-1.95 - 0.1, 2.66, hz - T), "pine_dark")
+    block("sauna_floor", (-hx + T + 0.03, FLOOR, -0.4), (-2.05, FLOOR + 0.03, hz - T - 0.03), "pine_dark")
+    # three tiers along the west wall
+    for k, (x0, h) in enumerate(((-4.65, 0.4), (-5.15, 0.8), (-5.65, 1.2))):
+        block(uid("tier"), (x0, FLOOR, -0.2), (x0 + 0.5, FLOOR + h, 3.5), "pine", 0.01)
+        block(uid("tiertop"), (x0 - 0.01, FLOOR + h, -0.2), (x0 + 0.51, FLOOR + h + 0.04, 3.5), "pine_dark", 0.008)
+        walked("tier%d" % k, (x0, FLOOR, -0.2), (x0 + 0.5, FLOOR + h, 3.5))
+    # the stove: an iron box under the chimney, stones heaped on it, a rail round it
+    block("stove_box", (-3.7, FLOOR, 1.15), (-3.1, FLOOR + 0.8, 1.75), "iron", 0.02)
+    block("stove_door", (-3.7 - 0.02, FLOOR + 0.2, 1.3), (-3.7, FLOOR + 0.5, 1.6), "dark")
+    with group("restored_flames"):
+        block("stove_glow", (-3.7 - 0.03, FLOOR + 0.25, 1.35), (-3.7, FLOOR + 0.45, 1.55), "ember")
+    for i in range(7):
+        a = i * 0.9
+        r = 0.13 + 0.02 * (i % 3)
+        lathe(uid("stone"), [(0.0, 0.0), (r, 0.0), (r * 0.8, r), (0.0, r * 1.1)],
+              (-3.4 + math.cos(a) * 0.15, FLOOR + 0.8, 1.45 + math.sin(a) * 0.12), "cobble", 5)
+    rod("stove_pipe", (-3.36, FLOOR + 0.8, 1.45), (-3.36, 2.6, 1.45), 0.06, "iron", 6)
+    rod("stove_pipe2", (-3.36, 2.66, 1.45), (-3.36, CEIL, 1.45), 0.06, "iron", 6)
+    for z in (1.0, 1.9):
+        rod(uid("srail"), (-3.8, FLOOR + 0.1, z), (-3.0, FLOOR + 0.1, z), 0.025, "pine_dark", 4)
+        rod(uid("srail"), (-3.8, FLOOR + 0.9, z), (-3.0, FLOOR + 0.9, z), 0.025, "pine_dark", 4)
+    for x in (-3.8, -3.0):
+        for z in (1.0, 1.9):
+            rod(uid("spost"), (x, FLOOR, z), (x, FLOOR + 0.9, z), 0.025, "pine_dark", 4)
+    solid("sauna_stove", (-3.85, 0.0, 0.9), (-2.95, 1.1, 2.0))
+    # a bucket with a ladle, a thermometer board, a small window
+    lathe("bucket", [(0.0, 0.0), (0.14, 0.0), (0.17, 0.26), (0.0, 0.26)], (-2.6, FLOOR, 2.2), "wood", 8)
+    rod("ladle", (-2.6, FLOOR + 0.26, 2.2), (-2.35, FLOOR + 0.55, 2.2), 0.012, "wood", 4)
+    solid("bucket", (-2.8, 0.0, 2.0), (-2.4, 0.5, 2.4))
+    block("therm", (-5.0, 1.8, hz - T - 0.04), (-4.8, 2.3, hz - T), "wood")
+    block("therm_scale", (-4.93, 1.85, hz - T - 0.045), (-4.87, 2.25, hz - T - 0.04), "white")
+    block("therm_mercury", (-4.91, 1.85, hz - T - 0.05), (-4.89, 2.05, hz - T - 0.045), "red")
+    window_pane(-3.3, hz, "z", 1.4, 0.6, 0.6, 1, pane="sky")
+    block("sauna_towels", (-2.2, 1.4, 1.2), (-2.1, 1.75, 1.7), "white", 0.02)
+
+
+def quiet_room():
+    y = FLOOR
+    hz = BADE[1]
+    # the big window on the lake: a sky pane over snow, a white frame (a view, not a light)
+    block("view_sky", (-1.6, 1.0, hz - T - 0.02), (0.2, 2.3, hz - T - 0.005), "sky")
+    block("view_snow", (-1.6, 0.55, hz - T - 0.02), (0.2, 1.0, hz - T - 0.005), "snow")
+    for x in (-1.6, -0.7, 0.2):
+        block(uid("vframe"), (x - 0.04, 0.5, hz - T - 0.04), (x + 0.04, 2.35, hz - T - 0.005), "white")
+    for yy in (0.5, 1.4, 2.3):
+        block(uid("vframe"), (-1.64, yy - 0.03, hz - T - 0.04), (0.24, yy + 0.04, hz - T - 0.005), "white")
+    block("view_sill", (-1.7, 0.45, hz - T - 0.16), (0.3, 0.5, hz - T), "pine")
+    for x in (-1.7, 0.34):
+        block(uid("vcurtain"), (x - 0.12, 0.3, hz - T - 0.09), (x + 0.12, 2.5, hz - T - 0.02), "sage", 0.03)
+    rug(-1.7, 2.3, 0.3, 3.0, y, "sage")
+    with group("restored_loungers"):
+        for k, x in enumerate((-1.4, -0.7, 0.0)):
+            lounger(x, 2.0, 0.0, "red" if k % 2 == 0 else "green")
+        solid("loungers", (-1.75, 0.0, 1.0), (0.35, 0.5, 3.0))
+    with group("attack_loungers"):
+        lounger(-1.4, 2.0, 0.0, "red", over=True)
+        lounger(-0.5, 2.1, 0.3, "green")
+        lounger(0.0, 1.5, -0.5, "red", over=True)
+        solid("loungers_low", (-1.75, 0.0, 1.0), (0.35, 0.45, 3.0))
+        for k, (px, pz, a) in enumerate(((0.9, 2.2, 0.3), (-0.8, 1.0, 1.2), (1.6, 1.4, -0.4))):
+            with at(px, y + 0.004 + 0.002 * k, pz, a):
+                block(uid("spill"), (-0.2, 0, -0.15), (0.2, 0.003, 0.15), "white")
+    # a tea table with candles and cups, two small spruces in tubs
+    lathe("tea_table", [(0.0, 0.0), (0.4, 0.0), (0.4, 0.04), (0.06, 0.06), (0.06, 0.5), (0.4, 0.5), (0.4, 0.55), (0.0, 0.55)], (-0.7, y, 0.55), "pine", 8)
+    solid("tea_table", (-1.1, 0.0, 0.15), (-0.3, 0.8, 0.95))
+    for k, (x, z) in enumerate(((-0.85, 0.55), (-0.55, 0.65))):
+        mug(x, y + 0.55, z, "white" if k else "red")
+    candle(-0.7, y + 0.55, 0.4)
+    planter_tree(-1.5, 3.3)
+    planter_tree(2.1, 3.3)
+    solid("quiet_trees", (-1.75, 0.0, 3.05), (-1.25, 0.5, 3.55))
+    pendant("quiet", 0.2, 2.35, 1.6, CEIL, light=False)
+    block("blanket_rack", (-1.8, 1.4, 0.2), (-1.7, 1.45, 1.4), "pine")
+    for i in range(3):
+        block(uid("blk"), (-1.8, 1.0, 0.3 + i * 0.35), (-1.72, 1.4, 0.55 + i * 0.35), ["red", "sage", "white"][i], 0.02)
+
+
+def massage_room():
+    y = FLOOR
+    ex = BADE[0] - T
+    # the padded table (north-south), a bolster, a folded sheet
+    for sx in (3.55, 4.25):
+        for sz in (0.7, 2.5):
+            block(uid("mleg"), (sx - 0.04, y, sz - 0.04), (sx + 0.04, y + 0.62, sz + 0.04), "pine_dark")
+    block("mtable_frame", (3.4, y + 0.62, 0.55), (4.4, y + 0.7, 2.65), "pine", 0.01)
+    block("mtable_pad", (3.42, y + 0.7, 0.58), (4.38, y + 0.84, 2.62), "red", 0.04)
+    block("mtable_sheet", (3.44, y + 0.84, 0.62), (4.36, y + 0.86, 2.0), "white", 0.01)
+    block("mtable_bolster", (3.5, y + 0.84, 2.3), (4.3, y + 0.96, 2.55), "white", 0.05)
+    solid("mtable", (3.35, 0.0, 0.5), (4.45, 0.9, 2.7))
+    # a tray of hot stones on a side table, and a brazier of them (glowing when restored, cold under attack)
+    block("tray_table", (4.9, y, 0.5), (5.45, y + 0.65, 1.3), "pine", 0.012)
+    block("tray", (4.92, y + 0.65, 0.52), (5.43, y + 0.69, 1.28), "iron", 0.01)
+    solid("tray_table", (4.85, 0.0, 0.45), (5.5, 0.75, 1.35))
+    stones = [(5.05 + 0.15 * (i % 3), 0.65 + 0.16 * (i // 3)) for i in range(6)]
+    with group("restored_stones"):
+        for i, (sx, sz) in enumerate(stones):
+            lathe(uid("hstone"), [(0.0, 0.0), (0.075, 0.0), (0.06, 0.045), (0.0, 0.05)], (sx, y + 0.69, sz), "ember" if i % 2 == 0 else "cobble", 6)
+        lathe("brazier_stones", [(0.0, 0.0), (0.3, 0.0), (0.24, 0.12), (0.0, 0.16)], (5.05, y + 0.72, 3.2), "ember", 7)
+    with group("attack_stones"):
+        for i, (sx, sz) in enumerate(stones):
+            lathe(uid("cstone"), [(0.0, 0.0), (0.075, 0.0), (0.06, 0.045), (0.0, 0.05)], (sx, y + 0.69, sz), "cobble", 6)
+        lathe("brazier_cold", [(0.0, 0.0), (0.3, 0.0), (0.24, 0.12), (0.0, 0.16)], (5.05, y + 0.72, 3.2), "cobble", 7)
+        for sx, sz in ((4.2, 3.3), (3.6, 3.6), (4.8, 2.6)):
+            lathe(uid("fstone"), [(0.0, 0.0), (0.08, 0.0), (0.06, 0.05), (0.0, 0.05)], (sx, y, sz), "cobble", 6)
+    lathe("brazier_bowl", [(0.0, 0.0), (0.34, 0.0), (0.4, 0.2), (0.0, 0.2)], (5.05, y + 0.55, 3.2), "iron", 8)
+    for a in (0.3, 2.4, 4.5):
+        rod(uid("brazier_leg"), (5.05 + math.cos(a) * 0.3, y + 0.58, 3.2 + math.sin(a) * 0.3),
+            (5.05 + math.cos(a) * 0.36, y, 3.2 + math.sin(a) * 0.36), 0.03, "iron", 4)
+    solid("brazier", (4.7, 0.0, 2.85), (5.4, 0.8, 3.55))
+    # oils on a shelf, towels on a stool, candles, a rug
+    block("oil_shelf", (ex - 0.28, 1.5, 2.6), (ex, 1.55, 3.55), "pine")
+    for i in range(5):
+        bottle(ex - 0.14, 1.55, 2.7 + i * 0.17, ["gold", "green", "sky", "red", "gold"][i], 0.2 + 0.03 * (i % 3))
+    stool(2.95, 3.7, h=0.46, r=0.2, seat="wood", yaw=0.4)
+    for i in range(4):
+        block(uid("mtowel"), (2.77, y + 0.46 + i * 0.07, 3.52), (3.13, y + 0.52 + i * 0.07, 3.88), "white" if i % 2 else "sky", 0.015)
+    solid("mstool", (2.73, 0.0, 3.45), (3.17, 0.75, 3.95))
+    candle(ex - 0.14, 1.55, 3.4)
+    candle(ex - 0.14, 1.55, 2.8)
+    block("wsill", (ex - 0.14, 1.0, 1.7), (ex, 1.04, 2.3), "pine")
+    candle(ex - 0.07, 1.04, 1.85)
+    candle(ex - 0.07, 1.04, 2.15)
+    rug(2.9, 4.9, 0.2, 3.0, y, "red")
+    pendant("massage", 4.2, 2.35, 1.2, CEIL, light=False)
+    pendant("massage_b", 3.2, 2.45, 2.7, CEIL, light=False)
+
+
+def deck():
+    y = DECK_Y
+    x0, x1, z0, z1 = DECK
+    px0, px1, pz0, pz1 = POOL
+
+    def planks(name, a0, a1, b0, b1):
+        block(uid(name), (a0, y - 2.0, b0), (a1, y - 0.02, b1), "timber")   # down into the bank: the ground slopes away
+        block(uid(name + "_top"), (a0, y - 0.02, b0), (a1, y, b1), "pine_dark")
+        walked(name, (a0, y - 0.4, b0), (a1, y, b1))
+    # the sill of the back doorway, across the wall's thickness, joining the hall's floor to the deck
+    block("back_sill", (BACK_DOOR - 0.62, y - 0.3, BADE[1] - 0.2), (BACK_DOOR + 0.62, y, z0 + 0.1), "stone", 0.01)
+    walked("back_sill", (BACK_DOOR - 0.62, y - 0.4, BADE[1] - 0.2), (BACK_DOOR + 0.62, y, z0 + 0.1))
+    planks("deck_a", x0, x1, z0, pz0)
+    planks("deck_bw", x0, px0, pz0, pz1)
+    planks("deck_be", px1, x1, pz0, pz1)
+    planks("deck_c", x0, x1, pz1, z1)
+    nb = int((x1 - x0) / 0.6)
+    for i in range(nb + 1):
+        x = x0 + (x1 - x0) * i / nb
+        for a0, a1 in ((z0, pz0), (pz1, z1)):
+            block(uid("seam"), (x - 0.012, y, a0), (x + 0.012, y + 0.004, a1), "wood")
+    # the pool: a dark basin, water just under the deck's top, a stone kerb, boulders with snow on them
+    block("pool_basin", (px0, y - 0.4, pz0), (px1, y - 0.1, pz1), "dark")
+    block("pool_water", (px0 + 0.3, y - 0.14, pz0 + 0.3), (px1 - 0.3, y - 0.1, pz1 - 0.3), "water")
+    kerb = 0.34
+    block("kerb_n", (px0 - 0.1, y, pz0 - 0.1), (px1 + 0.1, y + 0.3, pz0 + kerb), "stone", 0.02)
+    block("kerb_s", (px0 - 0.1, y, pz1 - kerb), (px1 + 0.1, y + 0.3, pz1 + 0.1), "stone", 0.02)
+    block("kerb_w", (px0 - 0.1, y, pz0), (px0 + kerb, y + 0.3, pz1), "stone", 0.02)
+    block("kerb_e", (px1 - kerb, y, pz0), (px1 + 0.1, y + 0.3, pz1), "stone", 0.02)
+    solid("pool", (px0 - 0.1, y - 0.4, pz0 - 0.1), (px1 + 0.1, y + 0.45, pz1 + 0.1))
+    n = int((px1 - px0) / 1.05)
+    for i in range(n + 1):
+        x = px0 + 0.3 + i * (px1 - px0 - 0.6) / n
+        for side, z in (("n", pz0 - 0.02), ("s", pz1 + 0.02)):
+            r = 0.38 + 0.12 * ((i * 7 + (3 if side == "s" else 0)) % 4) / 3.0
+            _boulder(x + 0.1 * ((i * 5) % 3 - 1), y + 0.28, z + 0.05 * ((i * 3) % 3 - 1), r, i + (4 if side == "s" else 0))
+    zc = (pz0 + pz1) * 0.5
+    for sx, z in ((px0 - 0.05, zc - 0.5), (px0 - 0.05, zc + 0.5), (px1 + 0.05, zc - 0.5), (px1 + 0.05, zc + 0.5)):
+        _boulder(sx, y + 0.28, z, 0.42, int(sx * 3 + z * 7))
+    # two round hot tubs, with a step each
+    _tub("tub_a", -7.7, 9.8, 1.3, 1.0)
+    _tub("tub_b", 7.7, 10.0, 1.3, 0.95)
+    # loungers on the deck (upright; overturned under attack), a bench
+    with group("restored_loungers"):
+        lounger(-2.9, 6.0, 0.0, "sage", y0=y)
+        lounger(-2.0, 6.0, 0.0, "red", y0=y)
+        solid("deck_loungers", (-3.4, y, 5.0), (-1.5, y + 0.5, 7.0))
+    with group("attack_loungers"):
+        lounger(-2.9, 6.0, 0.4, "sage", y0=y, over=True)
+        lounger(-1.8, 6.3, -0.3, "red", y0=y)
+        solid("deck_loungers_low", (-3.5, y, 5.0), (-1.3, y + 0.45, 7.2))
+    block("deck_bench", (7.7, y, 4.8), (9.2, y + 0.45, 5.3), "pine", 0.012)
+    solid("deck_bench", (7.65, y, 4.75), (9.25, y + 0.5, 5.35))
+    # lantern posts along the lake's edge and by the door; the lantern glass lit when restored, dark under attack
+    posts = [(-8.0, 13.9), (-4.0, 13.9), (0.0, 13.9), (4.0, 13.9), (8.0, 13.9), (-3.4, 4.5), (6.0, 4.5)]
+    for x, z in posts:
+        post_lantern(x, z, 2.0, y0=y)
+    with group("restored_lanterns"):
+        for x, z in posts:
+            block(uid("lglow"), (x - 0.12, y + 2.07, z - 0.12), (x + 0.12, y + 2.4, z + 0.12), "lamp")
+    with group("attack_lanterns"):
+        for i, (x, z) in enumerate(posts):
+            if i in (2, 5):
+                block(uid("lglow"), (x - 0.12, y + 2.07, z - 0.12), (x + 0.12, y + 2.4, z + 0.12), "lamp")
+    # the rail along the lake's edge and the deck's ends; snow banked round the deck's rim
+    rail("deck_rail_a", (x0 + 0.1, y, z1 - 0.1), (x1 - 0.1, y, z1 - 0.1), h=0.9)
+    rail("deck_rail_w", (x0 + 0.1, y, z0 + 0.1), (x0 + 0.1, y, z1 - 0.1), h=0.9)
+    rail("deck_rail_e", (x1 - 0.1, y, z0 + 0.1), (x1 - 0.1, y, z1 - 0.1), h=0.9)
+    mounds = [(-10.2 + i * 1.3, 15.1 + 0.4 * ((i * 5) % 3), 0.9 + 0.25 * ((i * 3) % 3)) for i in range(16)]
+    mounds += [(x0 - 1.0 - 0.4 * (i % 2), 5.0 + i * 1.7, 0.8 + 0.2 * (i % 3)) for i in range(5)]
+    mounds += [(x1 + 1.0 + 0.4 * (i % 2), 5.0 + i * 1.7, 0.8 + 0.2 * (i % 3)) for i in range(5)]
+    for mx, mz, r in mounds:
+        lathe(uid("mound"), [(0.0, -0.1), (r, -0.1), (r * 0.8, r * 0.3), (r * 0.4, r * 0.5), (0.0, r * 0.52)], (mx, y - 0.1, mz), "snow", 6)
+    # steam: over the pool, over each tub; thin under attack
+    with group("restored_steam"):
+        empty("steam_pool", ((px0 + px1) * 0.5, y + 0.25, zc), (4.6, 0.05, 1.3))
+        empty("steam_tub_a", (-7.7, y + 1.05, 9.8), (1.0, 0.05, 1.0))
+        empty("steam_tub_b", (7.7, y + 1.0, 10.0), (1.0, 0.05, 1.0))
+    with group("attack_steam"):
+        empty("steam_thin_pool", (2.0, y + 0.25, zc), (1.8, 0.05, 1.0))
+        empty("steam_thin_tub", (-7.7, y + 1.05, 9.8), (0.6, 0.05, 0.6))
+
+
+def _boulder(x, y, z, r, k):
+    """A rough boulder: a squat lathe, snow on its crown."""
+    rr = r * (0.9 + 0.2 * ((k * 5) % 3) / 2.0)
+    lathe(uid("boulder"), [(0.0, 0.0), (rr, 0.0), (rr * 1.12, rr * 0.45), (rr * 0.8, rr * 0.9), (0.0, rr * 1.0)], (x, y - rr * 0.3, z),
+          "stone" if k % 2 else "cobble", 5 + k % 2)
+    lathe(uid("boulder_snow"), [(0.0, 0.0), (rr * 0.8, 0.0), (rr * 0.6, rr * 0.28), (0.0, rr * 0.36)], (x, y - rr * 0.3 + rr * 0.72, z), "snow", 5 + k % 2)
+
+
+def _tub(name, x, z, r, h):
+    y = DECK_Y
+    lathe(uid("tubwall"), [(r, 0.0), (r, h)], (x, y, z), "wood", 12)
+    lathe(uid("tubwall_in"), [(r - 0.1, h), (r - 0.1, 0.0)], (x, y, z), "pine", 12)
+    lathe(uid("tubrim"), [(r - 0.12, h), (r + 0.03, h), (r + 0.03, h + 0.04), (r - 0.12, h + 0.04)], (x, y, z), "pine", 12)
+    for k in (0.25, 0.72):
+        lathe(uid("tubhoop"), [(r + 0.012, h * k - 0.03), (r + 0.03, h * k - 0.03), (r + 0.03, h * k + 0.03), (r + 0.012, h * k + 0.03)],
+              (x, y, z), "iron", 12)
+    lathe(uid("tubwater"), [(0.0, 0.0), (r - 0.1, 0.0)], (x, y + h - 0.17, z), "water", 12)
+    lathe(uid("tubfloor"), [(0.0, 0.0), (r - 0.1, 0.0)], (x, y + 0.02, z), "pine_dark", 12)
+    block(uid("tubstep"), (x - 0.55, y, z - r - 0.62), (x + 0.55, y + 0.4, z - r - 0.05), "pine", 0.012)
+    block(uid("tubstep2"), (x - 0.55, y + 0.4, z - r - 0.35), (x + 0.55, y + 0.46, z - r), "pine_dark", 0.01)
+    solid(name, (x - r, y, z - r), (x + r, y + h + 0.05, z + r))
+    solid(name + "_step", (x - 0.55, y, z - r - 0.62), (x + 0.55, y + 0.46, z - r))
+
+
 # --- assembly -----------------------------------------------------------------------------
 
-ROOMS = {"church": (church, "Church"), "inn": (inn, "Inn"), "rathaus": (rathaus, "Rathaus"), "home": (home, "Home")}
+ROOMS = {"church": (church, "Church"), "inn": (inn, "Inn"), "rathaus": (rathaus, "Rathaus"), "home": (home, "Home"),
+         "gasthof": (gasthof, "Gasthof"), "badehaus": (badehaus, "Badehaus")}
 # Where each room's preview render stands and looks: (eye (Godot), yaw deg).
 VIEWS = {"church": ((0.0, 1.6, -10.0), 180), "inn": ((2.875, 1.6, -3.8), 200), "rathaus": ((-2.0, 1.6, -3.9), 160),
-         "home": ((0.93, 1.6, -3.7), 185)}
+         "home": ((0.93, 1.6, -3.7), 185), "gasthof": ((2.08, 1.6, -3.9), 200), "badehaus": ((1.0, 1.6, -3.1), 190)}
 
 
 def finish(name):

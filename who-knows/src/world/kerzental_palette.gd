@@ -30,6 +30,14 @@ const LAMP_GLOW := Color(1, 0.76, 0.42)
 ## The market tree's green: the friendly fir's, as Kindl's firs were painted before
 ## its forests went to a darker spruce (the concept's `xfir`).
 const XFIR := Color("1f3a2a")
+## The Badehaus's pine (a sauna's benches and walls, the deck): light and dark, and the pools' water.
+const PINE := Color("c09058")
+const PINE_DARK := Color("a97a46")
+const WATER := Color("5f9aa8")
+## Steam over the Badehaus's pools: soft warm white, and the same clear (a puff's edge and its ends).
+const STEAM := Color(0.93, 0.9, 0.86, 0.34)
+const STEAM_SOLID := Color(0.93, 0.9, 0.86, 1.0)
+const STEAM_CLEAR := Color(0.93, 0.9, 0.86, 0.0)
 ## A window that is dark.
 const DEAD_GLASS := Color("0c0f1c")
 ## Festive bulbs: red, gold, green, blue, pink, teal, orange.

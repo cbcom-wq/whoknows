@@ -33,7 +33,10 @@ extends RefCounted
 ## `shop` bool, `plaster` Color (KerzentalPalette.plaster(variety)), `open`
 ## bool (the door ajar, the doorway open onto a lit inside), `dark` bool (dark
 ## glass), `boarded` float (the share of a dark house's big windows boarded),
-## `door_marks` StringName (&"", &"claws", &"planks"); and, from the concept,
+## `door_marks` StringName (&"", &"claws", &"planks"); `hollow` bool (an open house's upper
+## storeys hollow too, walls round empty floors a room model lines: the Gasthof); `sink` metres (an open house's plinth runs this far below its foot, for a house stood on the highest of sloping ground: the Gasthof, the Badehaus); `back_door`
+## float (an open house's back wall has a doorway at this x in the room's frame: the
+## Badehaus's, onto its deck; NAN, the default, none); and, from the concept,
 ## `eaves` bool (the ridge along the street, a dormer in front) and `shutters`
 ## bool (else by variety). A gate tower takes `dark`.
 
@@ -111,7 +114,10 @@ static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: floa
 		p.box(Vector3(w + 0.1, PLINTH, d + 0.1), Vector3.ZERO, KerzentalPalette.STONE, LEDGE_SNOW)
 		p.box(Vector3(w, g, d), Vector3.ZERO, pl.plaster)
 	for fl in range(1, pl.storeys):
-		p.box(Vector3(w, u, d + jet * fl), Vector3(0, g + u * (fl - 1), jet * fl * 0.5), pl.plaster)
+		if pl.open and pl.hollow:
+			_hollow_upper(p, pl, fl)
+		else:
+			p.box(Vector3(w, u, d + jet * fl), Vector3(0, g + u * (fl - 1), jet * fl * 0.5), pl.plaster)
 	# The ground floor: a door, windows or a shop front.
 	for i in pl.bays:
 		var x := -w * 0.5 + pl.bay * (i + 0.5)
@@ -175,7 +181,15 @@ static func house_shapes(f: Transform3D, size: Vector3, variety: float, opts: Di
 	var d := pl.d
 	var top := pl.top
 	var out: Array[CollisionShape3D] = []
-	out.append(_shape(base * InteriorKit.at(Vector3(0, top * 0.5, -d * 0.5 + WALL * 0.5)), Vector3(w, top, WALL)))
+	if pl.open and pl.has_back_door:
+		var b0 := pl.back_cx - DOOR.x * 0.5
+		var b1 := pl.back_cx + DOOR.x * 0.5
+		var zb := -d * 0.5 + WALL * 0.5
+		out.append(_shape(base * InteriorKit.at(Vector3((-w * 0.5 + b0) * 0.5, top * 0.5, zb)), Vector3(b0 + w * 0.5, top, WALL)))
+		out.append(_shape(base * InteriorKit.at(Vector3((b1 + w * 0.5) * 0.5, top * 0.5, zb)), Vector3(w * 0.5 - b1, top, WALL)))
+		out.append(_shape(base * InteriorKit.at(Vector3(pl.back_cx, (DOOR.y + top) * 0.5, zb)), Vector3(DOOR.x, top - DOOR.y, WALL)))
+	else:
+		out.append(_shape(base * InteriorKit.at(Vector3(0, top * 0.5, -d * 0.5 + WALL * 0.5)), Vector3(w, top, WALL)))
 	for sg in [-1.0, 1.0]:
 		out.append(_shape(base * InteriorKit.at(Vector3(sg * (w * 0.5 - WALL * 0.5), top * 0.5, 0)),
 			Vector3(WALL, top, d - 2.0 * WALL)))
@@ -272,20 +286,48 @@ static func _hollow_ground(p: _Painter, pl: _Plan) -> void:
 	var x1 := pl.door_cx + DOOR.x * 0.5
 	var stone := KerzentalPalette.STONE
 	var deep := WALL + 0.05
-	p.box(Vector3(w + 0.1, PLINTH, deep), Vector3(0, 0, -d * 0.5 + (WALL - 0.05) * 0.5), stone, LEDGE_SNOW)
+	var zpb := -d * 0.5 + (WALL - 0.05) * 0.5
+	if pl.has_back_door:
+		var b0 := pl.back_cx - DOOR.x * 0.5 - 0.05
+		var b1 := pl.back_cx + DOOR.x * 0.5 + 0.05
+		p.box(Vector3(b0 + w * 0.5 + 0.05, PLINTH + pl.sink, deep), Vector3((b0 - w * 0.5 - 0.05) * 0.5, -pl.sink, zpb), stone, LEDGE_SNOW)
+		p.box(Vector3(w * 0.5 + 0.05 - b1, PLINTH + pl.sink, deep), Vector3((b1 + w * 0.5 + 0.05) * 0.5, -pl.sink, zpb), stone, LEDGE_SNOW)
+	else:
+		p.box(Vector3(w + 0.1, PLINTH + pl.sink, deep), Vector3(0, -pl.sink, zpb), stone, LEDGE_SNOW)
 	for sg in [-1.0, 1.0]:
-		p.box(Vector3(deep, PLINTH, d - 2.0 * WALL), Vector3(sg * (w * 0.5 - (WALL - 0.05) * 0.5), 0, 0), stone, LEDGE_SNOW)
+		p.box(Vector3(deep, PLINTH + pl.sink, d - 2.0 * WALL), Vector3(sg * (w * 0.5 - (WALL - 0.05) * 0.5), -pl.sink, 0), stone, LEDGE_SNOW)
 	var zp := d * 0.5 - (WALL - 0.05) * 0.5
-	p.box(Vector3(x0 + w * 0.5 + 0.05, PLINTH, deep), Vector3((x0 - w * 0.5 - 0.05) * 0.5, 0, zp), stone, LEDGE_SNOW)
-	p.box(Vector3(w * 0.5 + 0.05 - x1, PLINTH, deep), Vector3((x1 + w * 0.5 + 0.05) * 0.5, 0, zp), stone, LEDGE_SNOW)
-	p.box(Vector3(w, g, WALL), Vector3(0, 0, -d * 0.5 + WALL * 0.5), pl.plaster)
+	p.box(Vector3(x0 + w * 0.5 + 0.05, PLINTH + pl.sink, deep), Vector3((x0 - w * 0.5 - 0.05) * 0.5, -pl.sink, zp), stone, LEDGE_SNOW)
+	p.box(Vector3(w * 0.5 + 0.05 - x1, PLINTH + pl.sink, deep), Vector3((x1 + w * 0.5 + 0.05) * 0.5, -pl.sink, zp), stone, LEDGE_SNOW)
+	if pl.has_back_door:
+		var b0 := pl.back_cx - DOOR.x * 0.5
+		var b1 := pl.back_cx + DOOR.x * 0.5
+		var zb := -d * 0.5 + WALL * 0.5
+		p.box(Vector3(b0 + w * 0.5, g, WALL), Vector3((b0 - w * 0.5) * 0.5, 0, zb), pl.plaster)
+		p.box(Vector3(w * 0.5 - b1, g, WALL), Vector3((b1 + w * 0.5) * 0.5, 0, zb), pl.plaster)
+		p.box(Vector3(DOOR.x, g - DOOR.y, WALL), Vector3(pl.back_cx, DOOR.y, zb), pl.plaster)
+	else:
+		p.box(Vector3(w, g, WALL), Vector3(0, 0, -d * 0.5 + WALL * 0.5), pl.plaster)
 	for sg in [-1.0, 1.0]:
 		p.box(Vector3(WALL, g, d - 2.0 * WALL), Vector3(sg * (w * 0.5 - WALL * 0.5), 0, 0), pl.plaster)
 	var zf := d * 0.5 - WALL * 0.5
 	p.box(Vector3(x0 + w * 0.5, g, WALL), Vector3((x0 - w * 0.5) * 0.5, 0, zf), pl.plaster)
 	p.box(Vector3(w * 0.5 - x1, g, WALL), Vector3((x1 + w * 0.5) * 0.5, 0, zf), pl.plaster)
 	p.box(Vector3(DOOR.x, g - DOOR.y, WALL), Vector3(pl.door_cx, DOOR.y, zf), pl.plaster)
-	p.glass(1.6, 2.25, pl.door_cx, 0.05, -d * 0.5 + WALL - 0.005)
+	if not pl.has_back_door:
+		p.glass(1.6, 2.25, pl.door_cx, 0.05, -d * 0.5 + WALL - 0.005)
+
+## An upper storey of a `hollow` house: the four walls round an empty floor (the front jetted out as
+## the solid storey's is), `fl` storeys up.
+static func _hollow_upper(p: _Painter, pl: _Plan, fl: int) -> void:
+	var w := pl.w
+	var d := pl.d
+	var y := pl.ground + pl.upper * (fl - 1)
+	var zf := d * 0.5 + pl.jet * fl
+	p.box(Vector3(w, pl.upper, WALL), Vector3(0, y, -d * 0.5 + WALL * 0.5), pl.plaster)
+	p.box(Vector3(w, pl.upper, WALL), Vector3(0, y, zf - WALL * 0.5), pl.plaster)
+	for sg in [-1.0, 1.0]:
+		p.box(Vector3(WALL, pl.upper, d + pl.jet * fl - 2.0 * WALL), Vector3(sg * (w * 0.5 - WALL * 0.5), y, (zf - d * 0.5) * 0.5), pl.plaster)
 
 ## The concept's door(): a stone surround, the leaf shut (claw marks or crossed
 ## planks on it, by `door_marks`) or ajar outward, a wreath with a red bow, and a
@@ -302,6 +344,11 @@ static func _door(p: _Painter, pl: _Plan, x: float, z: float) -> void:
 		var leaf := Transform3D(Basis.IDENTITY, Vector3(x - 0.575, 0, z + 0.1)) \
 			* Transform3D(Basis(Vector3.UP, -AJAR), Vector3.ZERO)
 		p.solid_box(leaf * InteriorKit.at(Vector3(0.575, 1.175, 0)), Vector3(1.15, 2.25, 0.1), wood)
+		if pl.marks == &"claws":
+			var keep := p.cur
+			p.cur = keep * leaf
+			_claws(p, 0.575, 1.2, 0.07)
+			p.cur = keep
 		wreath = leaf * InteriorKit.at(Vector3(0.575, 1.75, 0.13))
 	else:
 		p.box(Vector3(1.15, 2.25, 0.14), Vector3(x, 0.05, z + 0.05), wood)
@@ -511,6 +558,13 @@ class _Plan:
 	var shop: bool
 	var eaves: bool
 	var open: bool
+	## An open house's upper storeys are hollow too.
+	var hollow: bool
+	## An open house's back doorway: whether it has one, and its centre on x in the concept's frame.
+	var has_back_door: bool
+	## The plinth's extra depth below the foot (m).
+	var sink: float
+	var back_cx: float
 	var dark: bool
 	var boarded: float
 	var marks: StringName
@@ -541,6 +595,11 @@ class _Plan:
 		shop = bool(_Util.opt(opts, "shop", false))
 		eaves = bool(_Util.opt(opts, "eaves", false))
 		open = bool(_Util.opt(opts, "open", false))
+		hollow = bool(_Util.opt(opts, "hollow", false))
+		sink = float(_Util.opt(opts, "sink", 0.0))
+		var back := float(_Util.opt(opts, "back_door", NAN))
+		has_back_door = open and not is_nan(back)
+		back_cx = -back if has_back_door else 0.0
 		dark = bool(_Util.opt(opts, "dark", false))
 		boarded = float(_Util.opt(opts, "boarded", 0.0))
 		marks = StringName(_Util.opt(opts, "door_marks", &""))

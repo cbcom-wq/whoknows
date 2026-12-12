@@ -89,7 +89,7 @@ func test_hash_is_the_concepts():
 	assert_almost_eq(KerzentalBuild.concept_hash(2000000000, -2000000000, 7), 0.9578181731, 1e-9)
 	assert_almost_eq(KerzentalBuild.concept_hash(0, 0), 0.6285668276, 1e-9)
 
-func test_kerzental_has_three_streets_and_four_open_buildings():
+func test_kerzental_has_three_streets_and_six_open_buildings():
 	var names: Dictionary = _layout["street_names"]
 	assert_eq(names.keys().size(), 3)
 	for n in ["Hauptstrasse", "Hintergasse", "Seestrasse"]:
@@ -98,10 +98,10 @@ func test_kerzental_has_three_streets_and_four_open_buildings():
 	var open := _pieces(_restored).filter(func(p: Dictionary) -> bool: return p["open"])
 	var kinds := open.map(func(p: Dictionary) -> String: return "%s:%s" % [p["kind"], p["id"]])
 	kinds.sort()
-	assert_eq(kinds, ["church:church", "house:home", "inn:inn", "rathaus:rathaus"])
+	assert_eq(kinds, ["church:church", "house:gasthof", "house:home", "inn:inn", "rathaus:rathaus", "spa:badehaus"])
 
 func test_houses_are_the_concepts_seventy_six():
-	# The concept's buildVillage lays 74 houses in its rows and two one-offs (run in node); the spec's
+	# The concept's buildVillage lays 74 houses in its rows and two one-offs (run in node); the Gasthof (Task 12a) replaces row 23's first house, so the count holds; the spec's
 	# "30-40" undercounts the approved concept, whose rows are the layout (spec §6.1).
 	assert_eq(_of_kind(_restored, "house").size(), 76)
 	assert_eq(_of_kind(_restored, "gate").size(), 2)
@@ -142,8 +142,16 @@ func test_shells_stand_on_the_lowest_ground_under_them():
 	var ground := PlaceField.ground_fn(_place, _terrain)
 	for p: Dictionary in _pieces(_restored):
 		var lo := INF
+		var hi := -INF
 		for c in _corners(p):
-			lo = minf(lo, (ground.call(c.x, c.y) as Vector3).y)
+			var y := (ground.call(c.x, c.y) as Vector3).y
+			lo = minf(lo, y)
+			hi = maxf(hi, y)
+		if p["id"] in ["gasthof", "badehaus"]:
+			# These two stand on the highest ground under them, a deeper plinth sunk into the slope.
+			assert_gte(float(p["foot"]), hi - 0.01, "%s: the ground rises through its floor" % p["id"])
+			assert_lte(float(p["foot"]), hi + 0.5, "%s floats" % p["id"])
+			continue
 		assert_lte(float(p["foot"]), lo + 0.01, "%s floats" % p["id"])
 		assert_gt(float(p["foot"]), lo - 1.0, "%s sunk" % p["id"])
 

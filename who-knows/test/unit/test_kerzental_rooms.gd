@@ -1,11 +1,13 @@
 extends GutTest
 
-## Kerzental's four rooms (Kerzental plan, Task 12; docs/superpowers/specs/2026-12-11-kindl-village-design.md
+## Kerzental's six rooms (Kerzental plan, Task 12; docs/superpowers/specs/2026-12-11-kindl-village-design.md
 ## §6.5): the church, the inn, the Rathaus and the open home, each a model (assets/kindl/<room>.glb) put
 ## in its open building's frame by KerzentalBuild, in both states. The town is built once for the file,
 ## each state in its own node, as test_kerzental_build.gd does.
 
-const ROOMS := [&"church", &"inn", &"rathaus", &"home"]
+const ROOMS := [&"church", &"inn", &"rathaus", &"home", &"gasthof", &"badehaus"]
+## Where the walk in ends, in the room's frame (the middle's furniture is in the way in two rooms).
+const WALK_END := {&"gasthof": Vector3(1.2, 0, 0), &"badehaus": Vector3(0.6, 0, 0)}
 const CAPSULE_RADIUS := 0.35
 const CAPSULE_HEIGHT := 1.8
 ## The capsule is held this far over the floor: steps of the doorstep's size are climbed, not struck.
@@ -82,7 +84,7 @@ func test_each_room_loads_and_is_lit():
 			assert_eq(l.light_cull_mask, KerzentalRooms.ROOM_LAYER, "the lamps light the room, not the street")
 		assert_not_null(r.get_node_or_null("Solid"), "%s has its solids" % room)
 		assert_gt(r.get_node("Solid").get_child_count(), 6, "%s has a floor and furniture" % room)
-	assert_eq(KerzentalRooms.ROOMS.size(), 4)
+	assert_eq(KerzentalRooms.ROOMS.size(), 6)
 
 func test_each_room_paints_from_the_palette():
 	for room in ROOMS:
@@ -104,7 +106,9 @@ func test_each_room_paints_from_the_palette():
 	# Every colour the rooms use is a constant of KerzentalPalette (the style test reads the code too).
 	var pal: Array[Color] = [KerzentalPalette.WOOD, KerzentalPalette.TIMBER, KerzentalPalette.STONE, KerzentalPalette.COBBLE,
 		KerzentalPalette.TILE, KerzentalPalette.GOLD, KerzentalPalette.COPPER, KerzentalPalette.IRON, KerzentalPalette.DARK,
-		KerzentalPalette.GARLAND, KerzentalPalette.XFIR, KerzentalPalette.WINDOW_GLOW]
+		KerzentalPalette.GARLAND, KerzentalPalette.XFIR, KerzentalPalette.WINDOW_GLOW,
+		KerzentalPalette.PINE, KerzentalPalette.PINE_DARK, KerzentalPalette.WATER,
+		SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"ground_low"]]
 	pal.append_array(KerzentalPalette.PLASTER)
 	pal.append_array(KerzentalPalette.SHUTTER)
 	pal.append_array(KerzentalPalette.BULBS)
@@ -113,23 +117,23 @@ func test_each_room_paints_from_the_palette():
 
 func test_the_rooms_fit_their_buildings():
 	var sizes := {&"inn": TownLandmarks.INN, &"rathaus": TownLandmarks.RATHAUS}
-	for room in [&"inn", &"rathaus", &"home"]:
+	for room in [&"inn", &"rathaus", &"home", &"gasthof", &"badehaus"]:
 		var p := _piece(_restored, room)
 		var half: Vector2 = p["half"]
 		var inner := KerzentalRooms.inner(room)
 		assert_almost_eq(inner.x, half.x - TownHouse.WALL, 0.01, "%s fills the inner width" % room)
 		assert_almost_eq(inner.z, half.y - TownHouse.WALL, 0.01, "%s fills the inner depth" % room)
-		assert_almost_eq(inner.y * 2.0, 3.4, 0.01, "%s reaches the ground floor's ceiling" % room)
+		assert_almost_eq(inner.y * 2.0, 9.2 if room == &"gasthof" else 3.4, 0.01, "%s reaches its ceiling" % room)
 	var nave := KerzentalRooms.inner(&"church")
 	assert_almost_eq(nave.x, TownLandmarks.NAVE.x * 0.5 - TownLandmarks.CHURCH_WALL, 0.01)
 	assert_almost_eq(nave.z, TownLandmarks.NAVE.z * 0.5 - TownLandmarks.CHURCH_WALL, 0.01)
 	# The doors: where TownHouse puts each open house's doorway.
-	for room in [&"inn", &"rathaus", &"home"]:
+	for room in [&"inn", &"rathaus", &"home", &"gasthof", &"badehaus"]:
 		var seed := 0
 		var size := Vector3.ZERO
-		if room == &"home":
+		if room in [&"home", &"gasthof", &"badehaus"]:
 			for h: Dictionary in KerzentalBuild._houses(_layout):
-				if h["open"]:
+				if str(h["id"]) == String(room):
 					seed = int(h["seed"])
 					size = Vector3(h["w"], TownHouse.GROUND + TownHouse.UPPER * (int(h["storeys"]) - 1), h["d"])
 		else:
@@ -165,7 +169,7 @@ func test_you_can_walk_in():
 			var door := KerzentalRooms.door(room)
 			var wall := TownLandmarks.CHURCH_WALL if room == &"church" else TownHouse.WALL
 			var front := door.z - wall
-			var way: Array[Vector3] = [Vector3(door.x, 0.0, front - 2.0), Vector3(door.x, 0.0, door.z + 1.0), Vector3(0, 0, 0)]
+			var way: Array[Vector3] = [Vector3(door.x, 0.0, front - 2.0), Vector3(door.x, 0.0, door.z + 1.0), WALK_END.get(room, Vector3.ZERO)]
 			if room == &"church":
 				way = [Vector3(door.x, 0.0, front - 2.0), Vector3(door.x, 0.0, door.z + 1.0), Vector3(door.x, 0.0, -inner.z + 0.5),
 					Vector3(0, 0, 0)]
@@ -200,14 +204,17 @@ func test_you_can_walk_in():
 			var outside := _floor_at(space, r.transform * Vector3(door.x, 3.0, front - 2.0))
 			var piece := _piece(node, room)
 			var ground := float(piece["foot"])
-			var inside := _floor_at(space, r.transform * Vector3(0, 3.0, 0))
+			var end: Vector3 = WALK_END.get(room, Vector3.ZERO)
+			var inside := _floor_at(space, r.transform * Vector3(end.x, 3.0, end.z))
 			if not is_nan(inside):
 				assert_lte(absf(inside - ground), MAX_STEP, "%s: the floor is within a step of the ground" % room)
-			if not is_nan(outside):
+			if not is_nan(outside) and not room in [&"gasthof", &"badehaus"]:
 				assert_lte(absf(outside - inside), MAX_STEP)
 
 ## The y of the highest solid under `from` (a point 3 m up), NAN for none.
-func _floor_at(space: PhysicsDirectSpaceState3D, from: Vector3) -> float:
+func _floor_at(space: PhysicsDirectSpaceState3D, from: Vector3, start_y := NAN) -> float:
+	if not is_nan(start_y):
+		from.y = start_y
 	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -6.0, 0), BodyProxy.LAYER)
 	var hit := space.intersect_ray(q)
 	return float(hit["position"].y) if not hit.is_empty() else NAN
@@ -244,7 +251,7 @@ func test_a_flip_shows_the_sets_without_reloading_a_room():
 	var ids := {}
 	for r in rooms.get_children():
 		ids[r.name] = r.get_instance_id()
-	assert_eq(ids.size(), 4)
+	assert_eq(ids.size(), 6)
 	KerzentalBuild.rebuild_dressing(node, _terrain, _place, _layout, true)
 	await wait_process_frames(1)
 	assert_eq(node.get_node("Rooms"), rooms, "the same Rooms")
@@ -266,7 +273,10 @@ func test_each_room_has_its_contents():
 	var want := {&"church": ["col_altar", "col_pew_e0", "col_pulpit", "col_font", "floor_chancel"],
 		&"inn": ["col_counter", "col_hearth", "col_long", "col_settle_n"],
 		&"rathaus": ["col_desk", "col_council", "col_stove", "floor_step14"],
-		&"home": ["col_stove", "col_dining", "col_armchair", "col_books"]}
+		&"home": ["col_stove", "col_dining", "col_armchair", "col_books"],
+		&"gasthof": ["col_counter", "col_stove", "col_stamm", "floor_step17", "floor_step2_14", "col_bed_a", "col_bed_c", "col_barricade_a"],
+		&"badehaus": ["col_pool", "col_tub_a", "col_tub_b", "col_mtable", "floor_tier2", "floor_deck_a", "col_barricade_sauna",
+			"steam_pool", "steam_tub_a", "steam_thin_pool", "lamp_massage"]}
 	for room in want:
 		var node := (load(KerzentalRooms.SCENES[room]) as PackedScene).instantiate() as Node3D
 		for n: String in want[room]:
@@ -277,7 +287,7 @@ func test_each_room_has_its_contents():
 	assert_not_null(tree.find_child("attack_tree", true, false))
 	tree.free()
 
-func test_the_town_still_says_four_open_rooms_in_its_pieces():
+func test_the_town_says_its_open_rooms_in_its_pieces():
 	for room in ROOMS:
 		assert_false(_piece(_restored, room).is_empty(), String(room))
 		assert_true(bool(_piece(_restored, room)["open"]))
@@ -308,8 +318,9 @@ func test_a_room_made_sleeps_and_the_village_stays_within_its_light_budget():
 				spots.append(node.global_transform * Vector3(i * 10.0, 1.7, j * 10.0))
 		for room in ROOMS:
 			var r := _room(node, room)
-			for p: Vector3 in [Vector3(0, 1.6, 0), Vector3(KerzentalRooms.door(room).x, 1.6, KerzentalRooms.door(room).z - 2.0),
-					Vector3(0, 1.6, 3.0)]:
+			var centre := KerzentalRooms.CENTRE.get(room, Vector2.ZERO) as Vector2
+			for p: Vector3 in [Vector3(centre.x, 1.6, centre.y), Vector3(KerzentalRooms.door(room).x, 1.6, KerzentalRooms.door(room).z - 2.0),
+					Vector3(0, 1.6, 3.0), Vector3(0, 1.6, 10.0), Vector3(2.0, 5.2, -2.0), Vector3(-3.0, 1.6, 2.0)]:
 				spots.append(r.global_transform * p)
 		for spot in spots:
 			var total := 0
@@ -340,7 +351,148 @@ func test_the_floor_is_over_the_ground_and_the_door_is_a_step():
 					worst = maxf(worst, (on.call(p.x, -p.z) as Vector3).y)
 			assert_lte(worst, floor_top - 0.05, "%s: the ground stays %.2f m under the floor" % [room, floor_top - worst])
 			var wall := TownLandmarks.CHURCH_WALL if room == &"church" else TownHouse.WALL
-			for d in [0.5, 1.0, 2.0]:
+			# The Gasthof and the Badehaus stand on the high side of sloping ground: a stoop of treads comes down
+			# from the door; its landing is the step, and from there the way down never drops more than a step.
+			var stoop: bool = room in [&"gasthof", &"badehaus"]
+			var space := node.get_world_3d().direct_space_state
+			var last := floor_top
+			for k in range(0, 46):
+				var d := 0.1 * k + 0.05
+				if not stoop and not d in [0.5, 1.0, 2.0]:
+					continue
 				var q := r.transform * Vector3(door.x, 0, door.z - wall - d)
 				var g := (on.call(q.x, -q.z) as Vector3).y
-				assert_lte(absf(floor_top - g), MAX_STEP, "%s: the step from the ground %.1f m outside is %.2f" % [room, d, floor_top - g])
+				if stoop:
+					var top := _floor_at(space, r.transform * Vector3(door.x, 0.0, door.z - wall - d), floor_top + 0.5)
+					g = maxf(g, top) if not is_nan(top) else g
+					assert_lte(last - g, MAX_STEP + 0.001, "%s: the way down from the door drops %.2f at %.1f m" % [room, last - g, d])
+					last = g
+				else:
+					assert_lte(absf(floor_top - g), MAX_STEP, "%s: the step from the ground %.1f m outside is %.2f" % [room, d, floor_top - g])
+
+
+## A walk along `way` (room frame points; y ignored): the floor under every 0.12 m never rises more than
+## MAX_STEP, has 1.8 m of head room, and a capsule on it meets no wall or furniture (floor boxes, the
+## stair's steps and slabs, are what it climbs). Returns "" or what stopped it.
+func _walk(space: PhysicsDirectSpaceState3D, r: Node3D, way: Array, start_floor: float, town: Node3D) -> String:
+	var last := start_floor
+	for i in way.size() - 1:
+		var a: Vector3 = way[i]
+		var b: Vector3 = way[i + 1]
+		var n := int(ceil(a.distance_to(b) / 0.12))
+		for k in range(0, n + 1):
+			var p := a.lerp(b, float(k) / n)
+			var from := r.transform * Vector3(p.x, 0.0, p.z)
+			from.y = last + 0.45
+			var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -1.2, 0), BodyProxy.LAYER)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				return "no floor at %s" % p
+			var top := float(hit["position"].y)
+			if top - last > MAX_STEP + 0.001:
+				return "the floor rises %.2f at %s" % [top - last, p]
+			last = top
+			var up := PhysicsRayQueryParameters3D.create(Vector3(from.x, top + CLEARANCE, from.z), Vector3(from.x, top + CLEARANCE + CAPSULE_HEIGHT, from.z), BodyProxy.LAYER)
+			var roof := space.intersect_ray(up)
+			if not roof.is_empty():
+				return "head room only %.2f at %s" % [float(roof["position"].y) - top - CLEARANCE, p]
+			var shape := CapsuleShape3D.new()
+			shape.radius = CAPSULE_RADIUS
+			shape.height = CAPSULE_HEIGHT
+			var cq := PhysicsShapeQueryParameters3D.new()
+			cq.shape = shape
+			cq.collision_mask = BodyProxy.LAYER
+			cq.transform = Transform3D(Basis.IDENTITY, Vector3(from.x, top + CLEARANCE + CAPSULE_HEIGHT * 0.5, from.z))
+			for h in space.intersect_shape(cq, 16):
+				var body := h["collider"] as CollisionObject3D
+				if not town.is_ancestor_of(body):
+					continue
+				var owner_id := body.shape_find_owner(int(h["shape"]))
+				var node := body.shape_owner_get_owner(owner_id)
+				if not "floor_" in str(node.name):
+					return "the capsule meets %s at %s" % [node.name, p]
+	return ""
+
+## The first floor of a room's model: the y of its floor at (x, z), by a ray from above.
+func _floor_y(space: PhysicsDirectSpaceState3D, r: Node3D, x: float, z: float, up := 3.0) -> float:
+	return _floor_at(space, r.transform * Vector3(x, up, z))
+
+func test_the_gasthof_stairs_reach_every_guest_room():
+	for node: Node3D in [_restored, _attack]:
+		await wait_physics_frames(2)
+		var attack := node == _attack
+		var space := node.get_world_3d().direct_space_state
+		var r := _room(node, &"gasthof")
+		var f0 := _floor_y(space, r, 1.2, 0.0)
+		var door := KerzentalRooms.door(&"gasthof")
+		# the hall, the first stair along the east wall, the landing, the second stair along the front wall
+		var way: Array = [Vector3(1.2, 0, 0.0), Vector3(4.3, 0, 0.9), Vector3(4.3, 0, -3.95), Vector3(3.3, 0, -3.95), Vector3(2.9, 0, -3.5),
+			Vector3(2.9, 0, -3.0), Vector3(-0.4, 0, -3.0), Vector3(-0.5, 0, -4.14), Vector3(-4.2, 0, -4.14), Vector3(-4.2, 0, -3.2),
+			Vector3(-2.4, 0, -2.0), Vector3(-2.4, 0, 0.3)]
+		var why := _walk(space, r, way, f0, node)
+		assert_eq(why, "", "gasthof (%s): hall to the suite on the second floor" % ["attack" if attack else "restored"])
+		# the first floor's rooms: room A (west) is barricaded under attack, room B stays open
+		var f2 := _floor_y(space, r, -3.3, -2.0, 5.0)
+		assert_almost_eq(f2 - f0, 3.5, 0.1, "the first floor is 3.5 m over the hall's")
+		var to_b := _walk(space, r, [Vector3(-3.3, 0, -2.0), Vector3(0.0, 0, -2.0), Vector3(0.0, 0, 0.4), Vector3(0.8, 0, 1.5), Vector3(0.8, 0, 3.0)], f2, node)
+		assert_eq(to_b, "", "room B is open")
+		var to_a := _walk(space, r, [Vector3(-3.3, 0, -2.0), Vector3(-3.3, 0, 0.4), Vector3(-3.3, 0, 1.9)], f2, node)
+		if attack:
+			assert_ne(to_a, "", "room A is barricaded under attack")
+		else:
+			assert_eq(to_a, "", "room A is open")
+		var f3 := _floor_y(space, r, -2.4, 0.3, 8.0)
+		assert_almost_eq(f3 - f0, 6.4, 0.15, "the second floor is 6.4 m over the hall's")
+		assert_gt(door.x, 0.0)
+
+func test_the_badehaus_door_reaches_the_deck_and_the_lake_edge():
+	for node: Node3D in [_restored, _attack]:
+		await wait_physics_frames(2)
+		var attack := node == _attack
+		var space := node.get_world_3d().direct_space_state
+		var r := _room(node, &"badehaus")
+		var f0 := _floor_y(space, r, 1.0, -2.5)
+		var way: Array = [Vector3(1.0, 0, -2.5), Vector3(0.6, 0, -1.6), Vector3(0.6, 0, -0.2), Vector3(1.3, 0, 0.6), Vector3(1.65, 0, 2.2), Vector3(1.65, 0, 4.5),
+			Vector3(1.65, 0, 7.0), Vector3(5.85, 0, 7.4), Vector3(5.85, 0, 13.0), Vector3(0.0, 0, 13.0)]
+		var why := _walk(space, r, way, f0, node)
+		assert_eq(why, "", "badehaus (%s): the door, the hall, the quiet room, the deck, the lake's edge" % ["attack" if attack else "restored"])
+		# the massage room is open, the sauna barricaded under attack
+		var to_m := _walk(space, r, [Vector3(4.0, 0, -2.0), Vector3(4.0, 0, -0.3), Vector3(2.95, 0, 0.3), Vector3(2.95, 0, 2.5)], f0, node)
+		assert_eq(to_m, "", "the massage room is open")
+		var to_s := _walk(space, r, [Vector3(-3.8, 0, -2.0), Vector3(-3.8, 0, 0.2), Vector3(-2.45, 0, 0.1), Vector3(-2.45, 0, 1.3)], f0, node)
+		if attack:
+			assert_ne(to_s, "", "the sauna is barricaded")
+		else:
+			assert_eq(to_s, "", "the sauna is open")
+		# the pool and the tubs stop you
+		var pool := _walk(space, r, [Vector3(0.0, 0, 7.5), Vector3(0.0, 0, 10.0)], f0, node)
+		assert_ne(pool, "", "the pool is not walked across")
+
+func test_the_spa_steams_less_under_attack():
+	var counts := {}
+	for node: Node3D in [_restored, _attack]:
+		var total := 0
+		var made := 0
+		for p: GPUParticles3D in _room(node, &"badehaus").find_children("Steam_*", "GPUParticles3D", true, false):
+			if _visible_here(p, _room(node, &"badehaus")):
+				total += p.amount
+				made += 1
+				assert_true(p.local_coords, "steam stays with the room")
+				assert_false(p.process_material is ShaderMaterial)
+				assert_true(p.draw_pass_1.material is StandardMaterial3D, "the steam is a StandardMaterial3D quad")
+		counts[node == _attack] = total
+		assert_gt(made, 0, "there is steam")
+	assert_lt(int(counts[true]), int(counts[false]), "the spa steams less under attack")
+	assert_lte(int(counts[false]), 80, "and the steam is kept small")
+
+func test_the_deck_stays_over_the_ground():
+	var on := PlaceField.ground_fn(_place, _terrain)
+	for node: Node3D in [_restored, _attack]:
+		var r := _room(node, &"badehaus")
+		var top := r.transform.origin.y + KerzentalRooms.FLOOR
+		var worst := -INF
+		for i in range(0, 20):
+			for j in range(0, 12):
+				var p := r.transform * Vector3(-9.4 + 18.8 * i / 19.0, 0, 4.1 + 10.0 * j / 11.0)
+				worst = maxf(worst, (on.call(p.x, -p.z) as Vector3).y)
+		assert_lte(worst, top - 0.05, "the ground stays under the deck (%.2f under)" % (top - worst))
