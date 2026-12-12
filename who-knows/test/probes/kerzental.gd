@@ -36,13 +36,28 @@ const TOWN_SPOTS := {
 	"back": [[-38.0, 10.0], [-38.0, 100.0], 2.0, 80.0, 1.6],
 	"see": [[10.0, 60.0], [96.0, 60.0], 2.0, 80.0, 1.6],
 	"hover": [[0.0, 28.0], [0.0, 100.0], -40.0, 80.0, 60.0],
-	# Task 12: "church", "inn", "rathaus", "home" go here (inside, from the door).
+}
+## The rooms (Task 12): name -> [building, from (x, z in the room's frame), toward (x, z), pitch deg, fov, eye height over the
+## ground (the floor is 0.12 up: the eye is 1.6 over it)]. The room's frame: the middle of its floor, the door's wall at -z.
+const ROOM_SPOTS := {
+	"church": ["church", [0.0, -9.0], [0.0, 10.0], 7.0, 80.0, 1.72],
+	"inn": ["inn", [2.875, -3.6], [-2.6, 1.8], 0.0, 80.0, 1.72],
+	"rathaus": ["rathaus", [-2.0, -3.8], [2.6, 1.0], 0.0, 80.0, 1.72],
+	"home": ["home", [0.93, -3.6], [-1.6, 3.0], 0.0, 80.0, 1.72],
+	"church_altar": ["church", [0.0, 5.0], [0.0, -14.0], 2.0, 80.0, 1.72],
+	"church_porch": ["church", [0.0, -12.0], [0.0, -16.0], 0.0, 80.0, 1.72],
+	"inn_bar": ["inn", [1.5, 0.8], [-3.0, 3.2], 0.0, 80.0, 1.72],
+	"inn_hearth": ["inn", [1.5, -2.0], [-5.0, 0.0], 0.0, 80.0, 1.72],
+	"rathaus_radio": ["rathaus", [-1.2, -1.0], [4.5, 0.0], 0.0, 80.0, 1.72],
+	"rathaus_stair": ["rathaus", [1.0, -2.5], [-4.2, 3.0], 5.0, 80.0, 1.72],
+	"home_tree": ["home", [1.0, 0.2], [-2.3, 3.5], 0.0, 80.0, 1.72],
+	"home_stove": ["home", [-1.0, -0.5], [2.8, 3.8], 0.0, 80.0, 1.72],
 }
 const TRACK_STARTS := [96.0, 60.0]
 const TRACK_BEARING := 60.0
 const TRACK_LENGTH := 1800.0
 const TRACK_AT := {"track_0": 0.0, "track_300": 300.0, "track_700": 700.0, "track_end": 1800.0}
-const SWEEP := ["square", "main", "back", "see", "hover", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
+const SWEEP := ["square", "main", "back", "see", "hover", "church", "inn", "rathaus", "home", "hill", "track_0", "track_300", "track_700", "track_end", "air", "range", "orbit"]
 const ORBIT_HEIGHT := 25000.0
 const RANGE_HEIGHT := 2000.0
 const AIR_HEIGHT := 400.0
@@ -224,6 +239,15 @@ func _visit(spot: String) -> void:
 	if TOWN_SPOTS.has(spot):
 		var s: Array = TOWN_SPOTS[spot]
 		await _stand(spot, _at(s[0]), _at(s[1]), s[2], s[3], s[4])
+	elif ROOM_SPOTS.has(spot):
+		var s: Array = ROOM_SPOTS[spot]
+		var from := _room_point(str(s[0]), s[1])
+		var to := _room_point(str(s[0]), s[2])
+		# A room is a few metres across: the way it looks is kept, the target sent 60 m off (a unit direction
+		# on a 7 km world holds only so many digits of a 5 m difference).
+		var way := Vector2(float(to[0]) - float(from[0]), float(to[1]) - float(from[1]))
+		to = [float(from[0]) + way.normalized().x * 60.0, float(from[1]) + way.normalized().y * 60.0]
+		await _stand(spot, _at(from), _at(to), s[3], s[4], s[5])
 	elif TRACK_AT.has(spot):
 		var m: float = TRACK_AT[spot]
 		await _stand(spot, _at(_track_point(m)), _at(_track_point(m + 60.0)), 1.0, 80.0, EYE)
@@ -241,6 +265,27 @@ func _visit(spot: String) -> void:
 	else:
 		print("kerzental  no spot called %s" % spot)
 		_fails += 1
+
+## The place's (east, north) of the point (x, z) in building `id`'s room frame (the middle of its floor,
+## the door's wall toward -z): the building's centre, the point turned by its bearing.
+func _room_point(id: String, local: Array) -> Array:
+	var layout := _kz.layout()
+	var at := Vector2.ZERO
+	var y := 0.0
+	if layout.has(id):
+		var c: Dictionary = layout[id]
+		at = Vector2(float(c["at"][0]), -float(c["at"][1]))
+		y = deg_to_rad(180.0 - float(c.get("faces", 180.0)))
+	else:
+		for h: Dictionary in KerzentalBuild._houses(layout):
+			if bool(h["open"]):
+				at = Vector2(float(h["x"]), float(h["z"]))
+				y = float(h["Y"])
+	var a := -float(local[0])
+	var b := -float(local[1])
+	var x := at.x + a * cos(y) + b * sin(y)
+	var z := at.y - a * sin(y) + b * cos(y)
+	return [x, -z]
 
 ## At `height` m over the ground at `from`, looking toward `to` (both directions on Kindl), `pitch` deg up:
 ## the hull held 60 m behind (out of the lens, its layer off), a render and the frame rate from there.

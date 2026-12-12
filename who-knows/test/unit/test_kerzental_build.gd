@@ -39,9 +39,18 @@ func _of_kind(node: Node3D, kind: String) -> Array:
 func _lights(node: Node) -> Array:
 	var out := []
 	for c in node.find_children("*", "Light3D", true, false):
-		if c is OmniLight3D or c is SpotLight3D:
+		if (c is OmniLight3D or c is SpotLight3D) and not _in_a_room(c):
 			out.append(c)
 	return out
+
+## The rooms' own lamps (KerzentalRooms) are not the town's 12 real lights (spec §6.3).
+func _in_a_room(n: Node) -> bool:
+	var p := n.get_parent()
+	while p != null:
+		if p.name == &"Rooms":
+			return true
+		p = p.get_parent()
+	return false
 
 func _bulbs(node: Node3D) -> int:
 	var n := 0

@@ -296,9 +296,9 @@ func test_no_design_no_change() -> void:
 		assert_eq(other.recipe.kind, b.recipe.kind)
 		# Only p3 and Kindl have the design's stamps: p3's oasis floor, its pool bank, its pad, its pool,
 		# the ledge, and a stamp under each of the five compounds and three gardens (Rework 1); Kindl's
-		# landing flat and lake shore (the snow moon spec §7.1), Kerzental's floor, pad, the pad's and the landing's
+		# landing flat and lake shore (the snow moon spec §7.1), Kerzental's floor, the flat under its church, halls and open home (Task 12), pad, the pad's and the landing's
 		# clearings and its 30 track stretches (the Kindl village plan, Task 5), and its forest belt (a disc and 30 stretches, Task 6a).
-		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 67}.get(b.id, 0), "%s's stamps" % b.id)
+		assert_eq(other.recipe.stamps.size(), {&"p3": 14, &"p3.m1": 70}.get(b.id, 0), "%s's stamps" % b.id)
 
 func test_the_kesdra_tweak_pins_what_p3_rolls() -> void:
 	var p3 := SystemRecipe.from_seed(1337, false).body(&"p3").recipe

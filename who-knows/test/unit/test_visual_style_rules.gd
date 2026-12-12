@@ -84,6 +84,7 @@ const PAINTING_FILES := [
 	"res://src/world/brick_shell.gd",
 	"res://src/world/town_house.gd",
 	"res://src/world/town_landmarks.gd",
+	"res://src/world/kerzental_rooms.gd",
 	"res://src/world/christmas_looks.gd",
 	"res://src/world/ring_look.gd",
 	"res://src/world/belt_look.gd",

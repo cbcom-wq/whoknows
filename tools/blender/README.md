@@ -128,3 +128,21 @@ Copy the GLBs into `../../who-knows/assets/wadoo` and `--import`, after every ch
 reads the empties from the GLB, not the script, and `test_wadoo_hall.gd` and `test_wadoo_homes.gd`
 check them there.
 `render` writes preview shots of each room (`VIEWS`).
+
+## Kerzental's rooms (`kerzental_rooms.py`)
+
+`kerzental_rooms.py` builds the four walk-in rooms of Kindl's village, one GLB each: `church`, `inn`,
+`rathaus` and `home` (the open house). A room's frame is the middle of its floor, y up, the door wall
+toward -z. Everything is plain shapes made in the script. Materials are named by what they are, and
+`KerzentalRooms` paints each from `KerzentalPalette`. Both states live in one file: the empties
+`restored_<n>` and `attack_<n>` hold what only that state shows (a set may hold meshes, `lamp_` and
+`col_` empties); the game shows one and hides the twin. Other empties: `lamp_<n>`, `col_<name>`,
+`floor_<name>`, `door`, `inner`.
+
+```
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --disable-autoexec --python kerzental_rooms.py -- <out dir> [church] [inn] [rathaus] [home] [render]
+```
+
+Copy the GLBs into `../../who-knows/assets/kindl` and `--import`, after every change.
+`test_kerzental_rooms.gd` checks the empties, sizes and sets there.
+

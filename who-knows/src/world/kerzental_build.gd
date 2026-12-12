@@ -16,7 +16,7 @@ extends RefCounted
 ## here with the concept's own hash, so every house has the concept's width, depth,
 ## storeys, plaster, timbering, eaves, shop and shutters.
 ##
-## The node gets four children, each a child and never a member of a shift group
+## The node gets five children, each a child and never a member of a shift group
 ## (the node itself is in Universe.EXTERIOR_SPACE, PlaceField's doing):
 ## - `Shells`: `Look` (one kit: every house, landmark and gate tower), `Streets`
 ##   (the cobbles, another kit) and `Solids` (one StaticBody3D on BodyProxy.LAYER with
@@ -27,6 +27,9 @@ extends RefCounted
 ##   hoof trails, the forest track's posts and lanterns, and their solids.
 ## - `Lights`: the layout's real lights (at most MAX_LIGHTS), none casting shadows.
 ## - `Beacon`: the red light on the Rathaus's mast, blinking on BLINK_MS.
+## - `Rooms` (the whole town only): the walk-in rooms of the church, inn, Rathaus and the open home,
+##   from KerzentalRooms, each in its building's frame and each a slice of its own. A flip shows
+##   and hides the attack and restored sets inside the models and never reloads them.
 ##
 ## Both states are built from one layout and the concept's seeded choices: under
 ## attack about 60% of houses go dark (boarded on some windows, claw marks or
@@ -175,6 +178,9 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	if shells == null:
 		whole = true
 	if whole:
+		t.rooms = Node3D.new()
+		t.rooms.name = "Rooms"
+		t.pending.append(t.rooms)
 		shells = Node3D.new()
 		shells.name = "Shells"
 		t.pending.append(shells)
@@ -200,9 +206,10 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	# register with physics), then the dressing and the lights; each step is timed.
 	var step := Time.get_ticks_usec()
 	if whole:
-		for n in ["Shells", "Dressing", "Lights", "Beacon"]:
+		for n in ["Shells", "Rooms", "Dressing", "Lights", "Beacon"]:
 			_drop(node, n)
 		node.add_child(shells)
+		node.add_child(t.rooms)
 	else:
 		_drop(shells, "Look")
 	shells.add_child(t.look)
@@ -221,6 +228,7 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 		_drop(node, n)
 	node.add_child(t.dressing)
 	node.add_child(t.lights)
+	_flip_rooms(node, attack)
 	if whole:
 		var beacon := Blinker.new()
 		beacon.name = "Beacon"
@@ -235,6 +243,28 @@ static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout
 	node.set_meta(&"kerzental_worst_us", t.worst_us)
 	node.set_meta(&"kerzental_worst_stage", t.worst_stage)
 	node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 1)) - 1)
+
+## Shows each room's sets for the state `attack` (a flip never reloads a room).
+static func _flip_rooms(node: Node3D, attack: bool) -> void:
+	var rooms := node.get_node_or_null("Rooms")
+	if rooms == null:
+		return
+	for r: Node in rooms.get_children():
+		KerzentalRooms.apply(r, attack)
+
+## A room put in its building's frame `f` (a slice of its own: its model loads and is made here, the
+## frame given back before it when the build is on a budget). Nothing when the build is a repaint.
+static func _room(t: _Town, room: StringName, f: Transform3D, depth := 0.0) -> void:
+	if t.rooms == null:
+		return
+	t.stage = "room-" + String(room)
+	if t.budget_us > 0:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		t.mark = Time.get_ticks_usec()
+	if not await _pause(t):
+		return
+	KerzentalRooms.put(room, t.rooms, KerzentalRooms.frame(room, f, depth), t.attack)
+	await _pause(t)
 
 ## A build that is no longer wanted: what it made and never added is freed.
 static func _give_up(t: _Town) -> void:
@@ -444,6 +474,8 @@ static func _house(t: _Town, h: Dictionary) -> Dictionary:
 	await TownHouse.house(t.kit, f, size, variety, opts, t.pause)
 	t.stage = "house-shapes-" + str(storeys)
 	_add_solids(t, TownHouse.house_shapes(f, size, variety, opts))
+	if open:
+		await _room(t, &"home", f, d)
 	await _pause(t)
 	_house_bulbs(t, f, size, storeys, bool(h["timber"]), bool(h["eaves"]), bool(h["shop"]), variety, seed, dead)
 	return _piece("house", str(h["id"]), open, x, z, Vector2(w, d) * 0.5, y, foot)
@@ -489,6 +521,7 @@ static func _church(t: _Town, c: Dictionary) -> Dictionary:
 	var variety := _variety(int(c.get("seed", 0)))
 	await TownLandmarks.church(t.kit, f, variety, {}, t.pause)
 	_add_solids(t, TownLandmarks.church_shapes(f, variety, {}))
+	await _room(t, &"church", f)
 	return _piece("church", "church", true, x + mid.x, z + mid.z, half, y, foot)
 
 ## The inn or the Rathaus (both open houses with their own dressing).
@@ -506,12 +539,14 @@ static func _hall(t: _Town, which: String, c: Dictionary) -> Dictionary:
 	if which == "inn":
 		await TownLandmarks.inn(t.kit, f, variety, {}, t.pause)
 		_add_solids(t, TownLandmarks.inn_shapes(f, variety, {}))
+		await _room(t, &"inn", f)
 		var strand := TownLandmarks.inn_bulbs(f)
 		t.bulbs(&"houses", strand, ChristmasLooks.multi(strand.size()), false)
 		_house_bulbs(t, f, size, 3, true, true, false, variety, seed, false)
 	else:
 		t.mast_top = await TownLandmarks.rathaus(t.kit, f, variety, {}, t.pause)
 		_add_solids(t, TownLandmarks.rathaus_shapes(f, variety, {}))
+		await _room(t, &"rathaus", f)
 		_house_bulbs(t, f, size, 3, false, false, false, variety, seed, false)
 	return _piece(which, which, true, x, z, Vector2(size.x, size.z) * 0.5, y, foot)
 
@@ -916,6 +951,8 @@ class _Town:
 	## its frame budget (microseconds, 0 for no limit) and where the frame began,
 	## its generation (a newer build of the node ends this one) and whether it has.
 	var look: Node3D
+	## The four rooms (null on a repaint: the rooms stay).
+	var rooms: Node3D
 	var streets: Node3D
 	var dressing: Node3D
 	var lights: Node3D
