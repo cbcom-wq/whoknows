@@ -115,6 +115,9 @@ var rock_life: RockLifeSource
 var wadoo: WadooSource
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
 var wadoo_state := WadooState.new()
+## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
+## F5 flips it. A new game, or an old save, finds the village under attack.
+var kerzental_state := KerzentalState.new()
 ## The panel you talk to a Wadee in, and who you are talking with: {npc, said}.
 var dialog: DialogPanel
 var _talking := {}
@@ -199,6 +202,7 @@ func _ready() -> void:
 		_starter.launch_blueprint = Ship.launch_of(starter_part)
 		npc_ledger.from_dict(saved.get("npcs", {}))
 		wadoo_state = WadooState.from_dict(saved.get("wadoo", {}))
+		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
 		_starter.launch_blueprint = ShipBlueprint.from_grid(chosen["grid"], chosen["name"])
@@ -913,6 +917,7 @@ func _wire_star_system() -> void:
 func _wire_places() -> void:
 	places = PlaceField.new()
 	places.name = "PlaceField"
+	places.kerzental = kerzental_state
 	$Outside.add_child(places)
 	places.setup(_universe, system, star_system.whereabouts, _starter.item_catalog)
 	# The sea under your feet (a plain Node: nothing for the floating origin).
@@ -1724,6 +1729,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			hop(-1 if key.shift_pressed else 1)
 		KEY_F8:
 			board_nearest()
+		KEY_F5:
+			kerzental_state.set_attack(not kerzental_state.attack)
+			if _saved_tag != null:
+				_saved_tag.say("KERZENTAL: %s" % ("UNDER ATTACK" if kerzental_state.attack else "RESTORED"), 2.0)
 		KEY_F9:
 			_ask_reset()
 
@@ -1962,6 +1971,7 @@ func capture() -> Dictionary:
 		"places": places.to_dict(),
 		"npcs": _capture_npcs(),
 		"wadoo": wadoo_state.to_dict(),
+		"kerzental": kerzental_state.to_dict(),
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},
 	}

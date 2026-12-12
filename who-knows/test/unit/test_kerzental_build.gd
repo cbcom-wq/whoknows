@@ -158,6 +158,8 @@ func test_rebuild_dressing_keeps_the_solids():
 	assert_eq(node.get_node("Shells/Solids"), solids, "the same body")
 	assert_eq(solids.get_child_count(), shapes)
 	assert_eq(node.get_children().filter(func(c: Node) -> bool: return c.name == &"Dressing").size(), 1)
+	assert_eq(node.get_children().filter(func(c: Node) -> bool: return c.name == &"Lights").size(), 1, "one Lights")
+	assert_lte(_lights(node).size(), KerzentalBuild.MAX_LIGHTS, "no lights doubled")
 	assert_lt(_glow_vertices(node), lit, "the windows go dark")
 	assert_eq((node.get_node("Dressing").get_meta(&"barricades", []) as Array).size(), 4)
 

@@ -83,6 +83,9 @@ var _pass_loaded := 0
 ## (_wild_step: 0.6 to 1.6 s of work on WADIS, the final review found, built in
 ## one frame) works BUILD_MS a tick, a piece at a time.
 var _growing: Array[Dictionary] = []
+## What state Kerzental is in (the game's, saved as the part "kerzental"): a town
+## loaded builds in it, and a change repaints a town already standing.
+var kerzental := KerzentalState.new()
 const PALM_BATCH := 2
 const BUILD_MS := 3.0
 ## A wild oasis's green is laid this many ground triangles a piece.
@@ -229,12 +232,14 @@ func _build(place: PlaceDesign, body: SystemBody, node: Node3D) -> void:
 	_build_tracks(place, terrain, layout, node)
 	_build_items(place, terrain, layout, node)
 
-## A town (a layout with `"town": true`: Kerzental, Kindl's village), built whole by
-## KerzentalBuild in its restored state (Task 11 gives it its saved one), then the
-## layout's items.
+## A town (a layout with `"town": true`: Kerzental, Kindl's village), built by
+## KerzentalBuild over the next frames (never more than a few ms of one) in the state
+## `kerzental` has (the saved one; under attack for a new game), and kept in step with
+## it; then the layout's items.
 func _build_town(place: PlaceDesign, terrain: WorldTerrain, layout: Dictionary, node: Node3D) -> void:
 	node.set_meta(&"water_radius", 0.0)
-	KerzentalBuild.build(node, terrain, place, layout, false)
+	KerzentalBuild.follow(node, terrain, place, layout, kerzental)
+	KerzentalBuild.build_async(node, terrain, place, layout, kerzental.attack)
 	_build_items(place, terrain, layout, node)
 
 ## A grove (a place with its own `load_within`): palms and nothing else, standing on

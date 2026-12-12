@@ -83,7 +83,7 @@ const PLANK := Vector3(2.4, 0.22, 0.1)
 ## white walls on a stone plinth under a steep roof heavy with snow, tall lit
 ## windows down both sides; a tower at the front with a clock on each face, a
 ## louvred belfry, a copper onion dome with a gold cross; the double door open.
-static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary) -> void:
+static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary, pause: Callable = Callable()) -> void:
 	var p := TownHouse._Painter.new(kit, variety, bool(TownHouse._Util.opt(opts, "dark", false)), 0.0,
 		KerzentalPalette.SHUTTER[0])
 	var base := _concept(f)
@@ -105,6 +105,8 @@ static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dicti
 		p.box(Vector3(end, nh, t), Vector3(sg * (s * 0.5 + end * 0.5), 0, nl * 0.5 - t * 0.5), white)
 	p.box(Vector3(s - 2.0 * t, nh - 5.0, t), Vector3(0, 5.0, nl * 0.5 - t * 0.5), white)
 	p.box(Vector3(nw - 2.0 * t, SLAB, nl - t), Vector3(0, nh - SLAB, t * 0.5), white)
+	if pause.is_valid() and not await pause.call():
+		return
 	# The stone plinth: a skin proud of the outside, round the nave and the tower.
 	var skin := 0.05
 	p.box(Vector3(skin, PLINTH, nl + 2.0 * skin), Vector3(-nw * 0.5 - skin * 0.5, 0, 0), stone, TownHouse.LEDGE_SNOW)
@@ -114,9 +116,13 @@ static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dicti
 		var end := nw * 0.5 + skin - s * 0.5
 		p.box(Vector3(end, PLINTH, skin), Vector3(sg * (s * 0.5 + end * 0.5), 0, nl * 0.5 + skin * 0.5), stone,
 			TownHouse.LEDGE_SNOW)
+	if pause.is_valid() and not await pause.call():
+		return
 	# The roof: a tiled gable ridge along the nave.
 	var tile := SpacePalette.shade(KerzentalPalette.TILE, int(TownHouse._Util.noise(variety, 3, 1.7) * 3.0) % 3)
 	TownHouse._roof_z(p, nw, -nl * 0.5, nl * 0.5, nh, deg_to_rad(CHURCH_PITCH), white, tile)
+	if pause.is_valid() and not await pause.call():
+		return
 	# Tall lit windows down both sides, in stone surrounds with a snowy sill.
 	for sg in [-1.0, 1.0]:
 		p.cur = base * Transform3D(Basis(Vector3.UP, sg * PI * 0.5), Vector3.ZERO)
@@ -124,6 +130,8 @@ static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dicti
 			p.box(Vector3(1.5, 3.4, 0.08), Vector3(x, 3.0, nw * 0.5 + 0.02), stone)
 			p.glass(1.1, 3.0, x, 3.2, nw * 0.5 + 0.07)
 			p.box(Vector3(1.8, 0.1, 0.3), Vector3(x, 2.95, nw * 0.5 + 0.13), TownHouse._Util.snow())
+	if pause.is_valid() and not await pause.call():
+		return
 	# The tower's walls: the two sides and the front's two ends and lintel, round a
 	# porch open to the nave behind, closed over by a ceiling and the cornice.
 	p.cur = base
@@ -138,8 +146,12 @@ static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dicti
 	p.box(Vector3(doorw, TOWER_TOP - CHURCH_DOOR.y, t), Vector3(0, CHURCH_DOOR.y, tz + s * 0.5 - t * 0.5), white)
 	p.box(Vector3(s - 2.0 * t, SLAB, s - t), Vector3(0, PORCH_CEILING, tz - t * 0.5), white)
 	p.box(Vector3(s + 0.5, 0.45, s + 0.5), Vector3(0, TOWER_TOP, tz), white, TownHouse.LEDGE_SNOW)
+	if pause.is_valid() and not await pause.call():
+		return
 	# The warm window at the nave's far end, seen through the open door.
 	p.glass(3.0, 5.0, 0, 2.0, -nl * 0.5 + t + 0.01)
+	if pause.is_valid() and not await pause.call():
+		return
 	# The tower's faces: front and the two sides, a clock, a louvred belfry and
 	# its snow ledge; the front also the door's stone surround, the two leaves
 	# swung open, and a lit window above.
@@ -154,10 +166,12 @@ static func church(kit: InteriorKit, f: Transform3D, variety: float, opts: Dicti
 		p.box(Vector3(1.3, 0.12, 0.3), Vector3(0, 17.5, z + 0.12), TownHouse._Util.snow())
 		if a == 0.0:
 			_church_door(p, z)
+		if pause.is_valid() and not await pause.call():
+			return
 	# The onion dome and its cross.
 	p.cur = base
 	var foot := Vector3(0, TOWER_TOP + 0.45, tz)
-	_dome(p, foot)
+	await _dome(p, foot, pause)
 	var gold := KerzentalPalette.GOLD
 	p.box(Vector3(0.12, 1.6, 0.12), foot + Vector3(0, 8.2, 0), gold)
 	p.box(Vector3(0.8, 0.12, 0.12), foot + Vector3(0, 9.1, 0), gold)
@@ -207,7 +221,7 @@ static func _church_door(p: TownHouse._Painter, z: float) -> void:
 
 ## The concept's lathe: the dome's profile turned DOME_SIDES round from `foot`, a
 ## face whose normal points more up than DOME_SNOW in snow, the rest copper.
-static func _dome(p: TownHouse._Painter, foot: Vector3) -> void:
+static func _dome(p: TownHouse._Painter, foot: Vector3, pause: Callable = Callable()) -> void:
 	var copper := InteriorKit.solid(KerzentalPalette.COPPER)
 	var snow := InteriorKit.solid(TownHouse._Util.snow())
 	for k in DOME.size() - 1:
@@ -231,6 +245,8 @@ static func _dome(p: TownHouse._Painter, foot: Vector3) -> void:
 				p.kit.tri(InteriorKit.Batch.SOLID, p.cur * pa0, p.cur * pa1, p.cur * pb0, nn, colour)
 			else:
 				p.kit.quad(InteriorKit.Batch.SOLID, p.cur * pa0, p.cur * pa1, p.cur * pb1, p.cur * pb0, nn, colour)
+		if pause.is_valid() and not await pause.call():
+			return
 
 # --- the inn -------------------------------------------------------------------
 
@@ -238,8 +254,8 @@ static func _dome(p: TownHouse._Painter, foot: Vector3) -> void:
 ## `open` onto a lit inside (the villagers' refuge), shuttered; its sign a gold
 ## star hung on an iron arm by the door. Its strand of bulbs over the ground
 ## floor is `inn_bulbs`.
-static func inn(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary) -> void:
-	TownHouse.house(kit, f, INN, variety, _inn_opts(opts))
+static func inn(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary, pause: Callable = Callable()) -> void:
+	await TownHouse.house(kit, f, INN, variety, _inn_opts(opts), pause)
 	var p := TownHouse._Painter.new(kit, variety, false, 0.0, KerzentalPalette.SHUTTER[0])
 	p.cur = _concept(f, INN.z)
 	var iron := KerzentalPalette.DARK
@@ -283,8 +299,10 @@ static func _sign_star(p: TownHouse._Painter, at: Vector3) -> void:
 ## (blue and white), and the lattice mast on its ridge the distress call comes
 ## from. Returns the mast top's position in the space `f` is in, for the
 ## beacon's light.
-static func rathaus(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary) -> Vector3:
-	TownHouse.house(kit, f, RATHAUS, variety, _rathaus_opts(opts))
+static func rathaus(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary, pause: Callable = Callable()) -> Vector3:
+	await TownHouse.house(kit, f, RATHAUS, variety, _rathaus_opts(opts), pause)
+	if pause.is_valid() and not await pause.call():
+		return Vector3.ZERO
 	var w := RATHAUS.x
 	var d := RATHAUS.z
 	var top := RATHAUS.y
@@ -356,8 +374,11 @@ static func barricade_shapes(f: Transform3D, _variety: float, opts: Dictionary) 
 	var span := float(TownHouse._Util.opt(opts, "span", SPAN))
 	var half := span * 0.5 - 0.9
 	var out: Array[CollisionShape3D] = []
-	var left := span * 0.25 - 0.45
-	out.append(_box(f, Vector3(-span * 0.25 - 0.45, 0.9, 0), Vector3(left * 2.0, 1.8, 1.6)))
+	# The planks' reach: the first one's left end to the last one's right end
+	# (the concept's -4.6 to 2.1 on an 8 m way); the cart's side lies inside it.
+	var from := -span * 0.5 + 0.3 - 0.9
+	var to := -span * 0.5 + 0.3 + 1.5 * half + 1.15
+	out.append(_box(f, Vector3((from + to) * 0.5, 0.9, 0), Vector3(to - from, 1.8, 1.6)))
 	out.append(_box(f, Vector3(half - 0.55, 0.7, 0.5), Vector3(1.3, 1.4, 0.9)))
 	return out
 

@@ -293,12 +293,14 @@ static func snowman(kit: InteriorKit, f: Transform3D, broken: bool) -> void:
 ## ring of presents round its foot. Returns `bulbs` bulb points spiralled up it,
 ## hugging its tiers. `down` lays it on its side with nothing lit: no bulbs, a
 ## dark star. A tree with `bulbs` 0 keeps its star dark too.
-static func market_tree(kit: InteriorKit, f: Transform3D, scale: float, bulbs: int, down: bool) -> PackedVector3Array:
+static func market_tree(kit: InteriorKit, f: Transform3D, scale: float, bulbs: int, down: bool, pause: Callable = Callable()) -> PackedVector3Array:
 	var lean := Basis.IDENTITY
 	if down:
 		lean = Basis(Vector3.RIGHT, DOWN_PITCH) * Basis(Vector3.BACK, DOWN_ROLL)
 	var m := f * Transform3D(lean.scaled(Vector3.ONE * scale), Vector3.ZERO)
 	_fir(kit, m)
+	if pause.is_valid() and not await pause.call():
+		return PackedVector3Array()
 	var lit := bulbs > 0 and not down
 	_star(kit, m, lit)
 	var p := _painter(kit, 0.0, false)
@@ -310,6 +312,8 @@ static func market_tree(kit: InteriorKit, f: Transform3D, scale: float, bulbs: i
 		var a := _noise(i, 7.2, 1.0) * TAU
 		var r := _fir_radius(y) * 0.98
 		_ornament(p, Vector3(cos(a) * r, y - 0.12, sin(a) * r), 0.13, gifts[i % 6])
+		if i % 40 == 39 and pause.is_valid() and not await pause.call():
+			return PackedVector3Array()
 	p.cur = f
 	var presents := [KerzentalPalette.SHUTTER[1], KerzentalPalette.GOLD, KerzentalPalette.GARLAND,
 		KerzentalPalette.BULBS[3], TownHouse._Util.white()]

@@ -92,8 +92,10 @@ const CLOCK_SIDES := 16
 # --- a house -------------------------------------------------------------------
 
 ## A house of `size` (width, wall height to the eaves, depth) at `f`. See the
-## header for `opts`.
-static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: float, opts: Dictionary) -> void:
+## header for `opts`. `pause`, when valid, is a coroutine returning bool that is
+## awaited between the house's parts (a frame's budget may end there); false means
+## the build is abandoned. Called without `await` and with no pause it runs whole.
+static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: float, opts: Dictionary, pause: Callable = Callable()) -> void:
 	var pl := _Plan.new(size, variety, opts)
 	var p := _Painter.new(kit, variety, pl.dark, pl.boarded, pl.shutter)
 	var base := _concept(f, pl.d)
@@ -119,8 +121,12 @@ static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: floa
 			_shop_window(p, x, d * 0.5, pl.bay)
 		else:
 			p.window(x, SILL, d * 0.5, pl.shutters, false)
+		if pause.is_valid() and not await pause.call():
+			return
 	if pl.shop:
 		_shop_sign(p, pl)
+	if pause.is_valid() and not await pause.call():
+		return
 	# Upper floors, half-timbered on some houses and jettied out over the street.
 	for fl in range(1, pl.storeys):
 		var y := g + u * (fl - 1)
@@ -133,10 +139,14 @@ static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: floa
 			p.window(wx, y + UPPER_SILL, zf, pl.shutters and not pl.timber, false)
 			if _Util.noise(variety, fl * 17 + i, 2.2) < 0.3:
 				p.star(wx, y + 1.38, zf, _Util.noise(variety, fl + i, 2.3))
+		if pause.is_valid() and not await pause.call():
+			return
 		if pl.timber:
 			_timbers(p, pl, y, zf + 0.05, braced)
 		elif fl == 1:
 			p.box(Vector3(w + 0.04, 0.16, d + 0.04), Vector3(0, y - 0.08, 0), _Util.white())
+		if pause.is_valid() and not await pause.call():
+			return
 	# Windows on the end walls, seen at corners and across the square.
 	var ns := maxi(1, int(floor((d - 1.6) / 2.4)))
 	for sg in [-1.0, 1.0]:
@@ -146,7 +156,11 @@ static func house(kit: InteriorKit, f: Transform3D, size: Vector3, variety: floa
 				var x := -d * 0.5 + (d / ns) * (i + 0.5)
 				var y := SILL if fl == 0 else g + u * (fl - 1) + UPPER_SILL
 				p.window(x, y, w * 0.5, pl.shutters and _Util.noise(variety, fl * 13 + i + (7 if sg > 0 else 0), 4.4) < 0.6, false)
+			if pause.is_valid() and not await pause.call():
+				return
 	p.cur = base
+	if pause.is_valid() and not await pause.call():
+		return
 	if pl.eaves:
 		_eaves_roof(p, pl)
 	else:
@@ -188,7 +202,7 @@ static func door_x(size: Vector3, variety: float) -> float:
 ## passage TOWER_OPENING wide, a cream tower over it to TOWER_TOP with a clock
 ## front and back, a cornice, a tiled pyramid roof heavy with snow, a lantern and
 ## a gold ball. `opts`: `dark` (its windows dark).
-static func gate_tower(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary) -> void:
+static func gate_tower(kit: InteriorKit, f: Transform3D, variety: float, opts: Dictionary, pause: Callable = Callable()) -> void:
 	var p := _Painter.new(kit, variety, bool(_Util.opt(opts, "dark", false)), 0.0, KerzentalPalette.SHUTTER[0])
 	var s := TOWER
 	var op := TOWER_OPENING
@@ -205,6 +219,8 @@ static func gate_tower(kit: InteriorKit, f: Transform3D, variety: float, opts: D
 	for sg in [-1.0, 1.0]:
 		p.torus(InteriorKit.at(Vector3(0, spring, sg * (s * 0.5 + 0.04))), op * 0.5 + 0.14, 0.16, 4, 12, PI,
 			KerzentalPalette.PLASTER[0])
+	if pause.is_valid() and not await pause.call():
+		return
 	p.box(Vector3(s + 0.5, 0.45, s + 0.5), Vector3(0, top, 0), _Util.white(), LEDGE_SNOW)
 	p.pyramid(Vector3(0, top + 0.45, 0), (s + 0.7) * 0.5, 7.0, tile, ROOF_SNOW)
 	p.box(Vector3(1.1, 1.3, 1.1), Vector3(0, top + 6.2, 0), _Util.white())
@@ -224,6 +240,8 @@ static func gate_tower(kit: InteriorKit, f: Transform3D, variety: float, opts: D
 		for x in [-1.5, 1.5]:
 			p.window(x, 7.6, z, false, true)
 		p.window(0, top + 6.45, 0.55, false, true)
+		if pause.is_valid() and not await pause.call():
+			return
 	p.cur = base
 
 ## gate_tower's solids: two piers, the tower over the passage from the arch's

@@ -91,6 +91,12 @@ const GLASS_ENERGY := 1.5
 const SAG := Vector2(0.05, 0.3)
 ## Whether the shells' look casts the sun's shadows.
 const SHELL_SHADOWS := true
+## A frame's share of a build (async), microseconds; and how many buildings share a
+## kit before it is committed (a commit is one piece of work that cannot be split).
+const BUDGET_US := 3000
+const LOOK_CHUNK := 3
+## A kind's bulbs go into MultiMeshes of at most this many (one is a piece of work).
+const BULB_CHUNK := 500
 
 # --- the concept's hash -------------------------------------------------------
 
@@ -122,47 +128,120 @@ static func beacon_lit(ms: int) -> bool:
 # --- building -----------------------------------------------------------------
 
 ## Builds the whole town into `node` (in the place's frame), in the state `attack`,
-## replacing any town already there.
+## replacing any town already there, in one go (tests, tools). `build_async` is the
+## same work spread over frames for the game.
 static func build(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, attack: bool) -> void:
-	for n in ["Shells", "Dressing", "Lights", "Beacon"]:
-		_drop(node, n)
-	var t := _Town.new(node, terrain, place, layout, attack)
-	var shells := Node3D.new()
-	shells.name = "Shells"
-	node.add_child(shells)
-	var solids := StaticBody3D.new()
-	solids.name = "Solids"
-	solids.collision_layer = BodyProxy.LAYER
-	solids.collision_mask = 0
-	shells.add_child(solids)
-	t.solids = solids
-	_look(t, shells)
-	_streets(t, shells)
-	_dressing(t, node)
-	_lights(t, node)
-	var beacon := Blinker.new()
-	beacon.name = "Beacon"
-	beacon.position = t.mast_top
-	beacon.mesh = _beacon_mesh()
-	beacon.layers = OasisLooks.WORLD_LAYER
-	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(beacon)
+	_run(node, terrain, place, layout, attack, true, 0)
 
 ## Re-paints the town in the state `attack`: its dressing, its lights and its
 ## shells' look (a house's windows go dark in its shell); the solids stay.
 static func rebuild_dressing(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, attack: bool) -> void:
+	_run(node, terrain, place, layout, attack, false, 0)
+
+## `build`, a little each frame (BUDGET_US a frame, plus the one piece it is in);
+## the new town stands in place of the old, whole, at the end. A call made while
+## another is running for the same node wins, and the older one gives up.
+static func build_async(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, attack: bool) -> void:
+	await _run(node, terrain, place, layout, attack, true, BUDGET_US)
+
+## `rebuild_dressing`, a little each frame, the new paint swapped in at the end.
+static func rebuild_dressing_async(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, attack: bool) -> void:
+	await _run(node, terrain, place, layout, attack, false, BUDGET_US)
+
+## A build or repaint of `node` is still going (build_async, rebuild_dressing_async).
+static func busy(node: Node3D) -> bool:
+	return is_instance_valid(node) and int(node.get_meta(&"kerzental_busy", 0)) > 0
+
+## Keeps `node`'s town in the state `state` (a KerzentalState): its `changed` repaints
+## the dressing over the next frames. Ends with the node.
+static func follow(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, state: KerzentalState) -> void:
+	var repaint := func() -> void:
+		rebuild_dressing_async(node, terrain, place, layout, state.attack)
+	state.changed.connect(repaint)
+	node.tree_exiting.connect(func() -> void:
+		if state.changed.is_connected(repaint):
+			state.changed.disconnect(repaint))
+
+static func _run(node: Node3D, terrain: WorldTerrain, place: PlaceDesign, layout: Dictionary, attack: bool,
+		whole: bool, budget_us: int) -> void:
+	var gen := int(node.get_meta(&"kerzental_gen", 0)) + 1
+	node.set_meta(&"kerzental_gen", gen)
+	node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 0)) + 1)
+	var t := _Town.new(node, terrain, place, layout, attack)
+	t.budget_us = budget_us
+	t.gen = gen
+	t.mark = Time.get_ticks_usec()
 	var shells: Node3D = node.get_node_or_null("Shells")
 	if shells == null:
-		build(node, terrain, place, layout, attack)
+		whole = true
+	if whole:
+		shells = Node3D.new()
+		shells.name = "Shells"
+		t.pending.append(shells)
+		var solids := StaticBody3D.new()
+		solids.name = "Solids"
+		solids.collision_layer = BodyProxy.LAYER
+		solids.collision_mask = 0
+		shells.add_child(solids)
+		t.solids = solids
+	t.stage = "look"
+	await _look(t)
+	t.stage = "streets"
+	if not t.dead and whole:
+		await _streets(t)
+	t.stage = "dressing"
+	if not t.dead:
+		await _dressing(t)
+	if not t.dead:
+		_lights(t)
+	t.pause = Callable()
+	if t.dead:
+		for n in t.pending:
+			if is_instance_valid(n):
+				n.free()
+		if is_instance_valid(node):
+			node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 1)) - 1)
 		return
+	# All of it is made: it goes in at once, in place of the old.
+	if whole:
+		for n in ["Shells", "Dressing", "Lights", "Beacon"]:
+			_drop(node, n)
+		node.add_child(shells)
+	else:
+		_drop(shells, "Look")
+	shells.add_child(t.look)
+	if whole:
+		shells.add_child(t.streets)
+	shells.set_meta(&"pieces", t.pieces)
 	for n in ["Dressing", "Lights"]:
 		_drop(node, n)
-	_drop(shells, "Look")
-	var t := _Town.new(node, terrain, place, layout, attack)
-	t.solids = null
-	_look(t, shells)
-	_dressing(t, node)
-	_lights(t, node)
+	node.add_child(t.dressing)
+	node.add_child(t.lights)
+	if whole:
+		var beacon := Blinker.new()
+		beacon.name = "Beacon"
+		beacon.position = t.mast_top
+		beacon.mesh = _beacon_mesh()
+		beacon.layers = OasisLooks.WORLD_LAYER
+		beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(beacon)
+	node.set_meta(&"kerzental_worst_us", t.worst_us)
+	node.set_meta(&"kerzental_worst_stage", t.worst_stage)
+	node.set_meta(&"kerzental_busy", int(node.get_meta(&"kerzental_busy", 1)) - 1)
+
+## Gives the frame back when this one has used its budget; false if the build is
+## no longer wanted (the node freed, or a newer build of it started).
+static func _pause(t: _Town) -> bool:
+	var spent := Time.get_ticks_usec() - t.mark
+	if spent > t.worst_us:
+		t.worst_us = spent
+		t.worst_stage = t.stage
+	if t.budget_us > 0 and spent >= t.budget_us:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		t.mark = Time.get_ticks_usec()
+	if not is_instance_valid(t.node) or int(t.node.get_meta(&"kerzental_gen", 0)) != t.gen:
+		t.dead = true
+	return not t.dead
 
 static func _drop(parent: Node, child_name: String) -> void:
 	var old := parent.get_node_or_null(child_name)
@@ -170,31 +249,55 @@ static func _drop(parent: Node, child_name: String) -> void:
 		parent.remove_child(old)
 		old.queue_free()
 
-## Every building into one kit, `Shells/Look`; their solids onto `t.solids` (when
-## it is set); each building's piece record into `Shells`'s meta `pieces`.
-static func _look(t: _Town, shells: Node3D) -> void:
-	var holder := Node3D.new()
-	holder.name = "Look"
-	shells.add_child(holder)
-	var kit := OasisLooks.kit_under(holder)
-	t.kit = kit
-	var pieces := []
+## Every building into `t.look` (detached, in kits of LOOK_CHUNK buildings each);
+## their solids onto `t.solids` (when it is set); each building's piece record into
+## `t.pieces`.
+static func _look(t: _Town) -> void:
+	t.look = Node3D.new()
+	t.look.name = "Look"
+	t.pending.append(t.look)
+	var jobs := []
 	for h: Dictionary in _houses(t.layout):
-		pieces.append(_house(t, h))
+		jobs.append(["house", h])
 	var church: Dictionary = t.layout.get("church", {})
 	if not church.is_empty():
-		pieces.append(_church(t, church))
+		jobs.append(["church", church])
 	for which in ["inn", "rathaus"]:
 		var d: Dictionary = t.layout.get(which, {})
 		if not d.is_empty():
-			pieces.append(_hall(t, which, d))
+			jobs.append([which, d])
 	var gates: Array = t.layout.get("gates", [])
 	for i in gates.size():
-		pieces.append(_gate(t, gates[i], i))
-	for mi in kit.commit():
+		jobs.append(["gate", [gates[i], i]])
+	var in_kit := 0
+	for j in jobs.size():
+		if in_kit == 0:
+			var chunk := Node3D.new()
+			chunk.name = "Chunk%d" % t.look.get_child_count()
+			t.look.add_child(chunk)
+			t.kit = OasisLooks.kit_under(chunk)
+		t.stage = "look-" + str(jobs[j][0])
+		match jobs[j][0]:
+			"house":
+				t.pieces.append(await _house(t, jobs[j][1]))
+			"church":
+				t.pieces.append(await _church(t, jobs[j][1]))
+			"gate":
+				t.pieces.append(await _gate(t, jobs[j][1][0], jobs[j][1][1]))
+			_:
+				t.pieces.append(await _hall(t, jobs[j][0], jobs[j][1]))
+		in_kit += 1
+		if in_kit == LOOK_CHUNK or j == jobs.size() - 1 or jobs[j][0] != "house":
+			t.stage = "look-commit"
+			_commit_look(t)
+			in_kit = 0
+		if not await _pause(t):
+			return
+
+static func _commit_look(t: _Town) -> void:
+	for mi in t.kit.commit():
 		if SHELL_SHADOWS and mi.name == InteriorKit.BATCH_NAMES[InteriorKit.Batch.SOLID]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	shells.set_meta(&"pieces", pieces)
 
 ## Every house of the layout: the rows' (the concept's row()) and the one-offs,
 ## each {id, x, z (the concept's centre: the engine frame's), Y (the concept's
@@ -306,6 +409,7 @@ static func _house(t: _Town, h: Dictionary) -> Dictionary:
 	var variety := _variety(seed)
 	var size := Vector3(w, TownHouse.GROUND + TownHouse.UPPER * (storeys - 1), d)
 	var foot := _foot(t, x, z, Vector2(w, d) * 0.5, y)
+	await _pause(t)
 	var f := _front(x, foot, z, y, d)
 	var dark := t.attack and not open and concept_hash(seed, 41) < DARK_HOUSE
 	var dead := t.attack and (dark or concept_hash(seed, 42) < DEAD_HOUSE_BULBS)
@@ -318,8 +422,11 @@ static func _house(t: _Town, h: Dictionary) -> Dictionary:
 	var opts := {&"storeys": storeys, &"timber": h["timber"], &"shop": h["shop"],
 		&"plaster": KerzentalPalette.PLASTER[int(h["plaster"])], &"open": open, &"dark": dark,
 		&"boarded": BOARDED if dark else 0.0, &"door_marks": marks, &"eaves": h["eaves"], &"shutters": h["shutters"]}
-	TownHouse.house(t.kit, f, size, variety, opts)
+	t.stage = "house-body"
+	await TownHouse.house(t.kit, f, size, variety, opts, t.pause)
+	t.stage = "house-shapes-" + str(storeys)
 	_add_solids(t, TownHouse.house_shapes(f, size, variety, opts))
+	await _pause(t)
 	_house_bulbs(t, f, size, storeys, bool(h["timber"]), bool(h["eaves"]), bool(h["shop"]), variety, seed, dead)
 	return _piece("house", str(h["id"]), open, x, z, Vector2(w, d) * 0.5, y, foot)
 
@@ -359,9 +466,10 @@ static func _church(t: _Town, c: Dictionary) -> Dictionary:
 	var half := Vector2(TownLandmarks.NAVE.x * 0.5, (front + back) * 0.5)
 	var mid := Basis(Vector3.UP, y) * Vector3(0, 0, (front - back) * 0.5)
 	var foot := _foot(t, x + mid.x, z + mid.z, half, y)
+	await _pause(t)
 	var f := _front(x, foot, z, y, front * 2.0)
 	var variety := _variety(int(c.get("seed", 0)))
-	TownLandmarks.church(t.kit, f, variety, {})
+	await TownLandmarks.church(t.kit, f, variety, {}, t.pause)
 	_add_solids(t, TownLandmarks.church_shapes(f, variety, {}))
 	return _piece("church", "church", true, x + mid.x, z + mid.z, half, y, foot)
 
@@ -375,15 +483,16 @@ static func _hall(t: _Town, which: String, c: Dictionary) -> Dictionary:
 	var seed := int(c.get("seed", 0))
 	var variety := _variety(seed)
 	var foot := _foot(t, x, z, Vector2(size.x, size.z) * 0.5, y)
+	await _pause(t)
 	var f := _front(x, foot, z, y, size.z)
 	if which == "inn":
-		TownLandmarks.inn(t.kit, f, variety, {})
+		await TownLandmarks.inn(t.kit, f, variety, {}, t.pause)
 		_add_solids(t, TownLandmarks.inn_shapes(f, variety, {}))
 		var strand := TownLandmarks.inn_bulbs(f)
 		t.bulbs(&"houses", strand, ChristmasLooks.multi(strand.size()), false)
 		_house_bulbs(t, f, size, 3, true, true, false, variety, seed, false)
 	else:
-		t.mast_top = TownLandmarks.rathaus(t.kit, f, variety, {})
+		t.mast_top = await TownLandmarks.rathaus(t.kit, f, variety, {}, t.pause)
 		_add_solids(t, TownLandmarks.rathaus_shapes(f, variety, {}))
 		_house_bulbs(t, f, size, 3, false, false, false, variety, seed, false)
 	return _piece(which, which, true, x, z, Vector2(size.x, size.z) * 0.5, y, foot)
@@ -396,18 +505,20 @@ static func _gate(t: _Town, g: Dictionary, i: int) -> Dictionary:
 	var y := _yaw(float(g.get("faces", 180.0)))
 	var s := TownHouse.TOWER
 	var foot := _foot(t, x, z, Vector2(s, s) * 0.5, y)
+	await _pause(t)
 	var f := _front(x, foot, z, y, s)
 	var variety := _variety(int(g.get("seed", i)))
-	TownHouse.gate_tower(t.kit, f, variety, {})
+	await TownHouse.gate_tower(t.kit, f, variety, {}, t.pause)
 	_add_solids(t, TownHouse.gate_tower_shapes(f, variety, {}))
 	return _piece("gate", "gate_%d" % i, false, x, z, Vector2(s, s) * 0.5, y, foot)
 
 ## The cobbled streets (the concept's buildStreets): a strip of faces on the ground
 ## each, cobbles down the middle, trodden snow along the edges; `Shells/Streets`.
-static func _streets(t: _Town, shells: Node3D) -> void:
+static func _streets(t: _Town) -> void:
 	var holder := Node3D.new()
 	holder.name = "Streets"
-	shells.add_child(holder)
+	t.pending.append(holder)
+	t.streets = holder
 	var kit := OasisLooks.kit_under(holder)
 	var snow: Color = SpacePalette.WORLDS[SpacePalette.SNOW_PALETTE][&"track"]
 	var streets: Array = t.layout.get("streets", [])
@@ -425,6 +536,8 @@ static func _streets(t: _Town, shells: Node3D) -> void:
 		var lift := STREET_LIFT + si * STREET_STEP
 		var grid: Array[PackedVector3Array] = []
 		for i in nl + 1:
+			if not await _pause(t):
+				return
 			var line := PackedVector3Array()
 			for j in na + 1:
 				var p := a + along * (length * i / nl) + across * ((float(j) / na - 0.5) * width)
@@ -445,6 +558,8 @@ static func _streets(t: _Town, shells: Node3D) -> void:
 					n = -n
 				kit.tri(InteriorKit.Batch.SOLID, p00, p10, p11, n, InteriorKit.solid(colour))
 				kit.tri(InteriorKit.Batch.SOLID, p00, p11, p01, n, InteriorKit.solid(colour))
+			if not await _pause(t):
+				return
 	kit.commit()
 
 # --- the dressing -------------------------------------------------------------
@@ -452,10 +567,11 @@ static func _streets(t: _Town, shells: Node3D) -> void:
 ## Everything the state changes, into `Dressing`: one kit for its solids, one
 ## MultiMesh of bulbs a kind, one StaticBody3D for its solids. Its meta:
 ## `barricades` (their ids), `tree_down`, `track_posts`, `track_lanterns`.
-static func _dressing(t: _Town, node: Node3D) -> void:
+static func _dressing(t: _Town) -> void:
 	var holder := Node3D.new()
 	holder.name = "Dressing"
-	node.add_child(holder)
+	t.pending.append(holder)
+	t.dressing = holder
 	var kit := OasisLooks.kit_under(holder)
 	t.kit = kit
 	var solids := StaticBody3D.new()
@@ -464,10 +580,23 @@ static func _dressing(t: _Town, node: Node3D) -> void:
 	solids.collision_mask = 0
 	holder.add_child(solids)
 	t.solids = solids
-	_market(t, holder)
-	_lanterns(t)
-	_strands(t)
-	_arches(t)
+	t.stage = "market"
+	await _market(t, holder)
+	t.stage = "lanterns"
+	if t.dead:
+		return
+	await _lanterns(t)
+	if t.dead:
+		return
+	t.stage = "strands"
+	await _strands(t)
+	t.stage = "arches"
+	if t.dead:
+		return
+	await _arches(t)
+	if t.dead:
+		return
+	t.stage = "barricades"
 	var barricades := []
 	if t.attack:
 		var list: Array = t.layout.get("barricades", [])
@@ -480,19 +609,32 @@ static func _dressing(t: _Town, node: Node3D) -> void:
 			TownLandmarks.barricade(kit, f, 0.17 + 0.29 * i, opts)
 			_add_solids(t, TownLandmarks.barricade_shapes(f, 0.17 + 0.29 * i, opts))
 			barricades.append("barricade_%d" % i)
+			if not await _pause(t):
+				return
 		var trails: Array = t.layout.get("hoof_trails", [])
 		for k in trails.size():
-			_hoof_trail(t, trails[k], k + 1)
+			await _hoof_trail(t, trails[k], k + 1)
+			if t.dead:
+				return
 	holder.set_meta(&"barricades", barricades)
-	_track(t, holder)
+	t.stage = "track"
+	await _track(t, holder)
+	t.stage = "commit"
+	if t.dead:
+		return
 	kit.commit()
+	t.stage = "bulbs"
 	for kind: StringName in t.points:
-		if (t.points[kind] as PackedVector3Array).is_empty():
-			continue
-		var mm := ChristmasLooks.bulbs(t.points[kind], t.colours[kind])
-		mm.name = "Bulbs_%s" % kind
-		mm.layers = OasisLooks.WORLD_LAYER
-		holder.add_child(mm)
+		var pts: PackedVector3Array = t.points[kind]
+		var cols: PackedColorArray = t.colours[kind]
+		for from in range(0, pts.size(), BULB_CHUNK):
+			if not await _pause(t):
+				return
+			var to := mini(from + BULB_CHUNK, pts.size())
+			var mm := ChristmasLooks.bulbs(pts.slice(from, to), cols.slice(from, to))
+			mm.name = "Bulbs_%s" % kind if from == 0 else "Bulbs_%s_%d" % [kind, from / BULB_CHUNK]
+			mm.layers = OasisLooks.WORLD_LAYER
+			holder.add_child(mm)
 
 ## The market: the big tree with stalls round it, the small tree and the snowman.
 static func _market(t: _Town, holder: Node3D) -> void:
@@ -503,7 +645,7 @@ static func _market(t: _Town, holder: Node3D) -> void:
 		var scale := float(tree.get("scale", 1.75))
 		down = t.attack
 		var f := Transform3D(Basis.IDENTITY, t.ground.call(float(at[0]), float(at[1])))
-		var pts := ChristmasLooks.market_tree(t.kit, f, scale, int(tree.get("bulbs", 420)), down)
+		var pts := await ChristmasLooks.market_tree(t.kit, f, scale, int(tree.get("bulbs", 420)), down, t.pause)
 		t.bulbs(&"tree", pts, ChristmasLooks.multi(pts.size()), false)
 		_box_solid(t, f, Vector3(0, 1.5, 0), Vector3(1.2, 3.0, 1.2) * scale if not down else Vector3.ZERO)
 	holder.set_meta(&"tree_down", down)
@@ -513,7 +655,7 @@ static func _market(t: _Town, holder: Node3D) -> void:
 		var scale := float(small.get("scale", 0.75))
 		var dark := t.attack and concept_hash(float(at[0]), -float(at[1]), 55) < DARK_TREE
 		var f := Transform3D(Basis.IDENTITY, t.ground.call(float(at[0]), float(at[1])))
-		var pts := ChristmasLooks.market_tree(t.kit, f, scale, 0 if dark else int(small.get("bulbs", 90)), false)
+		var pts := await ChristmasLooks.market_tree(t.kit, f, scale, 0 if dark else int(small.get("bulbs", 90)), false, t.pause)
 		t.bulbs(&"tree", pts, ChristmasLooks.multi(pts.size()), false)
 		_box_solid(t, f, Vector3(0, 1.0, 0), Vector3(1.2, 2.0, 1.2) * scale)
 	var stalls: Array = t.layout.get("stalls", [])
@@ -526,6 +668,8 @@ static func _market(t: _Town, holder: Node3D) -> void:
 		var pts := ChristmasLooks.stall(t.kit, f, _variety(seed + 11), smashed)
 		t.bulbs(&"stalls", pts, ChristmasLooks.multi(pts.size(), seed), false)
 		_box_solid(t, f, Vector3(0, 0.5, 0), Vector3(3.2, 1.0, 2.0))
+		if not await _pause(t):
+			return
 	var sm: Dictionary = t.layout.get("snowman", {})
 	if not sm.is_empty():
 		var at: Array = sm["at"]
@@ -547,6 +691,8 @@ static func _box_solid(t: _Town, f: Transform3D, at: Vector3, size: Vector3) -> 
 ## The street lanterns, lit (glass and a spiral of bulbs) or, under attack, some dark.
 static func _lanterns(t: _Town) -> void:
 	for at: Array in t.layout.get("lanterns", []):
+		if not await _pause(t):
+			return
 		var e := float(at[0])
 		var n := float(at[1])
 		var lit := not (t.attack and concept_hash(e, -n, 54) < DARK_LANTERN)
@@ -558,6 +704,8 @@ static func _lanterns(t: _Town) -> void:
 ## Strings of lights across the streets and from the tree's top over the square.
 static func _strands(t: _Town) -> void:
 	for s: Array in t.layout.get("strands", []):
+		if not await _pause(t):
+			return
 		var a: Vector3 = t.ground.call(float(s[0]), float(s[1])) + Vector3(0, float(s[2]), 0)
 		var b: Vector3 = t.ground.call(float(s[3]), float(s[4])) + Vector3(0, float(s[5]), 0)
 		var dead := t.attack and concept_hash(float(s[0]) * 7.0 - float(s[1]), float(s[3]) * 3.0 - float(s[4]), 56) < DEAD_STRAND
@@ -568,6 +716,8 @@ static func _strands(t: _Town) -> void:
 static func _arches(t: _Town) -> void:
 	var iron := InteriorKit.solid(KerzentalPalette.DARK)
 	for a: Dictionary in t.layout.get("arches", []):
+		if not await _pause(t):
+			return
 		var at: Array = a["at"]
 		var e := float(at[0])
 		var n := float(at[1])
@@ -588,6 +738,8 @@ static func _arches(t: _Town) -> void:
 ## keeps to the ground.
 static func _hoof_trail(t: _Town, points: Array, seed: int) -> void:
 	for i in points.size() - 1:
+		if not await _pause(t):
+			return
 		var a := Vector2(float(points[i][0]), float(points[i][1]))
 		var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
 		var pieces := maxi(1, ceili(a.distance_to(b) / 4.6))
@@ -596,6 +748,8 @@ static func _hoof_trail(t: _Town, points: Array, seed: int) -> void:
 			var q: Vector2 = a.lerp(b, float(k + 1) / pieces)
 			ChristmasLooks.hoof_trail(t.kit, t.ground.call(p.x, p.y), t.ground.call(q.x, q.y),
 				fposmod(seed * 0.37 + i * 0.11 + k * 0.053, 1.0))
+			if not await _pause(t):
+				return
 
 ## The forest track's old posts (every `posts` m from POST_FROM, either side in
 ## turn), a lantern on each for its first `lanterns_for` m, lit when restored (and
@@ -617,6 +771,8 @@ static func _track(t: _Town, holder: Node3D) -> void:
 		var s := POST_FROM
 		var i := 0
 		while s < length:
+			if not await _pause(t):
+				return
 			var p := Vector2(float(from[0]), float(from[1])) + along * s + across * (POST_SIDE if i % 2 == 1 else -POST_SIDE)
 			var turn := -b + (concept_hash(i, 64) - 0.5) * 0.3
 			var f := Transform3D(Basis(Vector3.UP, turn), t.ground.call(p.x, p.y))
@@ -642,10 +798,11 @@ static func _track(t: _Town, holder: Node3D) -> void:
 
 ## The layout's real lights (the first MAX_LIGHTS), into `Lights`; under attack about
 ## half the warm ones and nine in ten of the coloured are not made.
-static func _lights(t: _Town, node: Node3D) -> void:
+static func _lights(t: _Town) -> void:
 	var holder := Node3D.new()
 	holder.name = "Lights"
-	node.add_child(holder)
+	t.pending.append(holder)
+	t.lights = holder
 	var list: Array = t.layout.get("lights", [])
 	for i in mini(list.size(), MAX_LIGHTS):
 		var l: Dictionary = list[i]
@@ -716,6 +873,23 @@ class _Town:
 	var colours := {}
 	var mast_top := Vector3.ZERO
 	var _counted := 0
+	## The build in progress: the pieces made so far, detached until all stand,
+	## its frame budget (microseconds, 0 for no limit) and where the frame began,
+	## its generation (a newer build of the node ends this one) and whether it has.
+	var look: Node3D
+	var streets: Node3D
+	var dressing: Node3D
+	var lights: Node3D
+	var pieces := []
+	var pending: Array[Node] = []
+	var budget_us := 0
+	var mark := 0
+	var gen := 0
+	var dead := false
+	var worst_us := 0
+	var pause: Callable
+	var stage := ""
+	var worst_stage := ""
 
 	func _init(n: Node3D, t: WorldTerrain, p: PlaceDesign, l: Dictionary, a: bool) -> void:
 		node = n
@@ -724,6 +898,8 @@ class _Town:
 		layout = l
 		attack = a
 		ground = PlaceField.ground_fn(p, t)
+		pause = func() -> bool:
+			return await KerzentalBuild._pause(self)
 
 	## Bulbs of `kind` at `pts` in `cols`; none when `dead`, and under attack about
 	## one in five out anyway (the concept's bulb()).
@@ -731,6 +907,8 @@ class _Town:
 		# Packed arrays are copied on write: take them out, add to them, put them back.
 		var p: PackedVector3Array = points.get(kind, PackedVector3Array())
 		var c: PackedColorArray = colours.get(kind, PackedColorArray())
+		points.erase(kind)
+		colours.erase(kind)
 		for i in pts.size():
 			_counted += 1
 			if dead:

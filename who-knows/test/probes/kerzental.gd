@@ -10,9 +10,8 @@ extends "res://test/probes/kindl_render.gd"
 #
 # Each spot is a PNG <out>/<name>.png (or `shot=` for a single spot), and a frame rate over
 # FPS_SECONDS at it. `sweep` runs every spot in SPOTS in turn and prints the table. `state=` is
-# which state the village is in (restored, the default, or attack): PlaceField builds it restored, and
-# for attack the probe re-paints it with KerzentalBuild.rebuild_dressing each time the place is built
-# (Task 11 replaces this with the saved KerzentalState). Each spot also prints the frame's draw calls and
+# which state the village is in (restored, the default here, or attack): the probe sets the scene's
+# KerzentalState before the place loads, and PlaceField builds the town in it. Each spot also prints the frame's draw calls and
 # primitives, and the town's own triangles are counted once. Spots, in the place's frame (east, north in metres; the concept's (x, z) is
 # east = x, north = -z), the eye 1.6 m over the ground unless the spot says:
 #
@@ -96,6 +95,7 @@ func _run() -> void:
 		print("kerzental  no place kerzental on Kindl")
 		quit(1)
 		return
+	(_scene.get("kerzental_state") as KerzentalState).set_attack(_state == "attack")
 	if not await _to_the_planet():
 		quit(1)
 		return
@@ -122,16 +122,24 @@ func _run() -> void:
 
 # --- the state and the town's numbers --------------------------------------------
 
-## The place was built (restored, by PlaceField): under `state=attack` it is re-painted
-## under attack; the town's triangles are counted the first time.
+## The place was built: the town stands over the next frames; each frame's time while it does is
+## watched (the worst is printed), then the town's triangles are counted the first time. The state is
+## the scene's (set before the place loads, from `state=`).
 func _on_built(id: StringName, node: Node3D) -> void:
 	if id != &"kerzental":
 		return
-	var places: PlaceField = _scene.get("places")
-	if _state == "attack":
-		var t0 := Time.get_ticks_usec()
-		KerzentalBuild.rebuild_dressing(node, places.terrain_of_place(id), _kz, _kz.layout(), true)
-		print("kerzental  re-painted under attack in %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	var times: Array[float] = []
+	var last := Time.get_ticks_usec()
+	while KerzentalBuild.busy(node):
+		await _frames(1)
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		last = now
+	times.sort()
+	print("kerzental  built in %d frames; frame times while it did: median %.1f ms, 95th %.1f, worst %.1f (the build's own worst slice %.1f ms in %s) (state %s)" % [
+		times.size(), times[times.size() / 2] if not times.is_empty() else 0.0,
+		times[int(times.size() * 0.95)] if not times.is_empty() else 0.0, times.back() if not times.is_empty() else 0.0,
+		float(node.get_meta(&"kerzental_worst_us", 0)) / 1000.0, node.get_meta(&"kerzental_worst_stage", ""), _state])
 	if not _counted:
 		_counted = true
 		_census(node)
@@ -182,6 +190,14 @@ func _sun_bearing_in_place() -> float:
 	var s := _flat_to(up, _to_star())
 	return fposmod(rad_to_deg(atan2(s.dot(east), s.dot(north))), 360.0)
 
+## Waits for the town to stand (it builds over frames once the place loads), at most 60 s.
+func _town_stands() -> void:
+	var places: PlaceField = _scene.get("places")
+	var n := 0
+	while n < 3600 and (places.loaded(&"kerzental") == null or not _counted):
+		await _frames(1)
+		n += 1
+
 func _visit(spot: String) -> void:
 	print("kerzental  --- %s" % spot)
 	if TOWN_SPOTS.has(spot):
@@ -211,6 +227,7 @@ func _stand(view: String, from: Vector3, to: Vector3, pitch: float, fov: float, 
 	var fwd := _flat_to(from, to)
 	var back := _step(from, -fwd, 60.0)
 	await _hold_at(back if height < 10.0 else from, 3.0 if height < 10.0 else height, fwd)
+	await _town_stands()
 	await _seconds(1.5)
 	var at := _centre() + from * (_ground_r(from) + height)
 	var look := fwd.rotated(fwd.cross(from).normalized(), deg_to_rad(pitch))

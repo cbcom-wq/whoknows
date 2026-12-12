@@ -147,11 +147,11 @@ func test_a_taller_market_tree_scales():
 	assert_almost_eq(_max_y(_batch(InteriorKit.Batch.SOLID)[0]), 14.4, 0.8)
 
 func test_a_fallen_tree_has_no_bulbs():
-	var up := ChristmasLooks.market_tree(_kit, _frame(), 1.0, 40, false)
+	var up := await ChristmasLooks.market_tree(_kit, _frame(), 1.0, 40, false)
 	assert_eq(up.size(), 40, "a standing tree carries its bulbs")
 	var kit2 := InteriorKit.new(_root)
 	kit2.keep_arrays = true
-	var down := ChristmasLooks.market_tree(kit2, _frame(), 1.0, 40, true)
+	var down := await ChristmasLooks.market_tree(kit2, _frame(), 1.0, 40, true)
 	assert_eq(down.size(), 0, "a fallen tree carries none")
 	kit2.commit()
 	assert_false(kit2.arrays.has(InteriorKit.Batch.GLOW), "and its star is dark")
@@ -164,7 +164,7 @@ func test_a_fallen_tree_has_no_bulbs():
 	assert_lt(top - lowest, 8.0, "lying on its side it is lower than standing")
 
 func test_bulbs_of_a_standing_tree_hug_the_fir():
-	var pts := ChristmasLooks.market_tree(_kit, Transform3D.IDENTITY, 1.0, 30, false)
+	var pts := await ChristmasLooks.market_tree(_kit, Transform3D.IDENTITY, 1.0, 30, false)
 	for p in pts:
 		assert_gt(p.y, 1.0)
 		assert_lt(p.y, 9.0)
@@ -219,7 +219,7 @@ func test_the_roofline_and_arch_give_bulb_points():
 
 func test_the_rathaus_gives_its_mast_top():
 	var f := _frame()
-	var top := TownLandmarks.rathaus(_kit, f, 0.9, {})
+	var top := await TownLandmarks.rathaus(_kit, f, 0.9, {})
 	var local := f.affine_inverse() * top
 	assert_gt(local.y, 12.0, "the mast stands over the ridge")
 	assert_lt(local.y, 24.0)
@@ -245,8 +245,12 @@ func test_a_barricade_leaves_a_gap():
 	await wait_physics_frames(2)
 	var blocked := _ray(Vector3(-2.5, 0.8, -3.0), Vector3(-2.5, 0.8, 3.0))
 	assert_false(blocked.is_empty(), "the left is blocked")
-	var gap := _ray(Vector3(0.5, 0.8, -3.0), Vector3(0.5, 0.8, 3.0))
-	assert_true(gap.is_empty(), "there is a gap to squeeze through")
+	var planks := _ray(Vector3(1.9, 0.8, -3.0), Vector3(1.9, 0.8, 3.0))
+	assert_false(planks.is_empty(), "the planks' far end (to x 2.1) is blocked too")
+	var far := _ray(Vector3(-4.4, 0.8, -3.0), Vector3(-4.4, 0.8, 3.0))
+	assert_false(far.is_empty(), "so is their near end (from x -4.6)")
+	var gap := _ray(Vector3(3.6, 0.8, -3.0), Vector3(3.6, 0.8, 3.0))
+	assert_true(gap.is_empty(), "there is a gap to squeeze through, past the crates")
 
 func _build_everything() -> void:
 	var f := _frame()
