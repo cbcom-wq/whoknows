@@ -47,7 +47,11 @@ func edge() -> float:
 
 ## How dark the view is, 0 to 1.
 func darkness() -> float:
-	return avatar.downed.darkness() if avatar != null and avatar.downed != null else 0.0
+	if avatar == null:
+		return 0.0
+	var down := avatar.downed.darkness() if avatar.downed != null else 0.0
+	var asleep := avatar.sleeper.darkness() if avatar.sleeper != null else 0.0
+	return maxf(down, asleep)
 
 func _process(delta: float) -> void:
 	_flash = maxf(_flash - delta * FLASH / FLASH_FADE, 0.0)

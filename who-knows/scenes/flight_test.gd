@@ -933,10 +933,35 @@ func _wire_places() -> void:
 
 ## The sky, haze and light follow the air (desert-world spec §6.2-§6.3), and
 ## the star's halo with them.
+## Hands a bed what the world says about it (Bed): the clock, the world it is on (the well the focus is in), a
+## hostile within Sleeper.HOSTILE_RANGE (a biting NPC of the open ground or of any ship), and Kerzental under
+## attack (only for a bed inside the village's place: a ship parked there is not the village).
+func _wire_bed(bed: Bed) -> void:
+	bed.clock = world_clock
+	bed.world_id_of = func() -> StringName:
+		var well := star_system.whereabouts.well() if star_system != null and star_system.whereabouts != null else null
+		return well.id if well != null else &""
+	bed.hostile_near = func() -> bool:
+		var npcs: Array = exterior_npcs.live_npcs() if exterior_npcs != null else []
+		for ship in fleet.ships():
+			if ship.npc_director != null:
+				npcs.append_array(ship.npc_director.live_npcs())
+		return Bed.hostile_within(npcs, bed.global_position, Sleeper.HOSTILE_RANGE)
+	bed.under_attack = func() -> bool:
+		var village := places.loaded(&"kerzental") if places != null else null
+		return kerzental_state.attack and village != null and village.is_ancestor_of(bed)
+
 func _wire_air() -> void:
 	# The world clock first: it tells SunClock where each sun stands before AirMood looks.
 	world_clock = WorldClock.from_dict(_saved_clock, system)
 	add_child(world_clock)
+	# Every bed, built whenever and wherever (a ship's bunk, the Gasthof's room), is wired as it joins the tree.
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is Bed:
+			_wire_bed(n))
+	for n in get_tree().get_nodes_in_group("interactable"):
+		if n is Bed:
+			_wire_bed(n)
 	air_mood = AirMood.new()
 	air_mood.name = "AirMood"
 	add_child(air_mood)
