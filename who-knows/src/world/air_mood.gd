@@ -190,8 +190,17 @@ func _now() -> Dictionary:
 	var altitude := _where.altitude()
 	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
 	var share := SNOW_SUN_SHARE if snow else snow_sun_share(_system, _focus_point())
-	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
+	var m := mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
 		WARM_CAP if snow else INF, snow, share)
+	# The apparent sun's share of the light (SunClock): while the true star comes in, its light is
+	# StarSystem's second light, and this one goes out by the same share. `full_energy` is what both
+	# share between them.
+	var true_share := SunClock.true_share(_where)
+	SunClock.full_energy = float(m[&"sun_energy"])
+	m[&"apparent"] = 1.0 - true_share
+	if true_share > 0.0 and true_share < 0.9999:
+		m[&"sun_energy"] = float(m[&"sun_energy"]) * (1.0 - true_share)
+	return m
 
 func _focus_point() -> UniversePoint:
 	var u := _where.universe
@@ -316,7 +325,7 @@ static func differs(a: Dictionary, b: Dictionary, step: float) -> bool:
 static func apply(m: Dictionary, env: Environment, sky: ProceduralSkyMaterial, sun: DirectionalLight3D,
 		halo: StarHalo = null) -> void:
 	if halo != null:
-		halo.set_strength(float(m[&"halo_deg"]) / HALO_DEG if m[&"fog"] else 0.0)
+		halo.set_strength(float(m[&"halo_deg"]) / HALO_DEG * float(m.get(&"apparent", 1.0)) if m[&"fog"] else 0.0)
 	sky.sky_top_color = m[&"sky_top"]
 	sky.sky_horizon_color = m[&"sky_horizon"]
 	sky.ground_horizon_color = m[&"ground_horizon"]
