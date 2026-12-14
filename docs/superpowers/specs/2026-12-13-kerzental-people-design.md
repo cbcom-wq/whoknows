@@ -134,13 +134,15 @@ Bürgermeisterin's conversation is the hand-off to the mission and sets its firs
 others flee, the town shuts the player out: doors, shopkeepers, panels). Key villagers take much
 more and their death triggers the reset the way the player's does. Children are immune.
 
-**Winning them back (owner's decision, 2026-12-13):** hostility ends only by an offering, never by waiting. The
-player finds something special (a rare plant from a mountain top, a deer they hunt) and gives it to a person who would
-care (the hunter Korbinian takes the deer, Marlene or Pfarrer Anselm the plant, to be settled); the village turns back
-to them. The same offering is a gift when they are already in the village's good graces, and is repaid with good things
-(what, and who gives it, to be designed with the stage that adds regard, as `WadooState.regard` and the Wadees' gifts
-do). It needs the talking and giving of stage 3, a deer to hunt on Kindl (no fauna yet) and a plant at a summit (a
-place piece and an item), so it is a later stage. Until then hostility stays for good, saved in `KerzentalState.hostile`.
+**Winning them back (owner's decision, 2026-12-13):** hostility ends only by an offering, never by waiting, and the
+offering is a part of the game's life, not one errand. Deer live throughout all of Kindl's forests, to be hunted
+whenever the player likes, and the edelweiss grows near the mountain tops, again and again: "something to keep doing".
+The player gives venison (to Sepp or Korbinian) or edelweiss (to Marlene or Pfarrer Anselm); while the village is against
+them it is forgiven, and otherwise it is a gift, repaid with thanks, a heal for now and regard (0 to 3, saved) for what is
+designed later (what regard buys: shop prices, a door, a person's own help). **Built:** the two items (`venison`,
+`edelweiss`, their looks), the giving (`KerzentalSite.gift_of/talk`, `KerzentalState.offer`), the lines, the saving, the probe
+`kerzental_folk.gd live give`. **Not built (its own design, `designing-an-npc`):** the deer (a creature population over Kindl's
+forests, hunted for venison) and the edelweiss that grows near the summits, so until then the offerings cannot be got in the game.
 
 ## 8. The look system (what the concept page is for)
 

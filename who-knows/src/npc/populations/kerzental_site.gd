@@ -44,6 +44,8 @@ var reset: Callable
 ## Shows what they say (the scene's panel): Callable(npc, person, said); and what of you the lines read.
 var on_talk: Callable
 var you: Callable
+## Takes the item of a kind out of your hands, true if you held one (the scene's _give_held).
+var on_give: Callable
 ## Who is talking with you now (a record id), &"" none.
 var talking: StringName = &""
 ## Those you have hurt, who die for you.
@@ -227,13 +229,37 @@ func talk_name(npc: Npc) -> String:
 	var title := str(p.get("title", ""))
 	return title if title != "" else str(p.get("name", ""))
 
+## What `npc` would take from your hands now (their `takes`, which you hold), or &"".
+func gift_of(npc: Npc) -> StringName:
+	var held := StringName(str(you_now().get("holding", "")))
+	return held if held != &"" and (person(npc.record).get("takes", []) as Array).has(held) else &""
+
+## What you are, as the scene says now: what you hold, and so on.
+func you_now() -> Dictionary:
+	return you.call() if you.is_valid() else {}
+
+## Give the venison to Sepp, or Talk to them.
+func talk_prompt(npc: Npc) -> String:
+	var gift := gift_of(npc)
+	if gift != &"":
+		return "Give the %s to %s" % [gift, talk_name(npc)]
+	return "Talk to %s" % talk_name(npc)
+
 ## You speak to `npc`: the line their state and yours call for (KerzentalLines), shown by the scene; they stop
-## and face you until end_talk.
+## and face you until end_talk. Holding what they take, you give it first: the village forgives you, or thinks the
+## better of you, and they say thanks.
 func talk(npc: Npc, _actor: Node) -> void:
 	if not can_talk(npc):
 		return
 	var p := person(npc.record)
-	var said := KerzentalLines.shared().pick(p, state, npc.record.id, you.call() if you.is_valid() else {})
+	var facts := you_now()
+	var gift := gift_of(npc)
+	if gift != &"" and on_give.is_valid() and bool(on_give.call(gift)):
+		facts = facts.duplicate()
+		facts["gave"] = String(gift)
+		facts["was_hostile"] = state.hostile
+		state.offer(gift)
+	var said := KerzentalLines.shared().pick(p, state, npc.record.id, facts)
 	if said.is_empty():
 		return
 	talking = npc.record.id

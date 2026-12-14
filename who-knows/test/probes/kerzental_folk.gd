@@ -87,6 +87,8 @@ var _recover := false
 var _harm := false
 ## `talk`: speak to Rosa through the real interaction (NpcTalk) and the scene's own panel.
 var _talk := false
+## `give`: the village is turned on you, and you give Korbinian venison, then Marlene edelweiss.
+var _give := false
 var _harm_done := false
 ## The rigged cast as placed: dicts of id, node, player, what, and for movers radius, bearing, way, speed.
 var _movers: Array = []
@@ -103,6 +105,7 @@ func _run() -> void:
 	_recover = args.has("recover")
 	_harm = args.has("harm")
 	_talk = args.has("talk")
+	_give = args.has("give")
 	_folk = not (args.has("nofolk") or _live)
 	_motion = args.has("motion")
 	await super._run()
@@ -313,6 +316,10 @@ func _wait_for_live() -> void:
 	if _scared or _recover:
 		await _scare_and_watch(director)
 		return
+	if _give and not _harm_done:
+		_harm_done = true
+		await _give_offerings(director)
+		return
 	if _talk and not _harm_done:
 		_harm_done = true
 		await _talk_to_rosa(director)
@@ -476,3 +483,34 @@ func _talk_to_rosa(director: NpcDirector) -> void:
 			dialog.next()
 		await _wait_s(0.2)
 	print("state   after: met_mayor %s mission %s, open %s" % [state.met_mayor, state.mission, dialog.is_open()])
+
+func _give_offerings(director: NpcDirector) -> void:
+	var source: KerzentalSource = _scene.get("kerzental_folk")
+	var state: KerzentalState = _scene.get("kerzental_state")
+	var dialog: Node = _scene.get("dialog")
+	var holding := [""]
+	source.you = func() -> Dictionary: return {"holding": holding[0]}
+	source.on_give = func(kind: StringName) -> bool:
+		if holding[0] != String(kind):
+			return false
+		holding[0] = ""
+		return true
+	await _wait_s(1.0)
+	for i in 3:
+		state.annoy()
+	_check(state.hostile, "the village is against you")
+	var korbinian: Npc = director.live.get(&"kerzental:korbinian")
+	var marlene: Npc = director.live.get(&"kerzental:marlene")
+	holding[0] = "edelweiss"
+	_check(not String(NpcTalk.prompt(korbinian)).begins_with("Give"), "Korbinian takes no flower: %s" % NpcTalk.prompt(korbinian))
+	_check(NpcTalk.prompt(marlene) == "Give the edelweiss to Marlene", "Marlene takes it: %s" % NpcTalk.prompt(marlene))
+	NpcTalk.run(marlene, null)
+	await _wait_s(0.5)
+	_check(dialog.is_open() and not state.hostile and state.regard == 0, "given in anger's time: forgiven (hostile %s, regard %d)" % [state.hostile, state.regard])
+	dialog.close()
+	await _wait_s(0.5)
+	holding[0] = "venison"
+	NpcTalk.run(korbinian, null)
+	await _wait_s(0.5)
+	_check(dialog.is_open() and state.regard == 1, "given in good graces: thought the better of (regard %d)" % state.regard)
+	dialog.close()

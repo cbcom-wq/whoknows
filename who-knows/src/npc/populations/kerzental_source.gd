@@ -19,6 +19,7 @@ var reset: Callable
 ## Showing what they say, and what of you their lines read (KerzentalSite.on_talk, you).
 var on_talk: Callable
 var you: Callable
+var on_give: Callable
 var _records: Array[NpcRecord] = []
 
 func _init(p_places: PlaceField) -> void:
@@ -43,6 +44,7 @@ func records(director: NpcDirector) -> Array:
 	site.reset = reset
 	site.on_talk = on_talk
 	site.you = you
+	site.on_give = on_give
 	if site.attack and site.inn().is_empty():
 		return out
 	if _records.is_empty():

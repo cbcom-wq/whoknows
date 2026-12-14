@@ -11,6 +11,8 @@ extends RefCounted
 ## square, talking, nodding, drinking, minding the stalls, and eight of them walk or jog round the
 ## tree. Under attack nobody is out (the inn and the rest of the days are later work, spec §5).
 ##
+## Four of the key people take an offering (`takes`): venison (a deer hunted in Kindl's forests) from Sepp and
+## Korbinian, edelweiss (grown near its summits) from Marlene and Anselm.
 ## A person: `spot` [east, north] m in the place's frame, `face` (a point [east, north], or a bearing
 ## deg clockwise from north), `action` (what the look plays standing: "", hips, relaxed, talk, watch, nod,
 ## drink); a walker has `ring` [radius m round the tree, start bearing deg, +1 clockwise / -1 anticlockwise]
@@ -26,10 +28,10 @@ const TREE := Vector2(0.0, 28.0)
 const PEOPLE := [
 	{"id": "rosa", "name": "Rosa Hagn", "title": "Bürgermeisterin Hagn", "role": &"key", "spot": [-4.6, 41.8], "face": [-3.6, 41.8], "action": &"hips"},
 	{"id": "liesl", "name": "Liesl Huber", "title": "Liesl", "role": &"key", "spot": [-3.0, 42.6], "face": [-3.6, 41.8], "action": &"talk"},
-	{"id": "sepp", "name": "Sepp Huber", "title": "Sepp", "role": &"key", "spot": [-3.2, 40.9], "face": [-3.6, 41.8], "action": &"talk"},
-	{"id": "anselm", "name": "Pfarrer Anselm", "title": "Pfarrer Anselm", "role": &"key", "spot": [2.6, 40.6], "face": [3.7, 41.2], "action": &"talk"},
-	{"id": "korbinian", "name": "Korbinian", "title": "Korbinian", "role": &"key", "ring": [10.0, -40.0, 1], "pace": &"walk"},
-	{"id": "marlene", "name": "Marlene", "title": "Marlene", "role": &"key", "spot": [7.9, 39.6], "face": [8.6, 38.6], "action": &"talk"},
+	{"id": "sepp", "name": "Sepp Huber", "title": "Sepp", "role": &"key", "takes": [&"venison"], "spot": [-3.2, 40.9], "face": [-3.6, 41.8], "action": &"talk"},
+	{"id": "anselm", "name": "Pfarrer Anselm", "title": "Pfarrer Anselm", "role": &"key", "takes": [&"edelweiss"], "spot": [2.6, 40.6], "face": [3.7, 41.2], "action": &"talk"},
+	{"id": "korbinian", "name": "Korbinian", "title": "Korbinian", "role": &"key", "takes": [&"venison"], "ring": [10.0, -40.0, 1], "pace": &"walk"},
+	{"id": "marlene", "name": "Marlene", "title": "Marlene", "role": &"key", "takes": [&"edelweiss"], "spot": [7.9, 39.6], "face": [8.6, 38.6], "action": &"talk"},
 	{"id": "vroni", "name": "Vroni", "role": &"villager", "ring": [11.4, 50.0, -1], "pace": &"carry"},
 	{"id": "resi", "name": "Resi", "role": &"villager", "ring": [10.0, 25.0, 1], "pace": &"walk"},
 	{"id": "josef", "name": "Josef", "role": &"villager", "spot": [3.45, 33.97], "face": 30.0, "action": &"relaxed"},

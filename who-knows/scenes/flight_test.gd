@@ -1032,6 +1032,8 @@ func _wire_npcs() -> void:
 	kerzental_folk = KerzentalSource.new(places)
 	kerzental_folk.avatar = _avatar
 	kerzental_folk.state = kerzental_state
+	kerzental_folk.you = _you_to_wadoo
+	kerzental_folk.on_give = _give_held
 	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
 	# killing one of them, or losing a key one, costs what dying does: you black out and wake
 	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
@@ -1088,7 +1090,8 @@ func _talk_done(answer: int) -> void:
 	_talking = {}
 	var effect := func(then: String) -> void:
 		if kerzental:
-			kerzental_state.apply(then)
+			if not kerzental_state.apply(then) and then == "heal" and _avatar.health != null:
+				_avatar.health.heal(_avatar.health.max)
 		else:
 			_wadoo_effect(then)
 	effect.call(str(said.get("then", "")))

@@ -22,7 +22,7 @@ func test_every_line_is_someones_and_every_then_is_real():
 		for a: Dictionary in (line.get("choice", {}) as Dictionary).get("answers", []):
 			thens.append(str(a.get("then", "")))
 		for t: String in thens:
-			assert_true(t == "" or probe.apply(t), "%s: no such effect %s" % [who, t])
+			assert_true(t == "" or t == "heal" or probe.apply(t), "%s: no such effect %s" % [who, t])
 
 func test_everyone_has_something_to_say_in_each_state():
 	for attack in [true, false]:
@@ -58,3 +58,33 @@ func test_what_they_heard_and_the_mission_are_saved():
 	assert_true(back.met_mayor)
 	assert_eq(back.mission, &"accepted")
 	assert_eq(back.heard_from(&"kerzental:rosa"), 1)
+
+func test_an_offering_ends_hostility_or_earns_regard():
+	var s := KerzentalState.new()
+	s.hostile = true
+	s.hits = 5
+	assert_false(s.offer(&"sun_lily"), "not everything is an offering")
+	assert_true(s.offer(&"venison"))
+	assert_false(s.hostile)
+	assert_eq(s.hits, 0)
+	assert_eq(s.regard, 0, "forgiven, not yet liked")
+	assert_true(s.offer(&"edelweiss"))
+	assert_eq(s.regard, 1)
+	for i in 5:
+		s.offer(&"venison")
+	assert_eq(s.regard, KerzentalState.REGARD_MAX)
+
+func test_those_who_take_an_offering_thank_you_for_it():
+	for who in ["Korbinian", "Sepp Huber", "Marlene", "Pfarrer Anselm"]:
+		var n := 0
+		for i in KerzentalCast.count():
+			if KerzentalCast.PEOPLE[i]["name"] == who:
+				n = i
+		var p := KerzentalCast.person(n)
+		var kind := str((p["takes"] as Array)[0])
+		for was in [true, false]:
+			var s := KerzentalState.new()
+			var said := _lines().pick(p, s, &"x", {"gave": kind, "was_hostile": was})
+			assert_false((said["pages"] as Array).is_empty())
+			assert_ne(said["pages"][0], "They will not look at you.")
+			assert_true(String(said["pages"][0]).length() > 40, "%s thanks you (was hostile %s)" % [who, was])
