@@ -11,7 +11,8 @@ extends RefCounted
 ## Tweak keys: name, radius (the rolled one is kept as ground_radius_m, which
 ## a kept disc's ground is drawn on), gravity, palette (a palette's name), archetype and
 ## atmosphere (enum names), relief (metres, 0 to WorldRecipe.RELIEF_MAX: a SNOW world's
-## peaks over its valleys need more than the roll's share of radius).
+## peaks over its valleys need more than the roll's share of radius), day_seconds (a world's day in
+## seconds, 0 or more; none means no clock and a fixed light).
 ## Stamp keys: id, kind (flatten / basin / mesa), lat +
 ## lon or place + at ([east, north] in that place's frame), radius, edge, level,
 ## raise, keep, floor, depth, height (a mesa's top over its level), ground.
@@ -25,7 +26,7 @@ extends RefCounted
 
 const DIR := "res://data/systems"
 
-const TWEAK_KEYS: Array[String] = ["name", "radius", "gravity", "palette", "archetype", "atmosphere", "relief"]
+const TWEAK_KEYS: Array[String] = ["name", "radius", "gravity", "palette", "archetype", "atmosphere", "relief", "day_seconds"]
 const STAMP_KEYS: Array[String] = ["id", "kind", "lat", "lon", "place", "at", "radius", "edge", "level",
 	"raise", "keep", "floor", "depth", "height", "stretch", "heading", "wobble", "ground"]
 const PLACE_KEYS: Array[String] = ["id", "name", "lat", "lon", "heading", "beacon"]
@@ -135,6 +136,8 @@ func apply_to(recipe: WorldRecipe, body_id: StringName) -> void:
 		recipe.atmosphere = WorldRecipe.Atmosphere[str(tweak["atmosphere"])]
 	if tweak.get("relief") is float or tweak.get("relief") is int:
 		recipe.relief_m = float(tweak["relief"])
+	if tweak.get("day_seconds") is float or tweak.get("day_seconds") is int:
+		recipe.day_seconds = float(tweak["day_seconds"])
 	recipe.stamps.append_array(_stamps(body_id, recipe.radius_m, PackedStringArray()))
 	if recipe.ground_radius_m != recipe.radius_m:
 		recipe.ground_stamps.append_array(_stamps(body_id, recipe.ground_radius_m, PackedStringArray()))
@@ -297,6 +300,10 @@ func _tweak_problems(body_id: StringName, tweak: Dictionary) -> PackedStringArra
 		var relief: Variant = tweak["relief"]
 		if not (relief is float or relief is int) or float(relief) < 0.0 or float(relief) > WorldRecipe.RELIEF_MAX:
 			out.append("%s: relief %s is not 0 to %s metres" % [body_id, relief, WorldRecipe.RELIEF_MAX])
+	if tweak.has("day_seconds"):
+		var day: Variant = tweak["day_seconds"]
+		if not (day is float or day is int) or float(day) < 0.0:
+			out.append("%s: day_seconds %s is not a number of seconds, 0 or more" % [body_id, day])
 	return out
 
 ## The stamps of a body on a world of `world_radius`, in file order, each

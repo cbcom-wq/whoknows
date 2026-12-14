@@ -67,6 +67,9 @@ var ground_stamps: Array[TerrainStamp] = []
 var surface_gravity: float
 var archetype: Archetype
 var relief_m: float
+## Seconds in this world's day, or 0 for no clock: only a design's `day_seconds` tweak sets it, so no rolled
+## world has one and the light stays fixed (the day and night design, §1).
+var day_seconds: float
 ## An index into SpacePalette.WORLDS.
 var palette: int
 var atmosphere: Atmosphere
@@ -123,6 +126,7 @@ func ground_recipe() -> WorldRecipe:
 	r.surface_gravity = surface_gravity
 	r.archetype = archetype
 	r.relief_m = relief_m
+	r.day_seconds = day_seconds
 	r.palette = palette
 	r.atmosphere = atmosphere
 	r.stamps = ground_stamps

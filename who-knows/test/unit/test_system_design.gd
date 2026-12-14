@@ -465,6 +465,20 @@ func test_a_relief_tweak():
 			assert_string_contains(out[0], "relief")
 
 
+func test_a_day_seconds_tweak():
+	var data := {"seed": 1337, "bodies": {"p3.m1": {"tweak": {"day_seconds": 900}}}}
+	var d := SystemDesign.from_data(data)
+	var s := SystemRecipe.with_design(1337, d)
+	assert_eq(s.body(&"p3.m1").recipe.day_seconds, 900.0)
+	assert_eq(d.problems(s), PackedStringArray())
+	for bad: Variant in [-5.0, "long"]:
+		var b := SystemDesign.from_data({"seed": 1337, "bodies": {"p3.m1": {"tweak": {"day_seconds": bad}}}})
+		var out := b.problems(SystemRecipe.with_design(1337, b))
+		assert_eq(out.size(), 1, "day_seconds %s: %s" % [bad, out])
+		if out.size() == 1:
+			assert_string_contains(out[0], "day_seconds")
+
+
 func test_problems_report_a_bad_pin():
 	for pin: Dictionary in [{"lat": 0.0, "lon": 0.0, "distance": 150000.0},   # inside the limit, under MOON_NEAR
 			{"lat": 0.0, "lon": 0.0}, {"lat": 0.0, "lon": 0.0, "distance": 2e5, "x": 1}]:

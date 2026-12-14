@@ -118,6 +118,10 @@ var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
 ## F5 flips it. A new game, or an old save, finds the village under attack.
 var kerzental_state := KerzentalState.new()
+## The clock of every world with a day (Kindl's), and what a resumed game saved of it (read before the
+## system exists, handed over in _wire_air).
+var world_clock: WorldClock
+var _saved_clock := {}
 ## The panel you talk to a Wadee in, and who you are talking with: {npc, said}.
 var dialog: DialogPanel
 var _talking := {}
@@ -203,6 +207,7 @@ func _ready() -> void:
 		npc_ledger.from_dict(saved.get("npcs", {}))
 		wadoo_state = WadooState.from_dict(saved.get("wadoo", {}))
 		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
+		_saved_clock = saved.get("clock", {})
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
 		_starter.launch_blueprint = ShipBlueprint.from_grid(chosen["grid"], chosen["name"])
@@ -929,6 +934,9 @@ func _wire_places() -> void:
 ## The sky, haze and light follow the air (desert-world spec §6.2-§6.3), and
 ## the star's halo with them.
 func _wire_air() -> void:
+	# The world clock first: it tells SunClock where each sun stands before AirMood looks.
+	world_clock = WorldClock.from_dict(_saved_clock, system)
+	add_child(world_clock)
 	air_mood = AirMood.new()
 	air_mood.name = "AirMood"
 	add_child(air_mood)
@@ -1972,6 +1980,7 @@ func capture() -> Dictionary:
 		"npcs": _capture_npcs(),
 		"wadoo": wadoo_state.to_dict(),
 		"kerzental": kerzental_state.to_dict(),
+		"clock": world_clock.to_dict(),
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},
 	}
