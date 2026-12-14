@@ -53,6 +53,10 @@ static func build(look: StringName, variety: float, inside: bool, tint := SpaceP
 			var folk := KerzentalLook.new()
 			folk.build(variety, fade)
 			return folk
+		&"deer":
+			var deer := DeerLook.new()
+			deer.build(variety, fade)
+			return deer
 		_:
 			return placeholder(inside)
 

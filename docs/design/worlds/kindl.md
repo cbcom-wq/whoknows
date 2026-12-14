@@ -173,6 +173,32 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
 - **What other towns take later:** a window shader (a fake room behind the glass) would be a new exterior shader
   (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
 
+## Wildlife: the deer and the edelweiss
+
+Built 2026-12-14 (`docs/superpowers/specs/2026-12-13-kindl-wildlife-design.md`, branch
+`claude/kindl-wildlife-5f22a2`). **The look is the owner's choice of 2026-12-13 ("B, smooth lifelike")
+from the concept stills; the colours below are placeholders until the owner approves them from the
+renders** (`docs/design/visual-style.md` §8: a world's colours are the owner's to approve).
+
+- **Deer** (stag 2.1 m, doe 1.7 m; `deer_stag`, `deer_doe`): two smooth, lifelike models from CC0 base
+  meshes (CDmir's stag and doe, OpenGameArt), rigged and given a walk, a gallop, a graze, a lift of the
+  head and a fall in `tools/blender/deer_rig.py`. One mesh and one material each, coloured from
+  `DeerPalette` (`src/npc/deer_palette.gd`: coat, a paler belly and rump, dark legs and muzzle, antler
+  bone). Like the Wadees (WADIS's sheet), not the chunky space style: this is a living animal
+  seen close in a snowfield, and the snow's flat faceted ground is the contrast.
+- **Where:** in the forests of Kindl (`WorldTerrain.in_forest`, and again round the herd's middle), herds of
+  2 to 6 (a stag with does, or a lone stag), one chance in two per forested cell of `KindlHerds.CELL` 450 m,
+  anywhere on the moon up to 84 deg of latitude. Shy: they lift their heads at 40 m (65 m if you move) and
+  bolt at 12 m (28 m if you run), or at a shot, taking mates with them (`alert`, `bolt`, `forage`).
+- **Edelweiss** (item `edelweiss`, look `edelweiss` in `ItemLooks`): small white woolly stars in
+  patches of 3 to 7 on the high ground, near the summits (`EdelweissPlan`: above 0.72 of the relief,
+  on slopes under 0.75), laid as frozen items by `EdelweissField` within 220 m of you and freed past
+  360 m. A picked flower grows back 600 s of game time after. Items only: no new shader, no new colour
+  (the flower's colours are the item look's, already in the palette classes).
+- **Frame cost:** the deer cost 1.3 to 1.6 ms of CPU a frame for a herd of five in view and 4.8 to 5.2 ms of
+  GPU, 111 to 139 fps at 1280 x 720 on the GTX 960 (the floor is 80). The field's reviews are
+  every 0.5 s and free.
+
 ## Tried and rejected
 
 - **The full look** (middle plus textures, SSAO, volumetric fog, soft sun shadows, MSAA 2x). The

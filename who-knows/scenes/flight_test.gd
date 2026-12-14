@@ -114,6 +114,10 @@ var rock_life: RockLifeSource
 ## The exterior director's source of Wadoo's people (Wadoo spec §4, §12).
 var wadoo: WadooSource
 var kerzental_folk: KerzentalSource
+## Kindl's deer, a herd on every forest cell near you (the Kindl wildlife spec §4).
+var deer_herds: KindlDeerSource
+## Kindl's edelweiss: patches near the summits that grow again once picked (EdelweissField).
+var edelweiss: EdelweissField
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
 var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
@@ -800,6 +804,8 @@ func _wire_hands() -> void:
 	_avatar.grasp.taken.connect(func(item: Item, _from: Transform3D) -> void:
 		if places != null:
 			places.take(item)
+		if edelweiss != null:
+			edelweiss.take(item)
 		if strays != null:
 			strays.let_go(item))
 	_reticle = Reticle.new()
@@ -921,6 +927,10 @@ func _wire_places() -> void:
 	places.kerzental = kerzental_state
 	$Outside.add_child(places)
 	places.setup(_universe, system, star_system.whereabouts, _starter.item_catalog)
+	edelweiss = EdelweissField.new()
+	edelweiss.name = "Edelweiss"
+	$Outside.add_child(edelweiss)
+	edelweiss.setup(places, _avatar)
 	# The sea under your feet (a plain Node: nothing for the floating origin).
 	var sea := SeaWater.new()
 	sea.name = "SeaWater"
@@ -1000,7 +1010,7 @@ func _wire_npcs() -> void:
 	exterior_npcs.name = "NpcDirector"
 	exterior_npcs.rule = NpcDirector.Rule.BY_DISTANCE
 	# The rocks' creatures near you, or Wadoo's twenty-five and a few more.
-	exterior_npcs.max_live = 40
+	exterior_npcs.max_live = 48
 	exterior_npcs.holder = holder
 	exterior_npcs.catalog = _starter.npc_director.catalog
 	exterior_npcs.bus = npc_bus
@@ -1037,7 +1047,10 @@ func _wire_npcs() -> void:
 	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
 	# killing one of them, or losing a key one, costs what dying does: you black out and wake
 	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
-	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk]
+	# Kindl's deer: herds in every forest near you; a dead one leaves its venison.
+	deer_herds = KindlDeerSource.new(places)
+	deer_herds.drop = _drop
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
