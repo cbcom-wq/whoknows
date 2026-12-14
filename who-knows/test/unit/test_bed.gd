@@ -111,7 +111,7 @@ func test_hurt_edge_takes_the_darker_of_the_two():
 	_avatar.sleeper = null
 	assert_eq(edge.darkness(), 0.0)
 
-func test_hostiles_are_biters_that_are_up():
+func test_hostiles_are_those_that_go_for_you_and_are_up():
 	var near := Npc.new()
 	near.species = load("res://data/npcs/glinter.tres")
 	_world.add_child(near)
@@ -120,8 +120,12 @@ func test_hostiles_are_biters_that_are_up():
 	calm.species = load("res://data/npcs/delver.tres")
 	_world.add_child(calm)
 	calm.global_position = Vector3(2, 0, 0)
-	assert_true(Bed.is_hostile(near), "a glinter bites")
+	assert_true(Bed.is_hostile(near), "a glinter goes for you")
 	assert_false(Bed.is_hostile(calm), "a delver does not")
+	var droid := Npc.new()
+	droid.species = load("res://data/npcs/maintenance_droid.tres")
+	_world.add_child(droid)
+	assert_false(Bed.is_hostile(droid), "nor does a maintenance droid, whatever its bite number")
 	assert_true(Bed.hostile_within([near, calm], Vector3.ZERO, Sleeper.HOSTILE_RANGE))
 	assert_false(Bed.hostile_within([near, calm], Vector3(100, 0, 0), Sleeper.HOSTILE_RANGE), "out of range")
 	assert_false(Bed.hostile_within([calm], Vector3.ZERO, Sleeper.HOSTILE_RANGE))

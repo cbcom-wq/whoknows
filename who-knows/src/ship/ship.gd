@@ -137,6 +137,8 @@ var _blast_in := 0.0
 @onready var seat: PilotSeat = $Interior/PilotSeat
 ## The seats that do not fly, rebuilt with the interior (ship bridge spec §3.2).
 var _crew_seats: Array[Seat] = []
+## One Bed on every lower bunk the dressing drew (Bed), kept across rebuilds as the seats are.
+var _beds: Array[Bed] = []
 @onready var motion: MotionCoupling = $MotionCoupling
 @onready var chase_camera: Camera3D = $Exterior/ChaseCamera
 @onready var canopy_camera: Camera3D = $Canopy/CanopyCam
@@ -1120,6 +1122,7 @@ func _place_seat() -> void:
 		s.get_parent().remove_child(s)
 		s.queue_free()
 	_crew_seats = placed
+	_place_beds()
 	for s in placed:
 		if s is WeaponsStation and s.job == null:
 			var job := WeaponsJob.new()
@@ -1128,6 +1131,34 @@ func _place_seat() -> void:
 			job.fire_control = fire_control
 			s.job = job
 			s.add_child(job)
+
+## A Bed on each bunk the dressing drew. A bed kept from the last build, by its bunk, is moved, not rebuilt:
+## a rebuild runs on every block hit, and someone may be asleep in it.
+func _place_beds() -> void:
+	var kept := {}   # String -> Bed
+	for b in _beds:
+		if is_instance_valid(b):
+			kept[String(b.name)] = b
+	var placed: Array[Bed] = []
+	for marker in interior_builder.dressing_markers("Bunk_"):
+		var bed_name := "Bed_" + String(marker.name).trim_prefix("Bunk_")
+		var old: Bed = kept.get(bed_name)
+		if old != null:
+			old.transform = marker.transform
+			kept.erase(bed_name)
+			placed.append(old)
+			continue
+		var bed := Bed.build(marker.transform, bed_name)
+		interior.add_child(bed)
+		placed.append(bed)
+	for stale: Bed in kept.values():
+		stale.get_parent().remove_child(stale)
+		stale.queue_free()
+	_beds = placed
+
+## Every bed aboard, one per lower bunk.
+func beds() -> Array[Bed]:
+	return _beds
 
 ## Every seat aboard, the one that flies first.
 func seats() -> Array[Seat]:

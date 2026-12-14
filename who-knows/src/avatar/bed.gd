@@ -7,8 +7,10 @@ extends StaticBody3D
 ## its village is under attack) the flight scene hands it as callables, so a bed built in any ship or town
 ## is wired the same way (flight_test.gd `_wire_bed`); the default for each is "no".
 
-const BOX_SIZE := Vector3(1.0, 0.6, 2.0)
-const BOX_AT := Vector3(0.0, 0.3, 0.0)
+## A bed's frame has its origin at the mattress top (where you lie), its length along x. The box reaches from the
+## floor under it to a little over the mattress, so it stands clear of the solid bunk under it for the Interactor.
+const BOX_SIZE := Vector3(1.9, 0.7, 0.9)
+const BOX_AT := Vector3(0.0, -0.19, 0.0)
 const HOSTILE_TEXT := "Not safe to sleep: something hostile is near"
 const ATTACK_TEXT := "Kerzental is under attack"
 
@@ -49,7 +51,7 @@ func interact(avatar: Avatar) -> void:
 func _asks(question: Callable) -> bool:
 	return question.is_valid() and bool(question.call())
 
-## A bed at `frame` (its fixture frame: origin on the floor under it): its box on the interactable layer (2).
+## A bed at `frame` (its origin the mattress top): its box on the interactable layer (2).
 static func build(frame: Transform3D, bed_name: String) -> Bed:
 	var b := Bed.new()
 	b.name = bed_name
@@ -64,10 +66,11 @@ static func build(frame: Transform3D, bed_name: String) -> Bed:
 	b.add_child(shape)
 	return b
 
-## Whether `npc` would hurt a sleeper: a species that bites (bite_damage above 0: glinters, skitters), and up. The
-## Wadee sunguards fight only what attacks the town, and the delvers and limpets do not bite, so they are not hostile.
+## Whether `npc` would hurt a sleeper: a species that goes for the player (`hostile_to_player`: the glinters), and up.
+## Every species has a bite number, so that is no marker; and the maintenance droids, the skitter herds (which
+## only defend) and the Wadee sunguards (who fight only what attacks the town) are not hostile.
 static func is_hostile(npc: Npc) -> bool:
-	return npc != null and npc.species != null and npc.species.bite_damage > 0.0 and not npc.down
+	return npc != null and npc.species != null and npc.species.hostile_to_player and not npc.down
 
 ## Whether any of `npcs` is hostile within `range` metres of `from`.
 static func hostile_within(npcs: Array, from: Vector3, reach: float) -> bool:

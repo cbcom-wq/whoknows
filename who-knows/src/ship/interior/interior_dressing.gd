@@ -548,6 +548,13 @@ static func _room_piece(kit: InteriorKit, f: Transform3D, face: Dictionary, vari
 		&"bunk_room":
 			if feature:
 				InteriorProps.bunks(kit, f, variety, porthole)
+				# Where the lower bunk's mattress top is, for the Bed a ship builds on it (Ship.beds): its
+				# length along x, the pillow end at -x.
+				var bunk := Node3D.new()
+				bunk.name = "Bunk_%d_%d_%d_%d" % [face["coord"].x, face["coord"].y, face["coord"].z,
+					face["normal"].x * 3 + face["normal"].z]
+				bunk.transform = f * InteriorKit.at(Vector3(0, InteriorProps.BUNK_MATTRESS_TOP, 0.45))
+				kit.root.add_child(bunk)
 				_stow(kit, f, InteriorProps.bunks_spots(), {&"tool": &"datapad"})
 			else:
 				InteriorProps.tall_lockers(kit, f, variety)

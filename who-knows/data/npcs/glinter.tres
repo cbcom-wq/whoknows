@@ -38,6 +38,7 @@ drain_reach = 0.0
 shy_of_drills = true
 grips_bases = false
 fear_of_player = 0.3
+hostile_to_player = true
 curiosity_about_player = 0.0
 population = &"glinter_nests"
 live_radius = 150.0
