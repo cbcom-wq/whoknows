@@ -134,6 +134,13 @@ Bürgermeisterin's conversation is the hand-off to the mission and sets its firs
 others flee, the town shuts the player out: doors, shopkeepers, panels). Key villagers take much
 more and their death triggers the reset the way the player's does. Children are immune.
 
+**Winning them back (owner's direction, 2026-12-13; not yet decided between the forms).** Hostility does not have to
+last for good. Either it fades, or the player has to earn their way back by finding something special to offer: a rare
+plant from a mountain top, or a deer the player hunts. The offering is given to a person who would care (the
+hunter Korbinian takes the deer, Marlene or Pfarrer Anselm the plant, to be settled), and the village turns back. It
+needs the talking and giving of stage 3, a deer to hunt on Kindl (no fauna yet) and a plant at a summit (a place piece
+and an item): so it is a later stage. Until then hostility stays for good, saved in `KerzentalState.hostile`.
+
 ## 8. The look system (what the concept page is for)
 
 `docs/concepts/kindl-people/` is a three.js tool, published as an artifact, that is the *design*
