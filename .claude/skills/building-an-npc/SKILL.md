@@ -268,6 +268,7 @@ Do these in order. Each names the check that proves it.
 
 | Mistake | What happened | Do instead |
 |---|---|---|
+| A site's `ground()` that returns the world's own curved point | Kerzental's walkers left the village at 18 m/s: `PlaceField.ground_fn` returns east and north run (1 + height / radius) too long (0.2% at 15 m on Kindl's 7 km), and `GroundWalker` reads its position back from `ground(next)`, so each step carried it further out | Take only the height from the ground (`Vector3(p.x, height, -p.y)`), as `KerzentalSite.ground` does; read the walker's path back from the probe (`kerzental_folk.gd live`) before trusting a new site |
 | A door trigger that sees only the avatar | Doors have no collider; the droid would walk through them shut | Triggers include layer 128 (`SlidingDoor.OPENS_FOR`) |
 | Rounding corners in a corridor | The droid clipped the closet's door frame and stuck | `DeckWalker` walks cell centre to centre, from its own cell's centre |
 | An ordinary behaviour for stepping aside | A job it had just started held it in your way for 6 s | Anything that must interrupt is a reflex (`give_way`, threshold 0.8) |

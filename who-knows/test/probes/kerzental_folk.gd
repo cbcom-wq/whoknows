@@ -77,6 +77,8 @@ const FILM_DT := 1.0 / 15.0
 var _folk := true
 var _placed := false
 var _motion := false
+## `live`: the game's own people (KerzentalSource, the exterior director) instead of the probe's.
+var _live := false
 ## The rigged cast as placed: dicts of id, node, player, what, and for movers radius, bearing, way, speed.
 var _movers: Array = []
 var _town: Node3D
@@ -87,7 +89,8 @@ var _tick := false
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	_folk = not args.has("nofolk")
+	_live = args.has("live")
+	_folk = not (args.has("nofolk") or _live)
 	_motion = args.has("motion")
 	await super._run()
 
@@ -108,6 +111,8 @@ func _visit(spot: String) -> void:
 ## north = -z), on the ground under it.
 func _town_stands() -> void:
 	await super._town_stands()
+	if _live:
+		await _wait_for_live()
 	if _placed or not _folk:
 		return
 	_placed = true
@@ -271,3 +276,39 @@ func _film(spot: String) -> void:
 	_cam_off()
 	_starter.exterior.visible = true
 	print("film    %s: %d frames, %.2f s apart" % [spot, FILM_FRAMES, FILM_DT])
+
+## Waits (up to 900 frames) for the director to make Kerzental's people live, then lists them.
+func _wait_for_live() -> void:
+	var director: NpcDirector = _scene.get("exterior_npcs")
+	var n := 0
+	for i in 900:
+		await process_frame
+		n = 0
+		for id: StringName in director.live:
+			if String(id).begins_with("kerzental:"):
+				n += 1
+		if n >= KerzentalCast.count():
+			break
+	print("live    %d of %d people made live by the game" % [n, KerzentalCast.count()])
+	if n < KerzentalCast.count():
+		_fails += 1
+	for id: StringName in director.live:
+		if String(id).begins_with("kerzental:"):
+			var npc: Node3D = director.live[id]
+			var l := _town_local(npc)
+			print("live      %-18s east %6.1f north %6.1f up %5.2f" % [id, l.x, -l.z, l.y])
+	# a walker's way, a sample every half second of game time
+	var walker: Node3D = director.live.get(&"kerzental:hans")
+	for i in 20:
+		var from := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - from < 500:
+			await process_frame
+		if walker != null and is_instance_valid(walker):
+			var l := _town_local(walker)
+			print("live    hans east %6.1f north %6.1f speed %.2f" % [l.x, -l.z, (walker.get(&"velocity") as Vector3).length()])
+	for i in 120:
+		await process_frame
+
+func _town_local(npc: Node3D) -> Vector3:
+	var places: PlaceField = _scene.get("places")
+	return places.loaded(&"kerzental").to_local(npc.global_position)

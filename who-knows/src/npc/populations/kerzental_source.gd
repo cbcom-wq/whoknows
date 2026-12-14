@@ -1,0 +1,53 @@
+class_name KerzentalSource
+extends RefCounted
+
+## The exterior director's source of Kerzental's people (docs/superpowers/specs/
+## 2026-12-13-kerzental-people-design.md §11), as WadooSource is Wadoo's: the cast, offered while the
+## village is loaded, restored (under attack nobody is out) and an anchor (your ship, you on foot)
+## is within NEAR_ENOUGH of it.
+
+const PLACE := &"kerzental"
+const NEAR_ENOUGH := 1500.0
+
+var places: PlaceField
+## You: they keep a little room from you.
+var avatar: Node3D
+var site: KerzentalSite
+var _records: Array[NpcRecord] = []
+
+func _init(p_places: PlaceField) -> void:
+	places = p_places
+
+func records(director: NpcDirector) -> Array:
+	var out: Array = []
+	var node := places.loaded(PLACE) if places != null else null
+	if node == null or places.kerzental.attack:
+		site = null
+		return out
+	if site == null or site.node != node:
+		if not _near(director, node):
+			return out
+		site = _make_site(node)
+		if site == null:
+			return out
+	site.director = director
+	site.avatar = avatar
+	if _records.is_empty():
+		_records = KerzentalCast.records()
+	for r in _records:
+		out.append([r, site])
+	return out
+
+func _make_site(node: Node3D) -> KerzentalSite:
+	var design := places.design(PLACE)
+	var terrain := places.terrain_of_place(PLACE)
+	if design == null or terrain == null:
+		return null
+	return KerzentalSite.new(node, design.layout(), PlaceField.ground_fn(design, terrain),
+		design.frame().inverse() * -PlaceField.origin_of(design, terrain))
+
+func _near(director: NpcDirector, node: Node3D) -> bool:
+	for a: Node3D in director.anchors():
+		if a.global_position.distance_to(node.global_position) < NEAR_ENOUGH:
+			return true
+	return false

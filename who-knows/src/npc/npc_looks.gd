@@ -49,6 +49,10 @@ static func build(look: StringName, variety: float, inside: bool, tint := SpaceP
 			var wadee := WadeeLook.new()
 			wadee.build(variety, fade)
 			return wadee
+		&"kerzental":
+			var folk := KerzentalLook.new()
+			folk.build(variety, fade)
+			return folk
 		_:
 			return placeholder(inside)
 

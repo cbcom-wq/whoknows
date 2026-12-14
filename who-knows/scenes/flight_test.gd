@@ -113,6 +113,7 @@ var exterior_npcs: NpcDirector
 var rock_life: RockLifeSource
 ## The exterior director's source of Wadoo's people (Wadoo spec §4, §12).
 var wadoo: WadooSource
+var kerzental_folk: KerzentalSource
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
 var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
@@ -1027,7 +1028,10 @@ func _wire_npcs() -> void:
 	wadoo.on_talk = _talk_with
 	wadoo.you = _you_to_wadoo
 	wadoo.on_give = _give_held
-	exterior_npcs.sources = [life, dev, wadoo]
+	# Kerzental's people, once the village is restored and you are near it.
+	kerzental_folk = KerzentalSource.new(places)
+	kerzental_folk.avatar = _avatar
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
