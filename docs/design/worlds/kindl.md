@@ -193,6 +193,14 @@ Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-d
   0.55 to 0.95 popped from moonlit to day in about 300 m, so it was widened. Above the band, and outside the well, the true star is the sun.
 - **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
   reaches 60°. That is the geometry, not a setting.
+- **Sleeping** (`Bed`, `Sleeper`, `SleepEvents`): a bed (a ship's bunk, one of the Gasthof's guest-room beds) passes
+  8 game hours, a third of the day, 400 s of Kindl's clock, and heals in proportion. The view fades to black over
+  1.5 s, stays black 3 s while the clock is moved once, and clears over 1 s. It is refused with a hostile (a species
+  with `hostile_to_player`) within 40 m, while Kerzental is under attack, and while downed. A provider registered with
+  `SleepEvents` (the Krampus's, later) may wake you early at a time of its own, with the share of healing the sleep
+  had reached. A world with no clock heals but moves no time.
+- **Measured** (`day_cycle.gd`, game closed, GTX 960 at 1280x720): Kerzental on foot 142, 145, 146 fps at morning,
+  noon and dusk, 119 fps at night; seated at the landing 116, 1 km up 137, at Kerzental's pad at night 123.
 - **Checkpoint E, the cycle's look (2026-12-13): waiting for the owner.** Renders: the landing and Kerzental at
   morning, noon, dusk and night at eye height, and the climb from the landing at dusk and at night
   (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`).

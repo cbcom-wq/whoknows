@@ -39,7 +39,7 @@ trust the code and fix this file.
 | Needs | `needs` (rise/s), `need_start` (`Vector2` range) | duty .02, charge .004, curiosity .01, fear 0 | hunger .006, company .01, curiosity .008, rest .003, fear 0 |
 | Mind | `behaviours`, `behaviour_weights` (missing = 1) | 8 behaviours | 10 behaviours; `defend` 1.2 |
 | Health | `max_health`, `knocked_out_for` (s; 0 = it dies), `wake_health` (share) | 60, 60, 0.25 | 40, 0, — |
-| Disposition | `fear_of_player`, `curiosity_about_player` | 0.1, 0.6 | 0.5, 0.4 |
+| Disposition | `fear_of_player`, `curiosity_about_player`, `hostile_to_player` (true only for a species that attacks the player: it makes beds refuse within 40 m) | 0.1, 0.6, false | 0.5, 0.4, false |
 | World | `population`, `live_radius` (0 = site-wide), `fade` (whole within x, gone past y) | `ship_crew`, 0, (0, 0) | `rock_herds`, 350, (250, 300) |
 | | `interactions` | empty | empty |
 
