@@ -35,6 +35,10 @@ func _paint() -> void:
 	mat.set_shader_parameter(&"col_b", _lin(SpacePalette.NEBULA_B))
 	mat.set_shader_parameter(&"col_c", _lin(SpacePalette.NEBULA_C))
 	mat.set_shader_parameter(&"core_col", _lin(SpacePalette.NEBULA_CORE))
+	mat.set_shader_parameter(&"star_warm", _raw(SpacePalette.NEBULA_STAR_WARM))
+	mat.set_shader_parameter(&"star_white", _raw(SpacePalette.NEBULA_STAR_WHITE))
+	mat.set_shader_parameter(&"star_cool", _raw(SpacePalette.NEBULA_STAR_COOL))
+	mat.set_shader_parameter(&"haze_white", _raw(SpacePalette.NEBULA_HAZE_WHITE))
 	rect.material = mat
 	vp.add_child(rect)
 	root.add_child(vp)
@@ -57,6 +61,10 @@ func _paint() -> void:
 
 ## A palette colour as the concept page used it: its hex taken as sRGB and
 ## linearised, as an rgb vector for the shader.
+## A palette colour as the numbers it holds (the star tints, as the concept used them).
+static func _raw(c: Color) -> Vector3:
+	return Vector3(c.r, c.g, c.b)
+
 static func _lin(c: Color) -> Vector3:
 	var l := c.srgb_to_linear()
 	return Vector3(l.r, l.g, l.b)

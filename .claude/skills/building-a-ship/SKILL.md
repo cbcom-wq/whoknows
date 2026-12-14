@@ -178,8 +178,9 @@ Do these in order. Each one names the check that proves it.
    - **air is read in one place.** Wind, glow and drag read `Whereabouts.air()` (the focus) or
      `WorldGravity.air_at(p)` (a body), both from `WorldRecipe.air_at`; never work air out from
      altitude elsewhere. Space and a spacewalk with no ear are silent (`WindSound`);
-   - **nothing outside gets a shader or a colour literal.** Sky, rim and entry glow use engine
-     materials only (`Environment`, `ProceduralSkyMaterial`, `StandardMaterial3D`, particles),
+   - **nothing outside gets a shader or a colour literal.** Rim and entry glow use engine
+     materials only (`Environment`, `StandardMaterial3D`, particles; the sky is the one allowed
+     shader, `SpaceSky`, visual-style §3.10),
      colours from `SpacePalette`, files in `PAINTING_FILES`; a fourth shader needs the owner
      (visual-style §3.9 and §8.2; a world's own shader is named in its sheet, §8.1);
    - `torque_imbalance` within a few % of `torque_budget` on each axis. Fix it by moving mass or

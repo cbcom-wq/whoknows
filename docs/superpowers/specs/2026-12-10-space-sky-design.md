@@ -149,7 +149,7 @@ bloom, tone and fog everywhere.
 - **Unit tests** (`test_air_mood.gd`): no air gives `nebula_show` 1 and `sky_light` 1; thick air
   at noon and at night on a default world gives 0 and 0; both fall smoothly with the air and never
   jump; `apply()` writes the shader parameters and reads them back; the sky turn writes
-  `universe_turn` as the inverse of `sky_rotation`. Existing tests that pin "no air is today's
+  `universe_turn` as `AirMood.sky_basis(up)` itself (built: the engine reads the sky with the inverse of its turn, so the shader turns EYEDIR back by it). Existing tests that pin "no air is today's
   space" change to pin the new space values, with the guide.
 - **Style rules** (`test_visual_style_rules.gd`): `space_sky.gdshader` in `WORLD_SHADERS`; the tool
   in `PAINTING_FILES`; the picture's colours only from `SpacePalette`.

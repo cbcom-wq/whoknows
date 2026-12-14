@@ -15,6 +15,10 @@ uniform vec3 col_a;
 uniform vec3 col_b;
 uniform vec3 col_c;
 uniform vec3 core_col;
+uniform vec3 star_warm;
+uniform vec3 star_white;
+uniform vec3 star_cool;
+uniform vec3 haze_white;
 uniform vec3 core_dir = vec3(0.45, 0.12, -1.0);
 uniform float core_str = 1.3;
 uniform vec3 band_n = vec3(0.25, 1.0, 0.35);
@@ -107,7 +111,7 @@ vec3 star_layer(vec3 d, float scale, float keep, float rad, float star_gain) {
 	off -= d * dot(off, d);
 	float b = exp(-dot(off, off) / (rad * rad)) * star_gain * (0.35 + 0.65 * hash(c + 7.7));
 	float t = hash(c + 11.3);
-	vec3 tint = t < 0.3 ? vec3(1.0, 0.8, 0.62) : (t < 0.7 ? vec3(1.0, 0.97, 0.93) : vec3(0.7, 0.8, 1.0));
+	vec3 tint = t < 0.3 ? star_warm : (t < 0.7 ? star_white : star_cool);
 	return tint * b;
 }
 
@@ -133,7 +137,7 @@ vec3 nebula(vec3 d) {
 	vec3 core = core_col * (pow(cd, 70.0) * 2.2 + pow(cd, 9.0) * 0.4) * core_str;
 	float haze = band * band_str * (fbm(d * 16.0) * 0.5 + 0.5);
 	vec3 col = base_col + neb * dens * (1.0 - dust * 0.85) * 1.25 + core * (1.0 - dust * 0.6)
-		+ mix(col_b, vec3(1.0), 0.5) * haze * 0.1 * (1.0 - dust);
+		+ mix(col_b, haze_white, 0.5) * haze * 0.1 * (1.0 - dust);
 	vec3 st = star_layer(d, 150.0, 0.9 - 0.25 * band * min(band_str, 1.0), 0.11, 1.1)
 		+ star_layer(d, 70.0, 0.94, 0.075, 2.4)
 		+ star_layer(d, 26.0, 0.975, 0.045, 7.0);

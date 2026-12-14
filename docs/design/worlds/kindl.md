@@ -139,8 +139,8 @@ the builder's, tuned from renders; what the owner decided is a rule.
 ## Kindl's light
 
 The *middle* look (above; the snow moon spec §7.6), written by `AirMood` into the outside's
-`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world, and
-space, keep today's look to the bit**, and the interior's camera keeps its own environment.
+`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world keeps
+today's look to the bit** (space has its own sky since 2026-12-14, `docs/design/visual-style.md` §3.10), and the interior's camera keeps its own environment.
 
 - **The middle look:** ambient from the sky (`LIT_SKY` 1.0, held in Kindl's air all the way down, so shade
   takes the sky's colour: blue on snow, warm where the sky is warm; from 2026-12-14 the sky's light in space is

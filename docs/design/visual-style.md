@@ -592,8 +592,9 @@ made.
   lens to nothing (strong at the lens, mostly gone by halfway), softening where it meets rock,
   gone with distance, dimming with the lamp. No hard solids: a beam that reads as a wedge is too
   strong.
-- **Outside is dark, so the lights uncover things.** `SpacePalette.AMBIENT` on the world
-  environment, and a gentle bloom (`glow` on, Screen blend) so lenses, windows and strips halo
+- **Outside is dark, so the lights uncover things.** The outside's faint ambient is the sky's
+  (the nebula's, §3.10; from 2026-12-14), and `SpacePalette.AMBIENT` where a world's air takes
+  the sky's light away (§8.2), on the world environment, and a gentle bloom (`glow` on, Screen blend) so lenses, windows and strips halo
   against it. The interior keeps its own environment on its camera (§2.3). **A world with air by
   day is the exception:** there the ambient is the sky's (§8.2), so the hull is lit and the
   lights only add to it. With no air, nothing changes.
@@ -738,7 +739,7 @@ shader.
   computer's `map_page.gd` is held to the palette too);
 - the set of interior shaders changes (§2.5), or a shader under `data/materials/exterior/` (its
   subfolders included) is not in `WORLD_SHADERS`, or the sheet `WORLD_SHADERS` names for it is
-  missing or does not name it (§8.1). Today: `ground_ease.gdshader`, allowed by §8.2.
+  missing or does not name it (§8.1). Today: `ground_ease.gdshader`, allowed by §8.2, and `space_sky.gdshader`, allowed by §3.10.
 
 Other interior tests pin the rest: render layer 2 and cull mask 2, no interior shadows, colliders
 on protruding props, one light per cell, the doorway clearance, window glass in the `PORTAL`
@@ -850,8 +851,9 @@ will add to them).
   ground wherever you stand. In air the sun is `SKY_MODE_LIGHT_ONLY` and `StarHalo` carries its
   glow, widened with the air.
 - **No air, today's look plus the sky.** At air 0 every value is today's, except that space now
-  has its sky (§3.10) and the shade takes its light: the unturned sky, no fog,
-  `SpacePalette.AMBIENT` at 0.4, bloom 0.05, and the sun in `SKY_MODE_LIGHT_AND_SKY` with its own
+  has its sky (§3.10) and the shade takes its light (the ambient's source is the sky, at energy
+  0.4, so `SpacePalette.AMBIENT`'s colour is used only as the sky's share falls away in air): the
+  unturned sky, no fog, bloom 0.05, and the sun in `SKY_MODE_LIGHT_AND_SKY` with its own
   1° glow. A bare rock still feels like a big rock (`test_air_mood.gd` pins it).
 - **The rim.** From outside, a world with air has a glow round its edge, `LimbGlow` (a child of
   its `BodyProxy`), in the world's sky colours: a ring of three rows of vertices, `RIM_ALPHA` 0.8,

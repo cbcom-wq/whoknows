@@ -149,6 +149,7 @@ func setup(env: Environment, sun: DirectionalLight3D, whereabouts: Whereabouts, 
 		halo: StarHalo = null) -> void:
 	_env = env
 	_sky = env.sky.sky_material as ShaderMaterial
+	assert(_sky != null, "AirMood.setup: the outside's sky must be SpaceSky.material() (a ShaderMaterial)")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_sun = sun
 	_halo = halo

@@ -154,6 +154,12 @@ const NEBULA_A := Color("c2307a")
 const NEBULA_B := Color("5a2aa0")
 const NEBULA_C := Color("ff8a4a")
 const NEBULA_CORE := Color("4fb4ff")
+## The three tints of the nebula's stars (warm, white, cool) and the white the
+## haze is mixed toward. Used raw, not linearised, as the concept used them.
+const NEBULA_STAR_WARM := Color(1.0, 0.8, 0.62)
+const NEBULA_STAR_WHITE := Color(1.0, 0.97, 0.93)
+const NEBULA_STAR_COOL := Color(0.7, 0.8, 1.0)
+const NEBULA_HAZE_WHITE := Color(1.0, 1.0, 1.0)
 ## A world's sky at night, the warm band at dusk, and the sun low in thick
 ## air (spec §6.2). Tuned by rendering.
 const NIGHT_SKY := Color("0b1020")

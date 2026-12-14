@@ -5,17 +5,19 @@
 // the sky is turned in air, added as nebula_energy * nebula_show. Nothing else.
 shader_type sky;
 
-uniform vec3 sky_top_color : source_color = vec3(0.02, 0.02, 0.05);
-uniform vec3 sky_horizon_color : source_color = vec3(0.05, 0.05, 0.09);
-uniform vec3 ground_horizon_color : source_color = vec3(0.05, 0.05, 0.09);
-uniform vec3 ground_bottom_color : source_color = vec3(0.01, 0.01, 0.02);
+// The air's colours have no defaults: SpaceSky.material() sets them from SpacePalette.
+uniform vec3 sky_top_color : source_color;
+uniform vec3 sky_horizon_color : source_color;
+uniform vec3 ground_horizon_color : source_color;
+uniform vec3 ground_bottom_color : source_color;
 uniform float sky_curve = 0.15;
 uniform float ground_curve = 0.15;
 // The star's glow round its disc, in degrees (AirMood's halo_deg).
 uniform float sun_angle_max = 1.0;
 uniform float sun_curve = 0.15;
 
-uniform sampler2D nebula : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
+// Linear HDR (the .exr is BC6H): no source_color, so an 8-bit import never double-converts.
+uniform sampler2D nebula : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black;
 uniform float nebula_energy = 0.15;
 uniform float nebula_show = 1.0;
 // The sky's turn (AirMood.sky_basis of the local up), so the picture is read
@@ -24,7 +26,9 @@ uniform mat3 universe_turn = mat3(1.0);
 
 // The one mapping (the paint tool's inverse): direction -> picture uv.
 vec2 dir_to_uv(vec3 d) {
-	return vec2(0.5 + atan(d.x, -d.z) / TAU, acos(clamp(d.y, -1.0, 1.0)) / PI);
+	// Exactly on a pole atan(0, 0) is undefined: take the seam's side.
+	float turn = (abs(d.x) + abs(d.z) < 1e-6) ? 0.0 : atan(d.x, -d.z);
+	return vec2(0.5 + turn / TAU, acos(clamp(d.y, -1.0, 1.0)) / PI);
 }
 
 vec3 beyond(vec3 d) {
