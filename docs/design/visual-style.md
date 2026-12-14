@@ -623,10 +623,33 @@ any world's air:
 
 ### 3.10 The sky beyond
 
-Space's sky is `data/materials/exterior/space_sky.gdshader` (`SpaceSky`), allowed for space: the
-air and sun as the engine's procedural sky drew them, plus one painted nebula fixed to the
-universe, its light reaching the shade (`docs/superpowers/specs/2026-12-10-space-sky-design.md`).
-Being built: the rules are written here at the owner's checkpoint.
+The universe round our system: one fixed, painted sky, **a picture to look at and a light to pull
+from, never somewhere to go** (`docs/superpowers/specs/2026-12-10-space-sky-design.md`, approved by
+the owner 2026-12-10; brightness settled from renders 2026-12-14). Built from the owner's two
+inspiration images, concept at `docs/concepts/space-sky/`.
+
+- **One sky, painted once.** `data/sky/space_sky.exr` (4096x2048, HDR, equirectangular; painted by
+  `tools/space_sky/paint_space_sky.gd`, colours in `SpacePalette.NEBULA_*`). It is the "Nebula
+  clouds" look: a bright blue core with magenta, violet and orange clouds, dust lanes and three
+  layers of stars (warm, white, cool). It is never regenerated at runtime and never changes.
+- **`space_sky.gdshader` is the one shader the outside's sky may use** (§5; allowed here for
+  space). It draws the air and the sun as the engine's procedural sky did (the colours `AirMood`
+  writes, unchanged), plus the picture times `nebula_energy`. The picture is read through
+  `universe_turn`, so it stays fixed to the universe however `AirMood` turns the sky onto a world's
+  up. It must not move with the sky or with you: you cannot fly to it.
+- **`SpaceSky.NEBULA_ENERGY` is 0.15** (the owner's call 2026-12-14, from renders at 0.25 and
+  0.15). The concept's 0.25 was seen through ACES; space here is linear. Change it only with the
+  owner, from renders.
+- **The anti-goal: dim, warm, chunky stays.** The sky must not drag space toward bright or blue:
+  it only faintly tints the shade, a rock's or a hull's night side or a planet's, and lights still
+  uncover things. `ambient_light_source` is SKY everywhere outside; the sky's share of it
+  (`sky_light`) is 1 in space and leaves with the air to the world's own (0 on a default world,
+  `AirMood.LIT_SKY` on Kindl, so Kindl's shade never dips at the edge of its air).
+- **In air the nebula goes with the top's black**: `nebula_show = 1 - smoothstep(0,
+  AirMood.TOP_FULL_AT, air)` on a default world; a world's sheet may keep some of it
+  (`mood(..., nebula_in_air)`). The sky's light moves with it, so a world's own ambient is
+  unchanged once you are in its air.
+- **Cost:** about 0.02-0.2 ms a frame; the frame-rate floor is not touched.
 
 ## 4. Adding something new
 
@@ -706,7 +729,8 @@ shader.
   and `brick_shell.gd` (phase 3), are in `PAINTING_FILES`; `oasis_palette.gd` is the palette and is
   not. `brick_shell.gd` is also a reusable file, held off the grid. The hull's
   files are `hull_props.gd`, `hull_materials.gd`, `hull_layout.gd` and `hull_dressing.gd`, and
-  the lights' are `ship_lights.gd` and `lights_panel.gd`;
+  the lights' are `ship_lights.gd` and `lights_panel.gd`; the sky's painter is `tools/space_sky/paint_space_sky.gd`
+  and `.gdshader` (its colours are `SpacePalette.NEBULA_*`);
 - `interior_props.gd`, `interior_kit.gd`, `sliding_door.gd`, `toilet_lid.gd`, `item_looks.gd`, `item.gd`,
   `glove.gd`, `hands.gd`, `airlock_hatch.gd`, `airlock_panel.gd`, `airlock_show.gd`,
   `npc_looks.gd`, `droid_look.gd`, `holo_volume.gd`, `ship_computer.gd`, `hull_props.gd` or
@@ -800,11 +824,12 @@ section and §3.8's exception are rules. *The desert* and *Ground cover* in WADI
 *Palms and the oasis* and *Brick* are phase 3's, Parts A and B (the outside; Part C's interiors
 will add to them).
 
-- **No exterior shader: engine materials only**, with one exception. `Environment`,
-  `ProceduralSkyMaterial`, `StandardMaterial3D` and particles. The interior's three shaders stay
+- **No exterior shader: engine materials only**, with two exceptions. `Environment`,
+  `StandardMaterial3D`, particles, and the sky's own shader (§3.10) in place of
+  `ProceduralSkyMaterial`. The interior's three shaders stay
   the budget (§2.5); a fourth needs the owner first, and a world's own shader needs the owner and
-  its sheet (§8.1). The exception, which the
-  owner allowed on 2026-11-20, is `ground_ease.gdshader` (`WorldSurface.ground_material()`, the
+  its sheet (§8.1). The exceptions are the sky's (§3.10) and, which the
+  owner allowed on 2026-11-20, `ground_ease.gdshader` (`WorldSurface.ground_material()`, the
   ground chunks' material): each chunk's vertices, and their lighting, blend from the parent's drawn
   shape to their own by how far each is from the eye (`WorldSurface.morph_band`, the wadis land
   spec §8.6), so the ground comes into focus as you near it and a split or merge moves nothing;
@@ -818,13 +843,14 @@ will add to them).
 - **The sky and haze follow how thick the air is.** `AirMood` (`src/world/air_mood.gd`) writes the
   outside's `WorldEnvironment`. As the air thickens, the horizon takes the world's `sky_low`
   first, then the top takes `sky_high` (both in `SpacePalette.WORLDS`), haze comes up, the
-  ambient lifts and the bloom drops. By night the sky goes to `NIGHT_SKY`; at dusk the horizon
+  ambient lifts and the bloom drops (the nebula goes with the top's black, §3.10). By night the sky goes to `NIGHT_SKY`; at dusk the horizon
   warms to `DUSK` and the sun to `SUN_LOW`. The interior's camera carries its own environment, so
   the cabin never changes.
 - **The sky is turned to the world's up** (`AirMood._turn_sky`), so the horizon lies flat on the
   ground wherever you stand. In air the sun is `SKY_MODE_LIGHT_ONLY` and `StarHalo` carries its
   glow, widened with the air.
-- **No air, no change.** At air 0 every value is today's: the unturned sky, no fog,
+- **No air, today's look plus the sky.** At air 0 every value is today's, except that space now
+  has its sky (§3.10) and the shade takes its light: the unturned sky, no fog,
   `SpacePalette.AMBIENT` at 0.4, bloom 0.05, and the sun in `SKY_MODE_LIGHT_AND_SKY` with its own
   1° glow. A bare rock still feels like a big rock (`test_air_mood.gd` pins it).
 - **The rim.** From outside, a world with air has a glow round its edge, `LimbGlow` (a child of

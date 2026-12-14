@@ -142,8 +142,10 @@ The *middle* look (above; the snow moon spec §7.6), written by `AirMood` into t
 `WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world, and
 space, keep today's look to the bit**, and the interior's camera keeps its own environment.
 
-- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, blended in with the air as the sky is, so shade
-  takes the sky's colour: blue on snow, warm where the sky is warm); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
+- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, held in Kindl's air all the way down, so shade
+  takes the sky's colour: blue on snow, warm where the sky is warm; from 2026-12-14 the sky's light in space is
+  the nebula's, and `sky_light` stays `LIT_SKY` from space through Kindl's air, so the shade never dips at the edge of
+  the air; Kindl's own air hides the nebula, `nebula_in_air` 0, `docs/design/visual-style.md` §3.10); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
   lamps roll off and do not clip); HDR bloom, added over a threshold of 1.0 at levels 1-5 (`FILMIC_GLOW` 0.35),
   so only true lights bloom. Tone mapping cannot blend, so it flips where Kindl's air begins (air 0.001, about 1 km
   up), with the exposure chosen so mid-tones match across the switch (the pad's render is pixel-identical).

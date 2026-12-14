@@ -16,7 +16,7 @@ uniform float sun_angle_max = 1.0;
 uniform float sun_curve = 0.15;
 
 uniform sampler2D nebula : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
-uniform float nebula_energy = 0.25;
+uniform float nebula_energy = 0.15;
 uniform float nebula_show = 1.0;
 // The sky's turn (AirMood.sky_basis of the local up), so the picture is read
 // along the universe's own direction and never turns with the sky.

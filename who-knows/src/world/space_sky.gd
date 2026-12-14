@@ -9,10 +9,9 @@ extends RefCounted
 const SHADER := preload("res://data/materials/exterior/space_sky.gdshader")
 const PICTURE := preload("res://data/sky/space_sky.exr")
 
-## How bright the nebula is drawn. The owner chose 0.25 in the concept, seen
-## through ACES; space here is linear, so this is set from renders to match
-## that look (space sky spec §5.2), and the owner settles it.
-const NEBULA_ENERGY := 0.25
+## How bright the nebula is drawn. The concept's 0.25 was seen through ACES;
+## space here is linear, so the owner settled it from renders (2026-12-14): 0.15.
+const NEBULA_ENERGY := 0.15
 
 ## The sky's material, with the picture and NEBULA_ENERGY; the air's colours
 ## start at today's space.
