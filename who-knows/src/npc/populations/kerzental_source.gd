@@ -3,8 +3,8 @@ extends RefCounted
 
 ## The exterior director's source of Kerzental's people (docs/superpowers/specs/
 ## 2026-12-13-kerzental-people-design.md §11), as WadooSource is Wadoo's: the cast, offered while the
-## village is loaded, restored (under attack nobody is out) and an anchor (your ship, you on foot)
-## is within NEAR_ENOUGH of it.
+## village is loaded and an anchor (your ship, you on foot) is within NEAR_ENOUGH of it. Under attack
+## they are all in the inn (KerzentalSite.inn, once the town has built its room).
 
 const PLACE := &"kerzental"
 const NEAR_ENOUGH := 1500.0
@@ -21,7 +21,7 @@ func _init(p_places: PlaceField) -> void:
 func records(director: NpcDirector) -> Array:
 	var out: Array = []
 	var node := places.loaded(PLACE) if places != null else null
-	if node == null or places.kerzental.attack:
+	if node == null:
 		site = null
 		return out
 	if site == null or site.node != node:
@@ -32,6 +32,9 @@ func records(director: NpcDirector) -> Array:
 			return out
 	site.director = director
 	site.avatar = avatar
+	site.attack = places.kerzental.attack
+	if site.attack and site.inn().is_empty():
+		return out
 	if _records.is_empty():
 		_records = KerzentalCast.records()
 	for r in _records:

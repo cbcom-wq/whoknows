@@ -20,6 +20,9 @@ func score(ctx: NpcContext) -> float:
 
 func think(ctx: NpcContext) -> Intent:
 	var p: Dictionary = ctx.extra[&"person"]
+	var out := _out_of_the_inn(ctx)
+	if out != null:
+		return out
 	if p.has("ring"):
 		return _walk(ctx, p)
 	var s: Array = p["spot"]
@@ -41,3 +44,16 @@ func _walk(ctx: NpcContext, p: Dictionary) -> Intent:
 	var to := KerzentalCast.ring_point(float(ring[0]), bearing)
 	var pace: StringName = p.get("pace", &"walk")
 	return Intent.go(Vector3(to.x, ctx.position.y, -to.y), PACES.get(pace, 0.35), &"carry" if pace == &"carry" else &"")
+
+## Out of the inn by its door, when they are in it (the scare is over): in the doorway's line, then out.
+func _out_of_the_inn(ctx: NpcContext) -> Intent:
+	var town := ctx.extra[&"town"] as KerzentalSite
+	var here := KerzentalSite.flat(ctx.position)
+	if not town.in_inn(here):
+		return null
+	var inn := town.inn()
+	var door_in: Vector2 = inn["door_in"]
+	var to: Vector2 = inn["door_out"]
+	if town.inn_depth(here) > town.inn_depth(door_in) + 0.3:
+		to = door_in
+	return Intent.go(Vector3(to.x, ctx.position.y, -to.y), PACES[&"walk"])

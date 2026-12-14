@@ -12,6 +12,18 @@ const GRAVITY := 9.8
 const GROUND_CELL := 1.0
 ## How far a person keeps from another, and the room the walkers ask of others, m.
 const NEAR := 3.0
+## A scare frightens everyone this near it, m, for this long after the last, s.
+const ALARM_RADIUS := 40.0
+const ALARM_FOR := 30.0
+## The inn's floor's top over its room's frame (the model's floor_floor), and how far in from the walls.
+const INN_FLOOR := 0.2
+const INN_WALL := 0.1
+## Where the refuge's people stand: a grid this fine, m, kept this far from furniture and walls, and the
+## doorway's mark this deep inside the door and this far outside it.
+const SPOT_GRID := 0.75
+const SPOT_CLEAR := 0.5
+const DOOR_IN := 0.9
+const DOOR_OUT := 1.6
 
 var node: Node3D
 var layout: Dictionary
@@ -21,8 +33,15 @@ var centre := Vector3(0.0, -1.0e9, 0.0)
 var director: NpcDirector
 var avatar: Node3D
 
+## True while the village is under attack: everyone is in the inn.
+var attack := false
+## A scare (a villager wounded, anything that frightens): where, and until when (the director's clock).
+var alarm_at := Vector2.ZERO
+var alarm_until := -INF
+
 var _heights := {}  # Vector2i -> Vector3
 var _streets: Array = []
+var _inn := {}
 
 func _init(p_node: Node3D, p_layout: Dictionary, p_ground: Callable, p_centre: Vector3) -> void:
 	id = KerzentalCast.SITE
@@ -55,6 +74,11 @@ func ground(p: Vector2) -> Vector3:
 	var d := _corner(c + Vector2i(0, 1))
 	var e := _corner(c + Vector2i(1, 1))
 	var at := a.lerp(b, t.x).lerp(d.lerp(e, t.x), t.y)
+	if not _inn.is_empty():
+		var l: Vector3 = _inn["inv"] * Vector3(p.x, (_inn["frame"] as Transform3D).origin.y, -p.y)
+		var half: Vector2 = _inn["half"]
+		if absf(l.x) <= half.x - INN_WALL and absf(l.z) <= half.y - INN_WALL:
+			return (_inn["frame"] as Transform3D) * Vector3(l.x, INN_FLOOR, l.z)
 	# Only the height is the ground's: the ground's own east and north run (1 + its height / the world's
 	# radius) too long (0.2% at Kerzental's 15 m on Kindl's 7 km), so a walker placed on it would be carried
 	# off by the difference each step (the first run's walkers left the village at 18 m/s).
@@ -76,6 +100,94 @@ func _lift(p: Vector2) -> float:
 		if on.distance_to(p) <= float(s[4]) * 0.5:
 			lift = maxf(lift, KerzentalBuild.STREET_LIFT + si * KerzentalBuild.STREET_STEP)
 	return lift
+
+## The inn, where they shelter, once the town has built its room: {frame, inv, half (the room's half
+## size, x by z), door_in and door_out (just inside and outside the doorway, [east, north]), boxes
+## (the furniture's, in the room's x, z, grown), spots (where a person stands, [east, north])}; {} before.
+func inn() -> Dictionary:
+	if not _inn.is_empty():
+		return _inn
+	var room := node.get_node_or_null("Rooms/Room_inn") as Node3D if is_instance_valid(node) else null
+	if room == null:
+		return {}
+	var f := room.transform
+	var inner := KerzentalRooms.inner(&"inn")
+	var half := Vector2(inner.x, inner.z)
+	var door := KerzentalRooms.door(&"inn")
+	var boxes: Array[Rect2] = []
+	for c: Node in room.find_children("col_*", "Node3D", true, false):
+		var n := c as Node3D
+		var s := n.transform.basis.get_scale()
+		boxes.append(Rect2(n.transform.origin.x - s.x, n.transform.origin.z - s.z, s.x * 2.0, s.z * 2.0))
+	var inn := {"frame": f, "inv": f.affine_inverse(), "half": half, "boxes": boxes,
+		"door_in": _flat_of(f, Vector2(door.x, door.z + DOOR_IN)), "door_out": _flat_of(f, Vector2(door.x, door.z - DOOR_OUT))}
+	var spots: Array[Vector2] = []
+	var from := Vector2(door.x, door.z + DOOR_IN)
+	var x := -half.x + SPOT_CLEAR
+	while x <= half.x - SPOT_CLEAR:
+		var z := -half.y + SPOT_CLEAR + 1.0
+		while z <= half.y - SPOT_CLEAR:
+			var at := Vector2(x, z)
+			if _clear_room(boxes, at, SPOT_CLEAR) and _clear_line(boxes, from, at):
+				spots.append(_flat_of(f, at))
+			z += SPOT_GRID
+		x += SPOT_GRID
+	inn["spots"] = spots
+	_inn = inn
+	return _inn
+
+static func _flat_of(f: Transform3D, room_xz: Vector2) -> Vector2:
+	return flat(f * Vector3(room_xz.x, INN_FLOOR, room_xz.y))
+
+static func _clear_room(boxes: Array[Rect2], at: Vector2, margin: float) -> bool:
+	for b in boxes:
+		if b.grow(margin).has_point(at):
+			return false
+	return true
+
+## Whether the line from `a` to `b` (room x, z) keeps clear of the furniture.
+static func _clear_line(boxes: Array[Rect2], a: Vector2, b: Vector2) -> bool:
+	var steps := ceili(a.distance_to(b) / 0.2)
+	for i in steps + 1:
+		if not _clear_room(boxes, a.lerp(b, float(i) / maxf(steps, 1)), 0.3):
+			return false
+	return true
+
+## Whether [east, north] `p` is inside the inn's walls.
+func in_inn(p: Vector2) -> bool:
+	var inn := inn()
+	if inn.is_empty():
+		return false
+	var l: Vector3 = inn["inv"] * Vector3(p.x, (inn["frame"] as Transform3D).origin.y, -p.y)
+	var half: Vector2 = inn["half"]
+	return absf(l.x) <= half.x and absf(l.z) <= half.y
+
+## How far in from the doorway's wall [east, north] `p` stands, m (negative: outside it); for the way in and out.
+func inn_depth(p: Vector2) -> float:
+	var inn := inn()
+	var l: Vector3 = inn["inv"] * Vector3(p.x, (inn["frame"] as Transform3D).origin.y, -p.y)
+	return l.z + (inn["half"] as Vector2).y
+
+## Where person `n` stands in the inn, [east, north]; their own, wrapped when the room has fewer.
+func inn_spot(n: int) -> Vector2:
+	var spots: Array = inn()["spots"]
+	return spots[(n * 7) % spots.size()] if not spots.is_empty() else inn()["door_in"]
+
+## A scare at `at` [east, north], now.
+func scare(at: Vector2) -> void:
+	alarm_at = at
+	alarm_until = _now() + ALARM_FOR
+
+## Whether `p` is frightened at `time`.
+func frightened(p: Vector2, time: float) -> bool:
+	return time < alarm_until and p.distance_to(alarm_at) < ALARM_RADIUS
+
+func _now() -> float:
+	return director.time if director != null else 0.0
+
+## A villager was hurt: they are all frightened, wherever it was.
+func wounded(npc: Npc, _hit: Hit, _taken: float) -> void:
+	scare(flat(npc.local_position()))
 
 ## The way from `from` to `to`, [east, north]: straight.
 func route(from: Vector2, to: Vector2) -> PackedVector2Array:
@@ -121,7 +233,11 @@ func start_pose(record: NpcRecord, _time: float) -> Transform3D:
 	var heading := Vector2(0.0, 1.0)
 	if n >= 0:
 		var who := KerzentalCast.PEOPLE[n] as Dictionary
-		if who.has("ring"):
+		if attack and not inn().is_empty():
+			var door_at: Vector2 = inn()["door_out"]
+			p = inn_spot(n)
+			heading = (door_at - p).normalized()
+		elif who.has("ring"):
 			var way := float((who["ring"] as Array)[2])
 			var radial := (p - KerzentalCast.TREE).normalized()
 			heading = Vector2(radial.y, -radial.x) * way
@@ -136,3 +252,6 @@ func start_pose(record: NpcRecord, _time: float) -> Transform3D:
 func fill(ctx: NpcContext, npc: Npc) -> void:
 	ctx.extra[&"town"] = self
 	ctx.extra[&"person"] = person(npc.record)
+	ctx.extra[&"index"] = KerzentalCast.index_of(npc.record.id)
+	ctx.extra[&"attack"] = attack
+	ctx.extra[&"frightened"] = frightened(flat(ctx.position), ctx.time)

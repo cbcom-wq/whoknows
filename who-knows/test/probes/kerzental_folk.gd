@@ -79,6 +79,10 @@ var _placed := false
 var _motion := false
 ## `live`: the game's own people (KerzentalSource, the exterior director) instead of the probe's.
 var _live := false
+## `scared`: a villager is hurt (a real Hit on Rosa) and the scare never ends, so the inn stays full for the
+## renders; `recover`: the same, then the scare is let lapse and everyone is watched out again.
+var _scared := false
+var _recover := false
 ## The rigged cast as placed: dicts of id, node, player, what, and for movers radius, bearing, way, speed.
 var _movers: Array = []
 var _town: Node3D
@@ -90,6 +94,8 @@ var _tick := false
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	_live = args.has("live")
+	_scared = args.has("scared")
+	_recover = args.has("recover")
 	_folk = not (args.has("nofolk") or _live)
 	_motion = args.has("motion")
 	await super._run()
@@ -297,6 +303,9 @@ func _wait_for_live() -> void:
 			var npc: Node3D = director.live[id]
 			var l := _town_local(npc)
 			print("live      %-18s east %6.1f north %6.1f up %5.2f" % [id, l.x, -l.z, l.y])
+	if _scared or _recover:
+		await _scare_and_watch(director)
+		return
 	# a walker's way, a sample every half second of game time
 	var walker: Node3D = director.live.get(&"kerzental:hans")
 	for i in 20:
@@ -312,3 +321,49 @@ func _wait_for_live() -> void:
 func _town_local(npc: Node3D) -> Vector3:
 	var places: PlaceField = _scene.get("places")
 	return places.loaded(&"kerzental").to_local(npc.global_position)
+
+## Hurts Rosa for real (Npc.receive_hit), watches everyone go into the inn, and for `recover` lets the scare lapse and
+## watches them come out and take up the day again.
+func _scare_and_watch(director: NpcDirector) -> void:
+	var source: KerzentalSource = _scene.get("kerzental_folk")
+	var site := source.site
+	var rosa: Npc = director.live.get(&"kerzental:rosa")
+	var hit := Hit.make(rosa.global_position, Vector3.UP, Vector3.DOWN, Vector3.ZERO, null)
+	hit.damage = 5.0
+	rosa.receive_hit(hit)
+	print("scare   rosa hurt, alarm until %.1f (clock %.1f)" % [site.alarm_until, director.time])
+	var inn_all := false
+	for i in 40:
+		var from := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - from < 1000:
+			await process_frame
+		var n := _in_inn(director, site)
+		print("scare   %2d s: %d of %d in the inn" % [i + 1, n, director.live.size()])
+		if n >= KerzentalCast.count():
+			inn_all = true
+			break
+	if not inn_all:
+		_fails += 1
+		print("FAIL    not everyone reached the inn")
+	if _scared:
+		site.alarm_until = INF
+		return
+	for i in 50:
+		var from := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - from < 1000:
+			await process_frame
+		var n := _in_inn(director, site)
+		print("calm    %2d s: %d in the inn (clock %.1f, alarm until %.1f)" % [i + 1, n, director.time, site.alarm_until])
+		if i > 32 and n == 0:
+			break
+	if _in_inn(director, site) != 0:
+		_fails += 1
+		print("FAIL    they did not come out")
+
+func _in_inn(director: NpcDirector, site: KerzentalSite) -> int:
+	var n := 0
+	var inverse := site.frame().affine_inverse()
+	for id: StringName in director.live:
+		if String(id).begins_with("kerzental:") and site.in_inn(KerzentalSite.flat(inverse * (director.live[id] as Node3D).global_position)):
+			n += 1
+	return n

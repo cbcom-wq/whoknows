@@ -222,3 +222,20 @@ Each on its own branch, rendered at eye height, shown to the owner.
    cuffs at the wrist. Say if the gloves are wanted.
 4. **Missing clips** (baking, hammering, singing): hand-made in Blender, or left out and the job
    replaced by the nearest library clip?
+
+## 15. As built
+
+**Base (2026-12-13, `9a949f5`):** the eighteen live in the restored village (`KerzentalCast`, `KerzentalSite`,
+`KerzentalSource`, `KerzentalLook`, `kerzental_villager`, `kerzental_day`): standers keep a spot and a clip, eight
+walk or jog round the tree. 18 awake: 102–116 fps at 1280×720.
+
+**Hiding and fleeing (stage 4, first part):**
+- **Under attack** all eighteen are made live inside the inn (the village's refuge, once the town has built its room),
+  standing or crouched where `KerzentalSite.inn_spot` puts them: grid points clear of the furniture and in a clear
+  line from the door. The key people stand with arms folded; the rest crouch, all facing the door.
+- **A scare** (`KerzentalSite.scare`; a villager wounded does it, so will the Krampus and the Overseers) frightens everyone
+  within 40 m for 30 s after the last. They run (jog) to the inn, go in at the door and hide there; when it has
+  been quiet they walk out and take up their day again. Probe: `kerzental_folk.gd live recover` (18 in the inn
+  11 s after Rosa is hurt; all out again 8 s after the scare lapses).
+- **Not yet:** what hurts them beyond a wound (annoyance, turning on the player, armed villagers), death and the reset,
+  children immune, homes and the church as other hiding places, the wounded one's own stagger.
