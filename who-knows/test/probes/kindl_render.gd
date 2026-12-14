@@ -944,7 +944,7 @@ func _shot(shot_name: String) -> void:
 	print("air     %s: altitude %.0f m, air %.4f, sun_up %.3f, fog %s %s, wash %.2f, tonemap %d, sky top #%s horizon #%s, ambient %.2f" % [
 		shot_name, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off", _sci(env.fog_density),
 		1.0 - BodyLook.far_material().albedo_color.r,
-		env.tonemap_mode, _sky().sky_top_color.to_html(false), _sky().sky_horizon_color.to_html(false), env.ambient_light_energy])
+		env.tonemap_mode, Color(_sky().get_shader_parameter(&"sky_top_color")).to_html(false), Color(_sky().get_shader_parameter(&"sky_horizon_color")).to_html(false), env.ambient_light_energy])
 
 func _all_nodes(n: Node) -> Array:
 	var out := [n]
