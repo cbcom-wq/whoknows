@@ -1031,6 +1031,9 @@ func _wire_npcs() -> void:
 	# Kerzental's people, once the village is restored and you are near it.
 	kerzental_folk = KerzentalSource.new(places)
 	kerzental_folk.avatar = _avatar
+	kerzental_folk.state = kerzental_state
+	# killing one of them, or losing a key one, costs what dying does: you black out and wake
+	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
 	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors

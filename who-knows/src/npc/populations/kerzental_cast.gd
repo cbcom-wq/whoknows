@@ -74,7 +74,12 @@ static func records() -> Array[NpcRecord]:
 	return out
 
 ## The species a role is.
-static func species_of(_role: StringName) -> StringName:
+static func species_of(role: StringName) -> StringName:
+	match role:
+		&"key":
+			return &"kerzental_key"
+		&"child":
+			return &"kerzental_child"
 	return &"kerzental_villager"
 
 static func seed_of(n: int) -> int:

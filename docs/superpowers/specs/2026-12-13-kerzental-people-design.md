@@ -237,5 +237,10 @@ walk or jog round the tree. 18 awake: 102–116 fps at 1280×720.
   within 40 m for 30 s after the last. They run (jog) to the inn, go in at the door and hide there; when it has
   been quiet they walk out and take up their day again. Probe: `kerzental_folk.gd live recover` (18 in the inn
   11 s after Rosa is hurt; all out again 8 s after the scare lapses).
-- **Not yet:** what hurts them beyond a wound (annoyance, turning on the player, armed villagers), death and the reset,
-  children immune, homes and the church as other hiding places, the wounded one's own stagger.
+- **Harm (Q4–Q6, `KerzentalState`, `KerzentalSite.wounded/died`):** each wound from anyone but another Npc is counted
+  against you; the third turns the village on you for good (saved), and while you are within 90 m of the tree they
+  hide in the inn. Wounded, they stagger (`Hit_Chest`). They soak damage (villager 150 hp, key 600, child
+  unkillable). A throwaway you hurt who dies, or any key villager dying (by anyone), costs you what dying does: you
+  black out and wake at the ship. An enemy killing a throwaway costs you nothing. Probe: `kerzental_folk.gd live harm`.
+- **Not yet:** armed villagers firing back (no weapon prop or clip yet), hostility ever ending, the town shutting
+  you out (doors, shops, panels: there is no talking yet), homes and the church as other hiding places.

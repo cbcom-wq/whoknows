@@ -83,6 +83,9 @@ var _live := false
 ## renders; `recover`: the same, then the scare is let lapse and everyone is watched out again.
 var _scared := false
 var _recover := false
+## `harm`: the rules of §7 played through on the live people (wounds, children, deaths, the town turning).
+var _harm := false
+var _harm_done := false
 ## The rigged cast as placed: dicts of id, node, player, what, and for movers radius, bearing, way, speed.
 var _movers: Array = []
 var _town: Node3D
@@ -96,6 +99,7 @@ func _run() -> void:
 	_live = args.has("live")
 	_scared = args.has("scared")
 	_recover = args.has("recover")
+	_harm = args.has("harm")
 	_folk = not (args.has("nofolk") or _live)
 	_motion = args.has("motion")
 	await super._run()
@@ -306,6 +310,10 @@ func _wait_for_live() -> void:
 	if _scared or _recover:
 		await _scare_and_watch(director)
 		return
+	if _harm and not _harm_done:
+		_harm_done = true
+		await _harm_rules(director)
+		return
 	# a walker's way, a sample every half second of game time
 	var walker: Node3D = director.live.get(&"kerzental:hans")
 	for i in 20:
@@ -365,5 +373,73 @@ func _in_inn(director: NpcDirector, site: KerzentalSite) -> int:
 	var inverse := site.frame().affine_inverse()
 	for id: StringName in director.live:
 		if String(id).begins_with("kerzental:") and site.in_inn(KerzentalSite.flat(inverse * (director.live[id] as Node3D).global_position)):
+			n += 1
+	return n
+
+func _wound(director: NpcDirector, id: String, damage: float, by: Node = null) -> void:
+	var npc: Npc = director.live.get(StringName("kerzental:" + id))
+	var hit := Hit.make(npc.global_position, Vector3.UP, Vector3.DOWN, Vector3.ZERO, by)
+	hit.damage = damage
+	npc.receive_hit(hit)
+
+func _is_dead(director: NpcDirector, id: String) -> bool:
+	var npc: Npc = director.live.get(StringName("kerzental:" + id))
+	return npc != null and npc.is_dead()
+
+func _check(ok: bool, what: String) -> void:
+	print("%s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		_fails += 1
+
+func _wait_s(seconds: float) -> void:
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < int(seconds * 1000.0):
+		await process_frame
+
+func _harm_rules(director: NpcDirector) -> void:
+	var source: KerzentalSource = _scene.get("kerzental_folk")
+	var site := source.site
+	var state := site.state
+	var resets := [0]
+	source.reset = func() -> void: resets[0] += 1
+	# you, standing by the tree (the probe's avatar waits at the pad, outside the village)
+	var you := Node3D.new()
+	_scene.get("places").loaded(&"kerzental").add_child(you)
+	you.position = Vector3(KerzentalCast.TREE.x + 5.0, 0.0, -KerzentalCast.TREE.y)
+	source.avatar = you
+	await process_frame
+	var rosa: Npc = director.live.get(&"kerzental:rosa")
+	_wound(director, "josef", 20.0)
+	_wound(director, "josef", 20.0)
+	_check(state.hits == 2 and not state.hostile and not _is_dead(director, "josef"), "two wounds only annoy: hits %d, hostile %s" % [state.hits, state.hostile])
+	_wound(director, "toni", 100000.0)
+	_check(not _is_dead(director, "toni") and resets[0] == 0, "a child cannot be killed")
+	_check(state.hits == 3 and state.hostile, "the third wound turns the village on you: hits %d" % state.hits)
+	_wound(director, "anna", 1000.0, rosa)
+	await _wait_s(1.0)
+	_check(_is_dead(director, "anna") and resets[0] == 0 and state.hits == 3, "an enemy kills a villager: no reset, no count against you (resets %d, hits %d)" % [resets[0], state.hits])
+	_check(state.hostile, "the third wound (on a child) turned the village on you")
+	_wound(director, "josef", 1000.0)
+	await _wait_s(1.0)
+	_check(_is_dead(director, "josef") and resets[0] == 1, "killing one you hurt costs you: resets %d" % resets[0])
+	_wound(director, "rosa", 100000.0, director.live.get(&"kerzental:greta"))
+	await _wait_s(1.0)
+	_check(_is_dead(director, "rosa") and resets[0] == 2, "losing a key villager costs you: resets %d" % resets[0])
+	await _wait_s(8.0)
+	site.alarm_until = -INF
+	await _wait_s(25.0)
+	var living := 0
+	for id: StringName in director.live:
+		if String(id).begins_with("kerzental:") and not (director.live[id] as Npc).is_dead():
+			living += 1
+	var inside := _in_inn(director, site) - _dead_in_inn(director, site)
+	_check(living > 0 and inside == living, "hostile, they stay in the inn though the scare has lapsed: %d of %d" % [inside, living])
+
+func _dead_in_inn(director: NpcDirector, site: KerzentalSite) -> int:
+	var n := 0
+	var inverse := site.frame().affine_inverse()
+	for id: StringName in director.live:
+		var npc := director.live[id] as Npc
+		if String(id).begins_with("kerzental:") and npc.is_dead() and site.in_inn(KerzentalSite.flat(inverse * npc.global_position)):
 			n += 1
 	return n

@@ -26,6 +26,8 @@ const CARRY_PACE := 0.67
 const JOG_PACE := 5.9
 const LIB_HIPS := 0.917
 const BLEND := 0.3
+## Into a stagger, s.
+const SNAP := 0.08
 ## Level of detail, by the distance to the camera drawing it, m.
 const SHADOW_WITHIN := 25.0
 const FULL_RATE_WITHIN := 30.0
@@ -111,9 +113,14 @@ func skeleton() -> Skeleton3D:
 func act(p_action: StringName) -> void:
 	action = p_action
 
-## A wound: nothing yet (the base has no stagger).
+## A wound: a stagger, played through (nothing once dead).
 func hurt(_share: float) -> void:
-	pass
+	if action == &"dead" or player == null or not player.has_animation(&"Hit_Chest"):
+		return
+	clip = &"Hit_Chest"
+	player.speed_scale = 1.0
+	player.play(clip, SNAP)
+	player.seek(0.0, false)
 
 func _process(delta: float) -> void:
 	if player == null or not is_visible_in_tree():
@@ -155,6 +162,9 @@ func speed() -> float:
 ## The clip for now: moving, by its speed; standing, by the action.
 func _choose(at_once: bool) -> void:
 	if action == &"dead" and clip == &"Death01":
+		return
+	# a stagger plays to its end
+	if clip == &"Hit_Chest" and action != &"dead" and player.is_playing():
 		return
 	var s := speed()
 	var want: StringName = CLIPS.get(action, &"Idle_Relaxed")

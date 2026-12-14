@@ -13,6 +13,9 @@ var places: PlaceField
 ## You: they keep a little room from you.
 var avatar: Node3D
 var site: KerzentalSite
+## What the village has against you, and what killing one of them costs you (see KerzentalSite).
+var state: KerzentalState
+var reset: Callable
 var _records: Array[NpcRecord] = []
 
 func _init(p_places: PlaceField) -> void:
@@ -33,6 +36,8 @@ func records(director: NpcDirector) -> Array:
 	site.director = director
 	site.avatar = avatar
 	site.attack = places.kerzental.attack
+	site.state = state if state != null else places.kerzental
+	site.reset = reset
 	if site.attack and site.inn().is_empty():
 		return out
 	if _records.is_empty():

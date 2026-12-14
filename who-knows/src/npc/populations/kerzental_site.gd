@@ -15,6 +15,8 @@ const NEAR := 3.0
 ## A scare frightens everyone this near it, m, for this long after the last, s.
 const ALARM_RADIUS := 40.0
 const ALARM_FOR := 30.0
+## Turned against you, they hide while you are this near the market tree, m.
+const TOWN_RADIUS := 90.0
 ## The inn's floor's top over its room's frame (the model's floor_floor), and how far in from the walls.
 const INN_FLOOR := 0.2
 const INN_WALL := 0.1
@@ -35,6 +37,12 @@ var avatar: Node3D
 
 ## True while the village is under attack: everyone is in the inn.
 var attack := false
+## What the village has against you (KerzentalState), and what a death costs you (a Callable: you black out
+## and wake, as when you die); set by the source.
+var state: KerzentalState
+var reset: Callable
+## Those you have hurt, who die for you.
+var _hurt_by_you := {}
 ## A scare (a villager wounded, anything that frightens): where, and until when (the director's clock).
 var alarm_at := Vector2.ZERO
 var alarm_until := -INF
@@ -185,9 +193,30 @@ func frightened(p: Vector2, time: float) -> bool:
 func _now() -> float:
 	return director.time if director != null else 0.0
 
-## A villager was hurt: they are all frightened, wherever it was.
-func wounded(npc: Npc, _hit: Hit, _taken: float) -> void:
+## A villager was hurt: they are all frightened, wherever it was. A wound from anyone but another Npc is
+## yours: it counts against you (the third turns the village on you), and if it kills, you pay for it.
+func wounded(npc: Npc, hit: Hit, _taken: float) -> void:
 	scare(flat(npc.local_position()))
+	if hit != null and is_instance_valid(hit.source) and hit.source is Npc:
+		return
+	_hurt_by_you[npc.record.id] = true
+	if state != null:
+		state.annoy()
+
+## A villager died: a key one is a lost village, and anyone you hurt is on your head. Either way you
+## black out and wake, as if you had died yourself (Q4, Q5); children cannot be killed (their species' health).
+func died(npc: Npc) -> void:
+	var n := KerzentalCast.index_of(npc.record.id)
+	var key: bool = n >= 0 and (KerzentalCast.PEOPLE[n] as Dictionary).get("role", &"") == &"key"
+	if (key or _hurt_by_you.has(npc.record.id)) and reset.is_valid():
+		reset.call()
+	_hurt_by_you.erase(npc.record.id)
+
+## Whether you are within the village (near its tree).
+func you_in_town() -> bool:
+	if not is_instance_valid(avatar) or not avatar.is_inside_tree():
+		return false
+	return flat(frame().affine_inverse() * avatar.global_position).distance_to(KerzentalCast.TREE) < TOWN_RADIUS
 
 ## The way from `from` to `to`, [east, north]: straight.
 func route(from: Vector2, to: Vector2) -> PackedVector2Array:
@@ -254,4 +283,4 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	ctx.extra[&"person"] = person(npc.record)
 	ctx.extra[&"index"] = KerzentalCast.index_of(npc.record.id)
 	ctx.extra[&"attack"] = attack
-	ctx.extra[&"frightened"] = frightened(flat(ctx.position), ctx.time)
+	ctx.extra[&"frightened"] = frightened(flat(ctx.position), ctx.time) or (state != null and state.hostile and you_in_town())
