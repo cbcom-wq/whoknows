@@ -19,6 +19,34 @@ var attack := true
 ## Wounds you have dealt its people, and whether that was too many: they run from you, for good.
 var hits := 0
 var hostile := false
+## You have heard Rosa Hagn's story, and what you told her of the mission (&"" none, &"later", &"accepted").
+var met_mayor := false
+var mission: StringName = &""
+## How many times each speaker (a record id) has spoken to you, so one with several lines goes through them in turn.
+var heard := {}
+
+## Counts one more time `speaker` spoke; returns how many times before this.
+func heard_from(speaker: StringName) -> int:
+	var n := int(heard.get(speaker, 0))
+	heard[speaker] = n + 1
+	return n
+
+## The facts lines are chosen by (KerzentalLines), as plain values.
+func facts() -> Dictionary:
+	return {"attack": attack, "hostile": hostile, "hits": hits, "met_mayor": met_mayor, "mission": String(mission)}
+
+## What a line's `then` does to the village's state; false if it is not one of its own.
+func apply(then: String) -> bool:
+	match then:
+		"met_mayor":
+			met_mayor = true
+		"mission_accepted":
+			mission = &"accepted"
+		"mission_later":
+			mission = &"later"
+		_:
+			return false
+	return true
 
 ## One wound dealt by you: the third turns the village against you.
 func annoy() -> void:
@@ -35,11 +63,19 @@ func set_attack(on: bool) -> void:
 	changed.emit()
 
 func to_dict() -> Dictionary:
-	return {"attack": attack, "hits": hits, "hostile": hostile}
+	var h := {}
+	for k: StringName in heard:
+		h[String(k)] = heard[k]
+	return {"attack": attack, "hits": hits, "hostile": hostile, "met_mayor": met_mayor, "mission": String(mission), "heard": h}
 
 static func from_dict(d: Dictionary) -> KerzentalState:
 	var s := KerzentalState.new()
 	s.attack = bool(d.get("attack", true))
 	s.hits = int(d.get("hits", 0))
 	s.hostile = bool(d.get("hostile", false))
+	s.met_mayor = bool(d.get("met_mayor", false))
+	s.mission = StringName(str(d.get("mission", "")))
+	var h: Dictionary = d.get("heard", {})
+	for k: String in h:
+		s.heard[StringName(k)] = int(h[k])
 	return s

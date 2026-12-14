@@ -16,6 +16,9 @@ var site: KerzentalSite
 ## What the village has against you, and what killing one of them costs you (see KerzentalSite).
 var state: KerzentalState
 var reset: Callable
+## Showing what they say, and what of you their lines read (KerzentalSite.on_talk, you).
+var on_talk: Callable
+var you: Callable
 var _records: Array[NpcRecord] = []
 
 func _init(p_places: PlaceField) -> void:
@@ -38,6 +41,8 @@ func records(director: NpcDirector) -> Array:
 	site.attack = places.kerzental.attack
 	site.state = state if state != null else places.kerzental
 	site.reset = reset
+	site.on_talk = on_talk
+	site.you = you
 	if site.attack and site.inn().is_empty():
 		return out
 	if _records.is_empty():

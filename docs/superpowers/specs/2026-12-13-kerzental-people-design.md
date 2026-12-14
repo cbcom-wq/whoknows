@@ -252,3 +252,12 @@ walk or jog round the tree. 18 awake: 102–116 fps at 1280×720.
   black out and wake at the ship. An enemy killing a throwaway costs you nothing. Probe: `kerzental_folk.gd live harm`.
 - **Not yet:** armed villagers firing back (no weapon prop or clip yet), hostility ever ending, the town shutting
   you out (doors, shops, panels: there is no talking yet), homes and the church as other hiding places.
+
+**Talking (stage 3, first part):** `[F]` Talk to anyone in the village, through the Wadees' interaction (`NpcTalk`) and
+the scene's panel. `data/kerzental/lines.json` is picked by `KerzentalLines` with the Wadees' rules (a name over a
+role over anyone), by `KerzentalState.facts()` (attack, hostile, met_mayor, mission); every person has a line in
+each state, and everyone says "They will not look at you." once the village is hostile. Under attack Rosa Hagn tells
+her story in the inn and ends on one choice, which sets `mission` (`accepted`/`later`, saved) and is the hand-off to the
+mission (nothing reads `mission` yet). While talked to a person stops (`converse`), faces you and plays the talking clip.
+Not yet: the offering to win them back, regard, key people's own panels beyond the Bürgermeisterin, Liesl as a guide,
+sitting talkers, shops.

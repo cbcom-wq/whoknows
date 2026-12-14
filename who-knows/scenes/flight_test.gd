@@ -1032,6 +1032,7 @@ func _wire_npcs() -> void:
 	kerzental_folk = KerzentalSource.new(places)
 	kerzental_folk.avatar = _avatar
 	kerzental_folk.state = kerzental_state
+	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
 	# killing one of them, or losing a key one, costs what dying does: you black out and wake
 	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
 	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk]
@@ -1072,10 +1073,10 @@ func _indoors() -> bool:
 ## You speak to a Wadee (Wadoo spec §6): you stand still, the panel shows what
 ## they say, and they face you until it shuts (WadooSite.talk, through
 ## WadooSource.on_talk).
-func _talk_with(npc: Npc, person: Dictionary, said: Dictionary) -> void:
+func _talk_with(npc: Npc, person: Dictionary, said: Dictionary, kerzental := false) -> void:
 	if dialog == null or dialog.is_open():
 		return
-	_talking = {"npc": npc, "said": said}
+	_talking = {"npc": npc, "said": said, "kerzental": kerzental}
 	_avatar.set_control_enabled(false)
 	_avatar.set_at_station(true)
 	dialog.open(str(person.get("title", person.get("name", ""))), said.get("pages", []), said.get("choice", {}))
@@ -1083,12 +1084,21 @@ func _talk_with(npc: Npc, person: Dictionary, said: Dictionary) -> void:
 ## The panel shut: what was said, and the answer picked, take effect.
 func _talk_done(answer: int) -> void:
 	var said: Dictionary = _talking.get("said", {})
+	var kerzental: bool = _talking.get("kerzental", false)
 	_talking = {}
-	_wadoo_effect(str(said.get("then", "")))
+	var effect := func(then: String) -> void:
+		if kerzental:
+			kerzental_state.apply(then)
+		else:
+			_wadoo_effect(then)
+	effect.call(str(said.get("then", "")))
 	var answers: Array = (said.get("choice", {}) as Dictionary).get("answers", [])
 	if answer >= 0 and answer < answers.size():
-		_wadoo_effect(str((answers[answer] as Dictionary).get("then", "")))
-	if wadoo != null and wadoo.site != null:
+		effect.call(str((answers[answer] as Dictionary).get("then", "")))
+	if kerzental:
+		if kerzental_folk != null and kerzental_folk.site != null:
+			kerzental_folk.site.end_talk()
+	elif wadoo != null and wadoo.site != null:
 		wadoo.site.end_talk()
 	_avatar.set_at_station(false)
 	if _avatar.downed == null:

@@ -85,6 +85,8 @@ var _scared := false
 var _recover := false
 ## `harm`: the rules of §7 played through on the live people (wounds, children, deaths, the town turning).
 var _harm := false
+## `talk`: speak to Rosa through the real interaction (NpcTalk) and the scene's own panel.
+var _talk := false
 var _harm_done := false
 ## The rigged cast as placed: dicts of id, node, player, what, and for movers radius, bearing, way, speed.
 var _movers: Array = []
@@ -100,6 +102,7 @@ func _run() -> void:
 	_scared = args.has("scared")
 	_recover = args.has("recover")
 	_harm = args.has("harm")
+	_talk = args.has("talk")
 	_folk = not (args.has("nofolk") or _live)
 	_motion = args.has("motion")
 	await super._run()
@@ -310,6 +313,10 @@ func _wait_for_live() -> void:
 	if _scared or _recover:
 		await _scare_and_watch(director)
 		return
+	if _talk and not _harm_done:
+		_harm_done = true
+		await _talk_to_rosa(director)
+		return
 	if _harm and not _harm_done:
 		_harm_done = true
 		await _harm_rules(director)
@@ -443,3 +450,29 @@ func _dead_in_inn(director: NpcDirector, site: KerzentalSite) -> int:
 		if String(id).begins_with("kerzental:") and npc.is_dead() and site.in_inn(KerzentalSite.flat(inverse * npc.global_position)):
 			n += 1
 	return n
+
+func _talk_to_rosa(director: NpcDirector) -> void:
+	var rosa: Npc = director.live.get(&"kerzental:rosa")
+	var dialog: Node = _scene.get("dialog")
+	_check(NpcTalk.can(rosa, null), "you can talk to Rosa")
+	print("prompt  %s" % NpcTalk.prompt(rosa))
+	NpcTalk.run(rosa, null)
+	await _wait_s(2.5)
+	_check(dialog.is_open(), "the panel is open on her story")
+	var look: KerzentalLook = rosa.look
+	print("brain   %s scores %s" % [rosa.brain.current.id if rosa.brain.current != null else "none", rosa.brain.scores])
+	_check(look.clip == &"Idle_Talking", "she talks (clip %s)" % look.clip)
+	var state: KerzentalState = _scene.get("kerzental_state")
+	print("state   met_mayor %s mission %s" % [state.met_mayor, state.mission])
+	if OS.get_cmdline_user_args().has("talkopen"):
+		return
+	# every page, then the first answer, as the keys do
+	for i in 8:
+		if not dialog.is_open():
+			break
+		if dialog.stage == &"choice":
+			dialog.pick(0)
+		else:
+			dialog.next()
+		await _wait_s(0.2)
+	print("state   after: met_mayor %s mission %s, open %s" % [state.met_mayor, state.mission, dialog.is_open()])

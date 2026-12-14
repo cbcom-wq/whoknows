@@ -41,6 +41,11 @@ var attack := false
 ## and wake, as when you die); set by the source.
 var state: KerzentalState
 var reset: Callable
+## Shows what they say (the scene's panel): Callable(npc, person, said); and what of you the lines read.
+var on_talk: Callable
+var you: Callable
+## Who is talking with you now (a record id), &"" none.
+var talking: StringName = &""
 ## Those you have hurt, who die for you.
 var _hurt_by_you := {}
 ## A scare (a villager wounded, anything that frightens): where, and until when (the director's clock).
@@ -212,6 +217,31 @@ func died(npc: Npc) -> void:
 		reset.call()
 	_hurt_by_you.erase(npc.record.id)
 
+## Whether `npc` will talk to you now: the village is wired to a panel and no one else is talking with you.
+func can_talk(npc: Npc) -> bool:
+	return state != null and on_talk.is_valid() and not npc.down and (talking == &"" or talking == npc.record.id)
+
+## Their title if they have one (Bürgermeisterin Hagn), else their name.
+func talk_name(npc: Npc) -> String:
+	var p := person(npc.record)
+	var title := str(p.get("title", ""))
+	return title if title != "" else str(p.get("name", ""))
+
+## You speak to `npc`: the line their state and yours call for (KerzentalLines), shown by the scene; they stop
+## and face you until end_talk.
+func talk(npc: Npc, _actor: Node) -> void:
+	if not can_talk(npc):
+		return
+	var p := person(npc.record)
+	var said := KerzentalLines.shared().pick(p, state, npc.record.id, you.call() if you.is_valid() else {})
+	if said.is_empty():
+		return
+	talking = npc.record.id
+	on_talk.call(npc, p, said)
+
+func end_talk() -> void:
+	talking = &""
+
 ## Whether you are within the village (near its tree).
 func you_in_town() -> bool:
 	if not is_instance_valid(avatar) or not avatar.is_inside_tree():
@@ -282,5 +312,6 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	ctx.extra[&"town"] = self
 	ctx.extra[&"person"] = person(npc.record)
 	ctx.extra[&"index"] = KerzentalCast.index_of(npc.record.id)
+	ctx.extra[&"talking"] = talking != &"" and talking == npc.record.id
 	ctx.extra[&"attack"] = attack
 	ctx.extra[&"frightened"] = frightened(flat(ctx.position), ctx.time) or (state != null and state.hostile and you_in_town())
