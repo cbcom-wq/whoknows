@@ -29,7 +29,8 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
   Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
-  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.; the day and night cycle
+  (*Kindl's day*, below), Checkpoint E, 2026-12-13, **waiting for the owner**.
 
 ## The middle look
 
@@ -172,6 +173,29 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
   (the owner approved them at Checkpoint B).
 - **What other towns take later:** a window shader (a fake room behind the glass) would be a new exterior shader
   (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
+
+## Kindl's day
+
+Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-design.md`, plan
+`docs/superpowers/plans/2026-12-13-day-night.md`). Nothing on or under the ground moves: **only the light turns.**
+
+- **A day is 1200 s** (`day_seconds` 1200 on Kindl in `data/systems/kesdra.json`, `WorldClock`). **Clock zero is the
+  old fixed light** (the landing in the afternoon, Kerzental on the dusk line), so a new game and every old save begin
+  as the game always looked. The clock is saved as the optional part `clock`.
+- **The apparent sun** (`SunClock`): inside Kindl's well the sun, its light, its disc and its halo are the true star's
+  direction turned about Kindl's axis (perpendicular to the ways to WADIS and to the star) by the clock's angle.
+  WADIS stays fixed in Kindl's sky (the moon is tidally locked) and its phase cycles with the day; WADIS-shine follows
+  the apparent sun.
+- **The handoff:** the star itself is still the real body you can fly to, and nothing about it moves for the map,
+  the warp or any other world. Climbing, the true star's unshadowed light and disc come in as the apparent ones go
+  out, from `HAND_FROM` 0.1 to `HAND_TO` 2.2 of the air's top (about 107 m to 2345 m on Kindl), and the band ends inside the well.
+  The total light never jumps (`test_total_light_is_continuous_across_the_band_and_the_well_edge`). A first band of
+  0.55 to 0.95 popped from moonlit to day in about 300 m, so it was widened. Above the band, and outside the well, the true star is the sun.
+- **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
+  reaches 60°. That is the geometry, not a setting.
+- **Checkpoint E, the cycle's look (2026-12-13): waiting for the owner.** Renders: the landing and Kerzental at
+  morning, noon, dusk and night at eye height, and the climb from the landing at dusk and at night
+  (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`).
 
 ## Tried and rejected
 
