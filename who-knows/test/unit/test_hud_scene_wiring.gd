@@ -341,10 +341,13 @@ func test_the_controls_card_is_on_the_screen():
 	assert_true(_root.get_node_or_null("HudRoot/Screen/ControlsCard") is ControlsCard)
 
 ## Ship exterior spec §6.3: outside is dark until a light reaches it, and
-## lights bloom. The interior keeps its own environment on its camera.
+## lights bloom. The interior keeps its own environment on its camera. Since
+## the space sky (2026-12-14) the outside's faint ambient is the sky's, the
+## nebula's: dim, so a light still uncovers things.
 func test_the_outside_is_dark_and_blooms():
 	var env: Environment = _root.get_node("WorldEnvironment").environment
-	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_COLOR)
+	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
+	assert_true(env.sky.sky_material is ShaderMaterial, "the sky is SpaceSky's")
 	assert_eq(env.ambient_light_color, SpacePalette.AMBIENT)
 	assert_almost_eq(env.ambient_light_energy, _root.OUTSIDE_AMBIENT_ENERGY, 0.0001)
 	assert_true(env.glow_enabled)
