@@ -232,6 +232,8 @@ func talk_name(npc: Npc) -> String:
 ## What `npc` would take from your hands now (their `takes`, which you hold), or &"".
 func gift_of(npc: Npc) -> StringName:
 	var held := StringName(str(you_now().get("holding", "")))
+	if held == KerzentalState.BELL and (state == null or not state.can_return_bell()):
+		return &""
 	return held if held != &"" and (person(npc.record).get("takes", []) as Array).has(held) else &""
 
 ## What you are, as the scene says now: what you hold, and so on.
@@ -258,7 +260,10 @@ func talk(npc: Npc, _actor: Node) -> void:
 		facts = facts.duplicate()
 		facts["gave"] = String(gift)
 		facts["was_hostile"] = state.hostile
-		state.offer(gift)
+		if gift == KerzentalState.BELL:
+			state.return_bell()
+		else:
+			state.offer(gift)
 	var said := KerzentalLines.shared().pick(p, state, npc.record.id, facts)
 	if said.is_empty():
 		return
