@@ -56,6 +56,7 @@ locomotor, the senses, the needs, how it is found, what can be done to it.
 | A droid or crew inside a ship | interior kit pieces in `InteriorPalette` (the binding style) | `NpcLooks`, `building-an-npc` |
 | A creature in space or on a rock | flat facets in `SpacePalette` | `NpcLooks`, `building-an-npc` |
 | A person, or anything with a face seen close up | a model made in Blender from CC0 base meshes, changed in a script that can be re-run | `tools/blender/` (`wadee_base.py`, `README.md`) |
+| A creature with its own anatomy (not a person: reverse knees, horns, fur) | a model built in Blender from a **script alone**, with its own rig and gait baked as clips; palette-slot UVs so the game colours it | `tools/blender/krampus_base.py` (the Krampus) |
 
 - **Style:** in space, `docs/design/visual-style.md` is binding. On a world, its sheet in
   `docs/design/worlds/` is (guide §8; the owner's call, 2026-12-10, since WhoKnows means "you
@@ -104,6 +105,19 @@ locomotor, the senses, the needs, how it is found, what can be done to it.
   carrying, drinking, arms-folded and nodding clips came from the library's second pack; ask for
   a second pack before inventing a motion.
 
+## A creature built by script (the Krampus, 2026-12-17)
+
+- **When no CC0 mesh or motion library fits** (not a person; a gait no human clip has), build the model, rig and
+  clips in one Blender script that can be re-run, and make its look a few constants (`GW`, `LW`, `HS`) so the owner's
+  "bulkier" is one edit and a new kind of the same creature is a new call.
+- **The order that worked:** a throwaway three.js concept with moods the owner picks from and can walk through
+  (`docs/concepts/<name>/`), then a Blender build of the picked mood, shown as sheets, then the game's own render (one
+  creature at 7 m, a pack, a siege) in the real place at eye height, then the motion as filmed frames.
+- **Show a creature where it lives.** The first game shots were on open snow; the owner said "put them in the forest".
+  Choose the spot by search and print what it found; show the pack and the siege, not one alone.
+- **Ask what it is to look at *from the front***. A hunched silhouette read well from the side and thin from the front;
+  the owner asked for bulk. Render front, side and back before showing.
+
 ## Speech and their places
 
 - **Write what they say as data**, never in code: one file of lines (`data/wadoo/lines.json`), each
@@ -135,3 +149,6 @@ locomotor, the senses, the needs, how it is found, what can be done to it.
 | A concept page that pulls three.js from a CDN | The browser pane blocked it, and a fetch of OpenGameArt's file answered HTTP 403 | Serve the page from a local `python -m http.server` bound to 127.0.0.1 (stop it by its pid when done), load three.js from unpkg, and open the OpenGameArt page in the browser pane to read its license and links; ask the owner before each download, with the file's name, source and size (Kindl's deer, 2026-12-13) |
 | A creature design shown as one look | The owner would have had to imagine the other | Show two concept stills first (A faceted, B smooth): the owner chose B in one look, and the page is kept in `docs/concepts/<name>/` |
 | A scripted "name your own price" download | itch.io's free route needs a key its page script makes, and after a few scripted tries it answered HTTP 429 | Look for the author's own upload of the same free pack on OpenGameArt, which has direct links |
+| A creature shown from one angle only | The first stalker looked thin and human-sized from the front and its middle was empty ("the top half is just floating") | Show the front, side and back, and fill a gaunt body's middle (a belly); the owner sees the front first |
+| A creature shown in the wrong place | The first game renders put stalkers on open frozen ground; the owner wanted them in the forest | Render a creature where the design puts it (here, among the spruce), found by search, then ask |
+| A fall clip judged front-on | The death sat the creature up with an arm to the sky | Film the clip from the side in the game before showing |

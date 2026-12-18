@@ -15,7 +15,7 @@ const SPECIES := &"krampus_stalker"
 const CELL := 400.0
 ## The recipe's own dice (KindlHerds.unit's salt), so it never repeats the deer's cells.
 const SALT := "krampus"
-const PACK_CHANCE := 0.18
+const PACK_CHANCE := 0.25
 ## A pack's middle and most of a ring of points round it stand in the forest.
 const FOREST_RING := 90.0
 const FOREST_RING_NEEDED := 3

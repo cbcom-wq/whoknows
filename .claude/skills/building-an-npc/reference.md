@@ -764,6 +764,52 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
   flower picked, and it grows again after `REGROW` 600 s of game time. Picks are not saved.
 - **Numbers on the GTX 960 at 1280x720:** see the design doc's cost section.
 
+## The Krampus stalker (`docs/superpowers/specs/2026-12-17-krampus-design.md`; `test_krampus_look.gd`; probe `test/probes/krampus_render.gd`)
+
+- **Model script:** `tools/blender/krampus_base.py`, run `blender -b --factory-startup --disable-autoexec --python
+  krampus_base.py -- <out dir> [render]`; writes `krampus_stalker.glb` (copy to `who-knows/assets/krampus/`, then
+  `godot --headless --path who-knows --import`) and, with `render`, test sheets (`krampus_views.png`, `_prowl`, `_run`,
+  `_lunge`, `_roar`, `_death`). Numbers at the top: `GW` 1.35 torso, `LW` 1.5 limbs, `HS` 1.4 head, `FUR` dens 420
+  tl 0.2 tw 0.024. About 21,300 triangles, 22,400 vertices; 31 bones.
+- **Palette:** 16 slots in order `fur_root, fur_tip, core, skin, horn_base, horn, horn_tip, claw, tooth, rope, brass,
+  hoof, pupil, nose, spare1, spare2`; `KrampusPalette.COLOURS` and the script's `SLOTS` must keep the same order. UVs are
+  `(u, 0.5)` per vertex, so a gradient (fur root to tip) is a fractional u and **the material must be linear and
+  unmipped** (the Wadees' is nearest: do not copy it). Eyes are surface 1, their own emissive material
+  (`EYE_ENERGY` 2.6 for Kindl's bloom).
+- **Clips (30 fps):** `Idle` 3.0 s, `Prowl` 1.5 s, `Run` 0.8 s (loops; the look sets `LOOP_LINEAR`), `Lunge` 2.4 s,
+  `Roar` 2.4 s, `Hit` 0.6 s, `Death` 1.8 s. The Hips pose carries a lift and a forward move; the clip does not travel the
+  body (the locomotor does). Pace: prowl 1.4 m/s, run 5.6 m/s (`KrampusLook.PROWL_PACE`, `RUN_PACE`).
+- **`KrampusLook`:** `build(variety, fade)`, `act(&"lunge"|&"roar"|&"dead")`, `hurt(share)`, `speed()` from the parent's
+  velocity, `PROWL_OVER` 0.3, `RUN_OVER` 3.2, `SHADOW_WITHIN` 25 m, `FULL_RATE_WITHIN` 30 m, `FAR_RATE` 15 Hz. Surface 0
+  material: palette albedo, roughness and metal from a second texture, `CULL_DISABLED`, linear.
+- **Probe spots** (`krampus_render.gd extends kerzental.gd`, windowed, no other Godot): `kr_*` on the open track at 300 m,
+  `kf_*` in the forest (stills), `km_*` motion series saved as frames `<spot>_NN.png` (`km_stride`, `km_run`,
+  `km_lunge`, `km_lunge_side`, `km_roar`, `km_hit`, `km_death`, `km_death_side`). `_forest_at()` picks the forest stretch.
+- **Measured** (1280x720, eye height 1.6 m, GTX 960, in Kindl's forest, other sessions running headless tests):
+  1 stalker 118 fps, 3 stalkers 113, 8 stalkers 101; on the open track 150, 142-151, 136.
+- **Stage 1, the mind (2026-12-17; `test_krampus_packs.gd`, `test_krampus_site.gd`, `test_krampus_behaviours.gd`; probe
+  `test/probes/krampus_play.gd`):**
+  - **Species** `krampus_stalker`: 2.9 m, 130 hp (a pistol bolt is 10: 13 hits), top speed 6, bite 18 hp, push 45, reach 2.6
+    (about 2.0 m along the ground), sight 45 m in 140 degrees, dark sight 0.8, near sense 6, hears, need `fear`, population
+    `kindl_krampus`, live radius 320, fade 280-316, `hostile_to_player` (nobody may sleep near one). Look `krampus`.
+  - **`KrampusPacks`** (static): cells of `CELL` 400 m (`KindlHerds`' bands, its own `SALT`), `PACK_CHANCE` 0.25, a middle and 3 of 4
+    ring points (90 m) in forest and on dry ground, 2-3 members 3-9 m from the middle, none within `VILLAGE_CLEAR` 450 m of
+    the village (`avoid`). Ids `krampus:<i>_<j>:<n>`, sites `kindl_krampus:<i>_<j>`, herd 0. About 4 packs (10 stalkers) near
+    the village's 1.8 km, 6 (15) within 3 km, 13 (32) within 6 km.
+  - **`KrampusSite extends KindlDeerSite`**: `prowl_spot` (35-90 m, inside `CIRCUIT` 170 m), `ring_spot(target, bearing, dist)`,
+    `sighted/pack_sees` (`SEEN_FOR` 7 s), `ctx.extra` keys `prowl_spot`, `ring_spot`, `pack_slot`, `pack_size`, `pack_sees`,
+    `hunt_for`; `wounded` sends the pack to the shooter; `died` drops one `bell` and adds `FALL_FEAR` 0.45 to each other's fear.
+    **`KrampusSource`** (`REACH` 700, `KEEP` 1700), `enabled` false leaves the forest empty; wired in `flight_test` as `krampus_packs`.
+  - **Behaviours** (all on `KrampusHunt`; scores): prowl 0.3 (walk 35-90 m, watch 3-8 s), stalk 0.6 (orbit 22 m, run past 36 m),
+    ring_in 0.7 (once the pack has hunted `nerve` 3-9 s: each its own side at 7 m), roar 0.8 (first 1.5 s of a hunt, once a minute),
+    reflexes lunge 0.9 (crouch 0.9 s, spring 0.55 s at 1.45 x top speed, from 8.5 m, every 5 s, a wound breaks it), claw 0.95
+    (within 2.0 m: swipe, bite 0.25 s later, once 1.1 s) and fall_back 0.85 (fear over 0.6: 20 m back until 0.35).
+  - **Bell:** item `bell` (0.1 x 0.12 x 0.1, brass, `never_made`), `Synth` sound `krampus_bell` (1.4 s), rung by `KrampusLook` once
+    a step within `BELLS_WITHIN` 90 m on the `SHIP` bus. Claw clip 0.7 s (`swipe`).
+  - **Played** (1280x720, eye 1.6 m, GTX 960, headless tests of other sessions running at times): two stalkers prowling 162-173 fps,
+    the hunt (on foot: roar, stalk at 6 m/s, ring-in, lunge, claw at 18 hp a claw) 132-176 fps. Two clawing take about 30 hp a
+    second: expect to tune.
+
 ## Worlds (desert world phases 0–3; `docs/superpowers/specs/2026-11-03-desert-world-design.md` §5–§8)
 
 **The Wadees live on WADIS** (§ *Wadoo*): 25 people walk the oasis town with `GroundWalker`. No

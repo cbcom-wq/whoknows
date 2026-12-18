@@ -249,3 +249,26 @@ needs neither (tourists are optional prey until then).
   already made*, in the same branch (bmesh index slicing, hole-filling vertices, the default cube,
   two-surface looks, `_forest_at`).
 - Measured: §9 (rough). Quiet re-measure in the next section when taken.
+
+### Stage 1: the stalker in the forest (2026-12-17, branch `claude/krampus-6e7af2`)
+
+- **Built:** §11's stage 1 less the tourists: `krampus_stalker.tres`; `KrampusPacks`, `KrampusSite` (a `KindlDeerSite`), `KrampusSource`
+  (in `flight_test` as `krampus_packs`); the behaviours `prowl`, `stalk`, `ring_in`, `roar`, `lunge`, `claw`, `fall_back` on
+  `KrampusHunt`; a `Claw` clip (0.7 s) in the model; the belt bell (`bell` item, `Synth` `krampus_bell`, rung by `KrampusLook` once
+  a step); look id `krampus` in `NpcLooks`. Numbers are in `building-an-npc`'s `reference.md` (*The Krampus stalker*).
+- **Where it differs from the text:**
+  - Needs are `fear` only. `hunt` and `pack` were not needed: a hunt is the pack's shared sighting (`hunt_for`), a pack's company is
+    the site's mates.
+  - A pack "calls" the others through the site (what one sees, all know for 7 s; a shot that wounds one tells all where it came
+    from), not by a sound stimulus. The roar is a clip.
+  - The lunge is a 0.9 s crouch then a 0.55 s spring through where you stood at 1.45 x top speed (about 5 m); `GroundWalker`
+    took a speed over 1, so no new locomotor.
+  - `bite_reach` is 2.6 (the body measures from its middle to your feet): about 2.0 m along the ground.
+  - The village is kept clear by 450 m (`VILLAGE_CLEAR`), which §6 did not say: the forest phase should not begin at the gate.
+  - Tourists as prey wait for the villagers (not merged).
+- **Played:** `test/probes/krampus_play.gd`. A pack of two woke, prowled at 1.5 m/s, and when it saw you on foot at 36 m: roar, stalk (run
+  to catch up), ring in, lunge, claw (18 hp a claw, about 30 hp a second from two). Shot dead (13 pistol bolts) one left one bell
+  and the other's fear rose by 0.45 and it kept hunting. About 4 packs (10 stalkers) lie within the village's 1.8 km.
+  Frame rate 162-173 prowling, 132-176 in the hunt, at 1280x720, eye 1.6 m, GTX 960, some headless tests running.
+- **Left:** the siege (stage 2), tourists, collars, the family; whether a claw every 1.1 s is too much for two (the owner's call at
+  play); a quiet-machine reading.

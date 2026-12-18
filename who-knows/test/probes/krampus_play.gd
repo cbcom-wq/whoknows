@@ -17,8 +17,8 @@ extends "res://test/probes/kindl_deer.gd"
 # and prints a line a second (behaviour per stalker, its distance, its speed), then the frame rate in the hunt.
 # Then it shoots one with the pistol's 10 hp until it lies and takes `kp_dead` and `kp_bell` (what it left).
 
-const HUNT_SECONDS := 40.0
-const STAND_OFF := 38.0
+const HUNT_SECONDS := 75.0
+const STAND_OFF := 28.0
 const SEEN_BEHAVIOURS := [&"roar", &"stalk", &"ring_in", &"lunge", &"claw", &"fall_back"]
 
 func _scenario() -> void:
@@ -82,9 +82,15 @@ func _krampus() -> void:
 	await _kill_one()
 	_starter.exterior.visible = true
 
-## You on foot STAND_OFF m from the pack's middle, kept healed; each behaviour seen is shot from your eye.
+## You on foot STAND_OFF m from its nearest stalker, kept healed; each behaviour seen is shot from your eye.
 func _hunt(middle: Vector3, way: Vector3) -> void:
-	var stand := _step(middle, -way, STAND_OFF)
+	# the pack has wandered since it woke: stand STAND_OFF m from the nearest stalker as it is now
+	var near_one: Npc = _live_deer()[0]
+	for n: Npc in _live_deer():
+		if n.global_position.distance_to(_starter.exterior.global_position) < near_one.global_position.distance_to(_starter.exterior.global_position):
+			near_one = n
+	var at := (near_one.global_position - _centre()).normalized()
+	var stand := _step(at, -way, STAND_OFF)
 	_director.stand_now()
 	await _frames(3)
 	var feet := _centre() + stand * (_ground_r(stand) + 0.1)
@@ -93,7 +99,7 @@ func _hunt(middle: Vector3, way: Vector3) -> void:
 	_avatar.place(Transform3D(_level(stand, way), feet))
 	_avatar.set_head_pitch(0.0)
 	await _seconds(1.0)
-	print("krampus you on foot %.0f m from the pack's middle; its stalkers: %d live" % [STAND_OFF, _live_deer().size()])
+	print("krampus you on foot %.0f m from the nearest stalker; its stalkers: %d live" % [STAND_OFF, _live_deer().size()])
 	var shot := {}
 	var seen := {}
 	var hurt := 0
@@ -105,7 +111,7 @@ func _hunt(middle: Vector3, way: Vector3) -> void:
 		if _avatar.health.current < last_health - 0.5:
 			hurt += 1
 			print("krampus you lost %.0f hp (now %.0f)" % [last_health - _avatar.health.current, _avatar.health.current])
-		if _avatar.health.current < _avatar.health.max * 0.6:
+		if _avatar.health.current < _avatar.health.max * 0.85:
 			_avatar.health.current = _avatar.health.max
 		last_health = _avatar.health.current
 		for n: Npc in _live_deer():
@@ -127,17 +133,18 @@ func _hunt(middle: Vector3, way: Vector3) -> void:
 		_check(seen.has(id), "krampus they %s" % id)
 	await _reading("on foot, the pack on you")
 
-## Your eye (the avatar's own), turned to `n`, the viewport as it stands.
+## Your eye (the avatar's own camera, turned to face `n` and pitched at it), the viewport as it stands.
 func _eye_shot_of(view: String, n: Npc) -> void:
-	var eye: Vector3 = _avatar.camera.global_position
+	var feet: Vector3 = _avatar.global_position
 	var up: Vector3 = _avatar.up
-	var to := n.global_position + n.global_basis.y * 1.5 - eye
-	_cam_on(eye, to.normalized(), up, 75.0)
-	await _frames(4)
+	var to := n.global_position + n.global_basis.y * 1.5 - _avatar.camera.global_position
+	var flat := to - up * to.dot(up)
+	_avatar.place(Transform3D(_level(up, flat.normalized()), feet))
+	_avatar.set_head_pitch(atan2(to.dot(up), flat.length()))
+	await _frames(6)
 	var image := root.get_viewport().get_texture().get_image()
 	image.save_png("%s/%s.png" % [_out, view])
 	print("render  %s/%s.png (%.1f m, %s)" % [_out, view, to.length(), n.record.id])
-	_cam_off()
 
 ## Shot dead with the pistol's 10 hp, one at a time: how many bolts, and the bell it leaves.
 func _kill_one() -> void:
