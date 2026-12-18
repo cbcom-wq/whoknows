@@ -194,7 +194,8 @@ Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-d
   60 km, so the sun swings round onto the true star; the worst case is about 0.55°/s at cruise. Climbing at night
   you see it rise over Kindl's limb. While the merge is under `FAR_FROM` 0.9 only Kindl and WADIS are drawn of the
   system's bodies (the other planets, moons and the belts are hidden); they fade back in by its end, beside the sun.
-  Past 60 km the sky is the true one. The merge reach stays clear of every other world's well (a test).
+  Past 60 km the sky is the true one. The HUD marks nothing in space on any world (inside its well) nor near Kindl
+  until the far bodies are back; the world's own places stay marked. The merge reach stays clear of every other world's well (a test).
 - **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
   reaches 60°. That is the geometry, not a setting.
 - **Sleeping** (`Bed`, `Sleeper`, `SleepEvents`): a bed (a ship's bunk, one of the Gasthof's guest-room beds) passes

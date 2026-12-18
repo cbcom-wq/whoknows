@@ -133,7 +133,7 @@ Kindl's sky** (tidal lock); its phase cycles as the sun goes round.
 - **Far bodies hidden.** While `merge` is under `FAR_FROM` (0.9) only the clock world and its planet are drawn of the
   system's bodies: the star's own mesh, the other planets and moons, and the belts are hidden. They fade back in from
   `FAR_FROM` to 1, when the apparent sun is within a tenth of its first turn of the true star, so they come back in
-  place. Ships, rocks and anything made stay. The HUD's navigation markers stay (my call: they are information).
+  place. Ships, rocks and anything made stay. The HUD marks nothing in space while you are on a world (the owner, 2026-12-17): no body, moon or cluster, and no course to one, inside any world's well or near Kindl until its far bodies are back (`BodyContacts.out_of_sight`); a course to a place on the world stays.
 - Seen from far off, the clock world's lit side sweeps round as the merge ends: it reads as a phase change.
 
 ### 3. The handoff band (replaced by §2a)
