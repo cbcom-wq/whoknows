@@ -57,6 +57,7 @@ func _physics_process(delta: float) -> void:
 func _exit_tree() -> void:
 	if _system == null:
 		return
+	SunClock.held = 0.0
 	for body in _system.bodies:
 		if has_clock(body.id) and is_equal_approx(float(SunClock.angles.get(body.id, 0.0)), angle(body.id)):
 			SunClock.angles.erase(body.id)

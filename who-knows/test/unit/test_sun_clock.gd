@@ -151,3 +151,37 @@ func test_the_merge_reach_stays_clear_of_every_other_world():
 				continue
 			var gap := o.point.minus(b.point).length() - b.radius - SunClock.MERGE_TO
 			assert_gt(gap, o.well_radius, "%s's merge reach stays out of %s's well" % [b.id, o.id])
+
+## The review's I2: a warp leaves or arrives 18 km up, in the middle of the merge. The warp holds the merge
+## shut: it closes over the spool, before the drive moves, and opens again slowly after the drop.
+func test_a_warp_closes_the_merge_over_its_spool():
+	var held := 0.0
+	var t := 0.0
+	while t < WarpDrive.SPOOL - 0.01:
+		held = SunClock.ease_hold(held, true, 0.5)
+		t += 0.5
+	assert_almost_eq(held, 1.0, 0.051, "closed by the end of the spool")
+	held = SunClock.ease_hold(held, true, 0.5)
+	assert_eq(held, 1.0, "and held while travelling")
+	var steps := 0
+	while held > 0.0 and steps < 1000:
+		held = SunClock.ease_hold(held, false, 0.5)
+		steps += 1
+	assert_almost_eq(steps * 0.5, SunClock.HOLD_FALL, 0.51, "after the drop it opens again over HOLD_FALL")
+
+func test_the_hold_merges_the_sun_wherever_you_are():
+	SunClock.set_angle(KINDL, deg_to_rad(68.0))
+	var at := _over_kindl(17660.0)
+	var m := SunClock.merge(_recipe, at)
+	assert_lt(m, 0.5, "the warp limit is early in the merge")
+	SunClock.held = 1.0
+	assert_eq(SunClock.merge(_recipe, at), 1.0, "a warp holds the sun on the true star")
+	assert_true(SunClock.apparent_star(_recipe, at).is_equal_approx(_recipe.star.point))
+	assert_eq(SunClock.far_fade(_recipe, at), 1.0, "and the far bodies back")
+	SunClock.held = 0.5
+	var half := SunClock.merge(_recipe, at)
+	assert_gt(half, m, "part held, part merged")
+	assert_lt(half, 1.0)
+	SunClock.clear()
+	assert_eq(SunClock.held, 0.0, "clear lets go of the hold")
+

@@ -18,6 +18,12 @@ extends RefCounted
 const MERGE_TO := 60000.0
 ## The share of the merge from which the far bodies fade back in.
 const FAR_FROM := 0.9
+## A warp holds the merge shut (the final review's I2: it leaves or arrives in the middle of the merge):
+## the hold closes over the spool (WarpDrive.SPOOL) and opens again over HOLD_FALL seconds after the drop.
+const HOLD_FALL := 20.0
+
+## How far a warp holds the sun on the true star, 0 to 1 (ease_hold, ticked by the flight scene).
+static var held := 0.0
 
 ## The turn of each clock world's apparent sun, radians, by world id; an absent or zero entry
 ## means no clock.
@@ -28,6 +34,7 @@ static func set_angle(world_id: StringName, angle: float) -> void:
 
 static func clear() -> void:
 	angles.clear()
+	held = 0.0
 
 ## The world with a clock turned off zero whose sphere is within MERGE_TO of `focus`, or null.
 static func clock_world(system: SystemRecipe, focus: UniversePoint) -> SystemBody:
@@ -48,7 +55,14 @@ static func merge(system: SystemRecipe, focus: UniversePoint) -> float:
 	if b == null:
 		return 1.0
 	var top := b.recipe.air_top() if b.recipe != null else 0.0
-	return smoothstep(top, MERGE_TO, focus.minus(b.point).length() - b.radius)
+	return maxf(smoothstep(top, MERGE_TO, focus.minus(b.point).length() - b.radius), smoothstep(0.0, 1.0, held))
+
+## The hold `h` after `delta` s: closing over WarpDrive.SPOOL while the warp is `spinning` (spooling or
+## travelling), opening over HOLD_FALL when it is not.
+static func ease_hold(h: float, spinning: bool, delta: float) -> float:
+	if spinning:
+		return minf(h + delta / WarpDrive.SPOOL, 1.0)
+	return maxf(h - delta / HOLD_FALL, 0.0)
 
 ## How much of the system's far bodies (all but the clock world and its planet) is drawn at `focus`:
 ## 0 while the merge is under FAR_FROM, 1 at its end.

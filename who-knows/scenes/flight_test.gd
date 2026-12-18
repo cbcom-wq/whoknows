@@ -1947,6 +1947,7 @@ func _you_at() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if star_system != null:
 		star_system.streak = aboard.warp.streak()
+		SunClock.held = SunClock.ease_hold(SunClock.held, aboard.warp.is_spinning(), delta)
 	since_fired_on = minf(since_fired_on + delta, aboard.since_hostile_fire)
 	play_time += delta
 	_tick_wind(delta)
