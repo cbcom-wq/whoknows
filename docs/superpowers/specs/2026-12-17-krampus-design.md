@@ -1,0 +1,251 @@
+# The Krampus of Kindl (design 4 of the Christmas Moon brief)
+
+**Status:** designed 2026-12-17, **awaiting the owner's approval of this doc**. The owner settled the
+decisions marked *Owner* (the questions of §3, the concept look B, the bulkier build, the forest
+setting, the motion), and said "keep" to the look and the motion. Everything marked *My call* is
+mine, made under *the owner decides what they are; I decide how they are made*.
+
+**Builds on:**
+- the brief, *Christmas Moon: The Krampus Awakening* (2026-12-11), and Kindl's sheet
+  (`docs/design/worlds/kindl.md`);
+- Kerzental, the village (`2026-12-11-kindl-village-design.md`, merged), and the villagers
+  (design 3, branch `kerzental-people`, **not yet merged**: `KerzentalSite.scare`, `KerzentalState`);
+- the NPC foundation (`2026-09-26-npc-foundation-design.md`) and the `building-an-npc` and
+  `designing-an-npc` skills;
+- the day and night cycle (another session's design, branch `day-night`): **assumed to exist**, as
+  the owner said.
+
+**Spike (kept, committed on `claude/krampus-6e7af2`):** `tools/blender/krampus_base.py` (model and
+clips), `src/npc/krampus_palette.gd`, `krampus_look.gd`, `assets/krampus/krampus_stalker.glb`,
+`test/unit/test_krampus_look.gd`, `test/probes/krampus_render.gd`. The concept is
+`docs/concepts/krampus/index.html`.
+
+## 1. Intent
+
+Kindl's forests are not empty. The **Krampus** are the moon's own people of the old stories: an
+ancient native species that slept for centuries in caverns under the ranges (the source of the
+villagers' folklore), until the Overseers woke them all to test as recruits in hidden forest labs,
+and lost control. They roam the forest in small packs. You hear their **bells** before you see
+them; then you see **amber eyes** between the trunks; then a tall, bulky, horned thing that
+walks like it owns the dark. They hunt whoever walks the forest: tourists first, and you. Kill one
+pack and, the next night, the rest come for the town, and the player must help hold it.
+
+This design builds **the stalker**, the first kind, completely (look, motion, mind, packs, the
+siege, the drop) and plans the other three kinds (brute, lurker, ancient) so that they come later on
+the same rig without rework.
+
+## 2. Goals, non-goals
+
+**Goals**
+- A stalker that is frightening from 20 m at dusk and readable as a Krampus at 7 m (the owner's
+  reference image: tall, gaunt, hunched, matted black fur, long ram horns, amber eyes, clawed
+  arms, hooved legs, a belt of bells).
+- A pack that hunts like a pack: prowling together, circling, one closing while the others wait.
+- A forest phase and a siege phase tied by one event (a pack killed) and the day and night cycle.
+- A frame cost the game can carry: **eight stalkers in view plus the town at or over 80 fps**.
+
+**Non-goals (this design):** brutes, lurkers, ancients (planned in §10, built later); the Overseer
+lab and collars as places (the mission design); what the bell is *for* (the mission design); the
+character-builder follow-on; sound files (bells and growls are `Synth`).
+
+**Anti-goals:** a creature that is cute or comic; fur simulation; per-stalker unique models; sound
+files; anything that reads as the Wadees' smooth lifelike people (these are Kindl's folk-tale beasts).
+
+## 3. Decisions
+
+| # | Decision | By |
+|---|---|---|
+| 1 | Kinds: the **stalker first**, then the family (brute, lurker, ancient) | *Owner* |
+| 2 | First met **prowling in packs of 2-3** in the forest | *Owner* |
+| 3 | A **tough melee hunter**: ordinary guns work, about a dozen pistol hits, a fast lunge, claws up close, staggers when hit | *Owner* |
+| 4 | **Forest first, town later**: they stalk the forest and hunt tourists; once the player kills one forest pack, **the next night** they attack Kerzental and the player must help defend it | *Owner* |
+| 5 | "The next night" is the **day and night cycle**, which another session builds; assume it | *Owner* |
+| 6 | Small packs; **ancients lead** (each leads a region); forest about 5 packs of 2-3, siege 6-8 at once in 2-3 waves; brutes and lurkers join later; some wear collars | *Owner* |
+| 7 | A killed stalker leaves **its belt bell** | *Owner* |
+| 8 | They **roam any forest and can spawn at random** (not tied to one place) | *Owner* |
+| 9 | The look is concept **B, "Folk tale"**, built **bulkier** than the first spike, and seen **in the forest** | *Owner* |
+| 10 | The look and the motion are **kept** as spiked | *Owner* |
+| 11 | The model is **made in Blender from a script** (`krampus_base.py`), not from a CC0 base mesh or motion library: the creature is not a human and no library has reverse-knee gaits | *My call* |
+| 12 | **One mesh, two surfaces, one palette texture** (fur gradient, horn gradient, amber eyes), shadows near only, far motion at 15 Hz: the Wadees' crowd design | *My call* |
+| 13 | **Bells ring in step with the gait**, sound by `Synth` through the air (on a world air carries sound, desert spec §6.4), no files | *My call* |
+| 14 | The Overseers' collars (brass neck ring, slot `BRASS`) are a later model option, a **clue** | *My call* |
+
+## 4. Who they are
+
+- **Stalker.** About 2.9 m with horns, hunched, arms to the knee, reverse-knee legs ending in cloven
+  hooves, a long goat's head with ram horns, a belt of four bells and a ragged fur loincloth. It
+  walks upright at a prowl (1.4 m/s) and runs on its knuckles (5.6 m/s). It does not speak. It
+  rings.
+- **Their lives.** They hold ground in the forest, drift between a pack's home and the places
+  people go, and are drawn to a lit window, a lamp, a shot and a voice. They are not hungry for
+  anything: they are *tested*, and they hunt what moves in their forest.
+- **The Overseers.** They woke them; a few stalkers wear brass collars with a blinking light (a
+  later clue for the mission). The Krampus resent the people who woke them.
+
+## 5. Minds
+
+The mind is the standard five layers (`building-an-npc`): the species is data, the behaviours are
+files, the site knows the place.
+
+**Senses** (species data, *my call*): sight 45 m in a 140° cone, `dark_sight` 0.8, `near_sense` 6 m;
+**sound** (air carries it: shots, voices, a running player, a sprung door) heard to 80 m; sees lights.
+
+**Needs:** `hunt` (rises when nothing to stalk, eased by a find), `pack` (company: rises alone,
+eased near packmates), `fear` (rises when hurt or a packmate falls; at high fear a stalker falls
+back, never flees for good).
+
+**Behaviours** (ids are file names in `src/npc/behaviours/`):
+
+| id | meaning | reflex? |
+|---|---|---|
+| `prowl` | the pack's ordinary day: walk the pack's circuit through the forest, stopping to `watch` (head-scan) | no |
+| `stalk` | a target is known: shadow it at 14-25 m, trees between, circling, never straight in | no |
+| `ring_in` | the pack closes: each takes a different side at 8 m | no |
+| `lunge` | within 8 m with a clear line, spring (clip `Lunge`, 4 m in 0.8 s) | **yes** |
+| `claw` | within 2.2 m, swipe (`bite` intent: 18 damage, push 4, reach 2.2) | **yes** |
+| `roar` | on first sight, calls the pack (stimulus `Stimulus.SOUND`, radius 120) | no |
+| `fall_back` | fear high: retreat to the pack's edge, stay watching | **yes** |
+| `siege_march` | siege phase: walk the route to Kerzental's gate, attack what they meet | no |
+
+`stalk` and `ring_in` read the pack from `NpcDirector.herd_of(npc)`; none reads the world: the site
+(`KrampusSite`) tells the context where the target's last known place is and where the trees are.
+
+**Health:** `max_health` 130 (a pistol bolt is 10: about a dozen hits; a rifle fewer), `knocked_out_for`
+0 (they die). A wound that took health is told to the site (`NpcSite.wounded`); a wound staggers
+(`KrampusLook.hurt`: `Hit`) and a stagger breaks a lunge.
+
+**The pack:** 2-3 records sharing a `group`; a pack's circuit is a loop of five points 80-250 m
+across in the site's frame.
+
+## 6. The forest phase
+
+- **Population** (`KrampusPacks`, a pure static recipe, seeded): Kindl's forest is cut into
+  400 m cells; a cell hashed to a pack (about 1 cell in 6 that is mostly `WorldTerrain.in_forest`)
+  holds 2-3 stalkers with ids `"krampus:<site>:<cell>:<n>"` and homes in the site's frame
+  (`UniversePoint`s, never engine positions). "They can spawn anywhere there is forest" falls out:
+  no place is special. At the start the forest within 2 km of the track holds about five packs.
+- **Site and source** (`KrampusSite`, `KrampusSource`): a source offers records near an anchor,
+  one site per cell, as `RockLifeSource`; `GroundWalker` over the terrain (its `open(p)` is false
+  in water over the knee, `WorldTerrain.KNEE`).
+- **Tourists:** Kerzental's tourists (design 3's throwaway people) wander into the forest; stalkers
+  notice them by sight and sound, stalk and kill them (the `NpcLedger` keeps the dead). A pack that
+  killed returns to its circuit. This makes the forest dangerous before the player arrives.
+- **Finding them:** bells first. `Synth.bell` rings at each step, quieter with distance (heard to
+  80 m); then eyes (two amber points, `EYE_ENERGY` 2.6, past the bloom threshold 1.0); then the
+  body. Kindl's mist and dusk do the rest. No sensor source: the forest is where you look.
+- **Drop:** a stalker killed leaves **its belt bell** (`bell`, item, `never_made` false): dropped
+  behind it (`RockSite.behind`'s lesson: never under the body). What it is for is the mission's.
+
+## 7. The siege
+
+- **The trigger** is one fact in a saved part, `KrampusState` (like `KerzentalState`): `packs_killed`
+  (a pack is killed when all of its records are in the ledger's dead), `siege` (`none`, `pending`,
+  `active`, `done`). The first pack killed sets `pending`; the day and night cycle's **next night**
+  starts `active` (a `DayNight.night_began` signal: the other session's name for it; this design
+  reads one signal and writes no clock).
+- **The waves:** 2-3 waves, 6-8 stalkers in all alive at once at most, from the forest edge nearest
+  the gate (`siege_march` along the track). The first sight of one within 60 m of the town calls
+  `KerzentalSite.scare(at)` (villagers within 40 m run to the inn for 30 s).
+- **Consequences** are Kerzental's (the village spec §8.3): the town's `KerzentalState` goes
+  *under attack*; a key villager killed forces a reset; throwaway villagers and tourists can die.
+  Stalkers stand down (`siege` `done`) when the last wave is dead; the town is restored by the
+  mission, not by this design.
+- **Director budget:** `max_live` 40 outside. Siege 8 + villagers 18 + tourists + the herds is in
+  budget; `test_npc_director` proves it.
+
+## 8. Harm and defence
+
+The player's weapons work as on anything outside (`receive_hit`; a pistol bolt 10; Weapons.TARGETS
+joins them). A stalker's claws and lunge hurt the avatar through the body's `bite` (the body
+delivers every hit). A stalker **staggers** on a wound (`Hit`, 0.6 s). It **dies** on 0 (`Death`),
+lies where it fell (`Npc.lies_where_fell`, `CORPSE_FOR` 20 s outside, then goes; the ledger never
+wakes it). A killed stalker's pack is told (`fear` jumps) and may fall back.
+
+## 9. The look (built; kept 2026-12-17)
+
+Concept look B, "Folk tale", bulkier (the owner, 2026-12-17: "make them bulkier and put them in the
+forest", then "keep this"). The numbers live in `krampus_base.py`: `GW` 1.35 torso, `LW` 1.5 limbs,
+`HS` 1.4 head, fur `tl` 0.2 / `dens` 420.
+
+- **Model:** one mesh, about 21k triangles, 31 bones (Hips, Spine, Chest, Neck, Head, Jaw, ears,
+  arms and hands, thighs, shins, metatarsals, hooves, four bells, five loincloth flaps), 7 clips baked
+  at 30 fps: `Idle` 3.0 s, `Prowl` 1.5 s, `Run` 0.8 s (loops); `Lunge` 2.4 s, `Roar` 2.4 s, `Hit`
+  0.6 s, `Death` 1.8 s (once). Its origin is at the feet; it faces +z in the file and -z in the game.
+- **Colour:** `KrampusPalette` (a 16-slot palette texture, linear and unmipped so a tuft's root
+  fades to its tip and a horn's base to its tip, as the UVs say): near-black fur with a cold
+  grey-blue sheen, bone horns, brass bells, amber eyes (their own emissive surface at energy 2.6).
+  The sheet `docs/design/worlds/kindl.md` carries the rule (§*The Krampus*).
+- **Cost:** one draw per stalker (two surfaces), shadows within 25 m, far motion at 15 Hz. In the
+  forest at 1280x720, eye height 1.6 m, GTX 960: 1 stalker 118 fps, 3 stalkers 113, 8 stalkers 101,
+  while other sessions ran headless tests (**re-measured quiet: §14**).
+
+## 10. The other kinds (planned, not built)
+
+The model script is parametric on purpose (`GW`, `LW`, `HS`, horn constants, fur, the collar): a kind
+is a new call, not a new model.
+
+| Kind | Role | How it differs |
+|---|---|---|
+| **Brute** | slow, hard to hurt, breaks doors and barricades | `GW` 1.8, `LW` 2.0, shorter legs, no lunge; heavier `claw` |
+| **Lurker** | ambush from standing still among the trunks, fast and fragile | thin, `GW` 0.9, long limbs, `ambush` behaviour like the Glinter's |
+| **Ancient** | leads a region; a boss; roars to rally | 1.4x tall, huge horns, bell chain, collar or none; `hold_court` |
+
+## 11. How it is built (stages)
+
+1. **The stalker in the forest** (this branch + new): `KrampusSpecies` `.tres`, `KrampusPacks`,
+   `KrampusSite`, `KrampusSource`, the behaviours `prowl`/`stalk`/`ring_in`/`lunge`/`claw`/`roar`/
+   `fall_back`, `NpcLooks` entry `krampus`, bells by `Synth`, the drop, tests, frame probe.
+2. **The siege:** `KrampusState` (saved), `siege_march`, waves, the scare hook, the day-night signal.
+3. **The family:** brute, lurker, ancient (the script's constants), each a species and a stage.
+4. **Collars and the lab clue:** a model option, one mission design later.
+
+Stage 2 needs the villagers (branch `kerzental-people`) and the day and night cycle merged; stage 1
+needs neither (tourists are optional prey until then).
+
+## 12. Builder's check (`building-an-npc`'s questions)
+
+1. **Space:** outside, on Kindl, the exterior director, `BY_DISTANCE`, floating origin (records are
+   `UniversePoint`s; `Npc.setup` joins `EXTERIOR_SPACE`).
+2. **Place and count:** `KrampusPacks` on `KrampusSite` per 400 m forest cell, about five packs near
+   the track at the start, siege 6-8.
+3. **Movement:** `GroundWalker` over the terrain, plus a `lunge` leap as a short fast `go` (no new
+   locomotor if `GroundWalker` takes `speed` > 1; else a `leap` option).
+4. **Senses:** sight, sound (air), lights, near sense (§5).
+5. **Needs and behaviours:** §5.
+6. **Look and sound:** `KrampusLook` (built), bells by `Synth`.
+7. **Finding it:** by ear and eye; no sensor source.
+8. **What the player does:** shoots, is clawed, takes its bell; nothing else.
+
+## 13. Risks
+
+- **Cost grows with the pack's behaviour**, not the model: `NpcDirector` budget 1 ms, probe it at 8.
+- **Bells in a siege** could be a wall of noise: voice limit per director (`Synth` voices cap).
+- **Fur in the shadow cascade:** 21k triangles x 8 shadowed: the SHADOW_WITHIN 25 m keeps it down;
+  watch it with a lamp in view.
+- **The lunge clip does not travel:** the locomotor drives the 4 m; the clip only poses the spring.
+- **A dependency:** stage 2 reads `KerzentalSite.scare` and the day and night signal.
+
+## 14. How it is proved
+
+- Catalogue: `test_npc_catalog` (every behaviour, locomotor, look id), species read-back test.
+- Look: `test_krampus_look.gd` (built): one mesh, two surfaces, every clip, speed picks the clip,
+  dead stay down, palette slots, modest triangles; `test_visual_style_rules` (built).
+- Population: determinism, unique ids, forest-only homes (`test_krampus_packs`).
+- Mind: each behaviour from a made-up context (`test_krampus_behaviours`).
+- Real scene: wakes unseen, sleeps when you leave, holds its place through `Universe.shift`
+  (`test_floating_origin_scene`), a pack stalks a tourist, a siege reaches the gate.
+- Frame rate: `test/probes/krampus_render.gd` (built): 8 stalkers in the forest plus the town, quiet
+  machine; the budget is 80 fps and 1 ms for all NPC work (`npc_probe` filled to `max_live`).
+
+## 15. As built
+
+### Stage 0: the look and motion spike (2026-12-17, branch `claude/krampus-6e7af2`)
+
+- Built: §9. `krampus_base.py` (model, rig, 7 clips; run
+  `blender -b --factory-startup --disable-autoexec --python krampus_base.py -- <out> [render]`),
+  `KrampusPalette`, `KrampusLook`, the look tests, `krampus_render.gd` (spots `kr_*`, `kf_*` forest
+  stills, `km_*` motion series saved as frames).
+- **Lessons learned:** put into the `building-an-npc` and `designing-an-npc` skills' *Mistakes
+  already made*, in the same branch (bmesh index slicing, hole-filling vertices, the default cube,
+  two-surface looks, `_forest_at`).
+- Measured: §9 (rough). Quiet re-measure in the next section when taken.

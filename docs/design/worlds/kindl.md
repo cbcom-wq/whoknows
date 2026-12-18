@@ -29,7 +29,9 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
   Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
-  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12; the
+  Krampus's look (concept B, built bulky, seen in the forest) and motion, 2026-12-17
+  (`docs/superpowers/specs/2026-12-17-krampus-design.md`).
 
 ## The middle look
 
@@ -172,6 +174,22 @@ space, keep today's look to the bit**, and the interior's camera keeps its own e
   (the owner approved them at Checkpoint B).
 - **What other towns take later:** a window shader (a fake room behind the glass) would be a new exterior shader
   (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
+
+## The Krampus
+
+Kindl's native creatures (`docs/superpowers/specs/2026-12-17-krampus-design.md`), kept by the owner on
+2026-12-17 from concept B, "Folk tale", then built bulkier and shown in the forest.
+
+- **Shape:** tall (about 2.9 m with horns), bulky, hunched, arms to the knee, reverse-knee legs and
+  cloven hooves, a goat's long head with ram horns, a belt of four brass bells, a ragged fur loincloth.
+  Thousands of small fur tufts on one mesh, rigid: no fur simulation.
+- **Colour:** `KrampusPalette` (`src/npc/krampus_palette.gd`): near-black fur whose tips take a cold
+  grey-blue sheen so they read in the mist, bone horns darkening to the base, brass bells, **amber
+  eyes** as their own emissive surface driven above the bloom threshold (`EYE_ENERGY` 2.6) so they
+  glow out of Kindl's mist. The look is lit by the middle look as everything is; it has no shader of
+  its own.
+- **Cost rules:** one mesh and two surfaces each, shadows within 25 m, far motion at 15 Hz.
+  `KrampusLook` (`src/npc/krampus_look.gd`); the model is built by `tools/blender/krampus_base.py`.
 
 ## Tried and rejected
 
