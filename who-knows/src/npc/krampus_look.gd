@@ -12,9 +12,9 @@ extends Node3D
 const PATH := "res://assets/krampus/krampus_stalker.glb"
 ## Clips by the mind's action, standing and moving.
 const CLIPS := {&"": &"Idle", &"prowl": &"Prowl", &"run": &"Run", &"lunge": &"Lunge", &"roar": &"Roar",
-	&"dead": &"Death", &"hurt": &"Hit"}
+	&"dead": &"Death", &"hurt": &"Hit", &"swipe": &"Claw"}
 ## Played once to their end whatever the mind asks meanwhile; only death cuts one short.
-const ONCE := [&"Lunge", &"Roar", &"Hit"]
+const ONCE := [&"Lunge", &"Roar", &"Hit", &"Claw"]
 ## Moving: prowling over PROWL_OVER m/s, running over RUN_OVER.
 const PROWL_OVER := 0.3
 const RUN_OVER := 3.2
@@ -28,6 +28,12 @@ const SHADOW_WITHIN := 25.0
 const FULL_RATE_WITHIN := 30.0
 const FAR_RATE := 15.0
 const LOD_EVERY := 0.5
+## The belt's bells ring once a step (a stride is about STRIDE_PROWL m prowling, STRIDE_RUN running) when
+## its camera is within BELLS_WITHIN m: heard that far through the air (design §3, 13).
+const STRIDE_PROWL := 1.05
+const STRIDE_RUN := 2.24
+const BELLS_WITHIN := 90.0
+const BELL_DB := -8.0
 
 static var _scene: PackedScene
 static var _loaded := false
@@ -44,6 +50,9 @@ var _lod_left := 0.0
 var _near := true
 var _step_left := 0.0
 var _pending := 0.0
+var _bell_left := 0.0
+var _bells: AudioStreamPlayer3D
+var _rng := RandomNumberGenerator.new()
 
 func build(_variety: float, fade: Vector2) -> void:
 	_fade = fade
@@ -120,7 +129,7 @@ func act(p_action: StringName) -> void:
 		return
 	if action == &"dead" and was != &"dead":
 		_once(CLIPS[&"dead"])
-	elif action in [&"lunge", &"roar"] and action != was:
+	elif action in [&"lunge", &"roar", &"swipe"] and action != was:
 		_once(CLIPS[action])
 
 ## A wound of `share` of their health: a stagger. Nothing once dead.
@@ -145,6 +154,7 @@ func _process(delta: float) -> void:
 		_lod_left = LOD_EVERY
 		_lod()
 	_choose(false)
+	_ring(delta)
 	_pending += delta
 	if _near:
 		player.advance(_pending)
@@ -155,6 +165,38 @@ func _process(delta: float) -> void:
 			_step_left = 1.0 / FAR_RATE
 			player.advance(_pending)
 			_pending = 0.0
+
+## The bells, once a step while it walks or runs, and none standing or down.
+func _ring(delta: float) -> void:
+	var s := speed()
+	if action == &"dead" or s < PROWL_OVER:
+		_bell_left = 0.0
+		return
+	_bell_left -= delta
+	if _bell_left > 0.0:
+		return
+	_bell_left = (STRIDE_RUN if s > RUN_OVER else STRIDE_PROWL) / s
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or global_position.distance_to(cam.global_position) > BELLS_WITHIN:
+		return
+	var bell := Synth.sound(&"krampus_bell")
+	if bell == null:
+		return
+	if _bells == null:
+		AudioBuses.ensure()
+		_bells = AudioStreamPlayer3D.new()
+		_bells.name = "Bells"
+		_bells.bus = AudioBuses.SHIP
+		_bells.max_distance = BELLS_WITHIN
+		_bells.unit_size = 5.0
+		_bells.max_polyphony = 3
+		_bells.volume_db = BELL_DB
+		_bells.position = Vector3(0.0, 1.2, 0.0)
+		_rng.randomize()
+		add_child(_bells)
+	_bells.stream = bell
+	_bells.pitch_scale = _rng.randf_range(0.92, 1.08)
+	_bells.play()
 
 func _lod() -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null

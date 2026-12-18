@@ -27,6 +27,7 @@ const NAMES: Array[StringName] = [
 	&"phaser_thrum", &"phaser_heavy", &"phaser_whine", &"phaser_crack",
 	&"core_boom",
 	&"wind", &"wind_hull",
+	&"krampus_bell",
 ]
 ## Sounds that play as seamless loops.
 const LOOPED: Array[StringName] = [&"ship_hum", &"breath", &"thruster_puff", &"core_hum", &"charge", &"droid_whir",
@@ -150,6 +151,8 @@ static func build(sound_name: StringName) -> AudioStreamWAV:
 			x = _phaser_crack()
 		&"core_boom":
 			x = _core_boom()
+		&"krampus_bell":
+			x = _krampus_bell()
 		_:
 			push_error("Synth: no sound called %s" % sound_name)
 			return null
@@ -261,6 +264,21 @@ static func _holo_hum() -> PackedFloat32Array:
 		var t := float(i) / MIX_RATE
 		x[i] = sin(TAU * 1320.0 * t) + sin(TAU * 1321.5 * t)
 	return _gain(x, 0.12)
+
+## A small brass bell struck once (a Krampus's belt, docs/superpowers/specs/2026-12-17-krampus-design.md):
+## a bell's inharmonic partials, the higher ones dying first, with a tick of strike at the start.
+static func _krampus_bell() -> PackedFloat32Array:
+	var n := _len(1.4)
+	var x := PackedFloat32Array()
+	x.resize(n)
+	var partials := [[1.0, 1.0, 3.2], [2.76, 0.55, 4.5], [5.4, 0.3, 7.0], [8.93, 0.14, 11.0]]
+	for i in n:
+		var t := float(i) / MIX_RATE
+		var v := 0.0
+		for p: Array in partials:
+			v += float(p[1]) * sin(TAU * 880.0 * float(p[0]) * t) * exp(-t * float(p[2]))
+		x[i] = v * minf(t / 0.002, 1.0)
+	return _gain(x, 0.3)
 
 ## Soft sine notes one after another over `length` seconds.
 static func _tones(freqs: Array, length: float, level: float) -> PackedFloat32Array:

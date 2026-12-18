@@ -4,7 +4,7 @@ extends GutTest
 ## is one mesh of two surfaces (fur from KrampusPalette, glowing eyes), has all seven clips,
 ## picks one by speed and action, and is a modest triangle count.
 
-const CLIP_NAMES := [&"Idle", &"Prowl", &"Run", &"Lunge", &"Roar", &"Hit", &"Death"]
+const CLIP_NAMES := [&"Idle", &"Prowl", &"Run", &"Lunge", &"Roar", &"Hit", &"Death", &"Claw"]
 const MAX_TRIANGLES := 40000
 
 var _body: CharacterBody3D

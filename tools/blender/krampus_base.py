@@ -7,7 +7,7 @@
 # Wadees' do, so the game colours it from KrampusPalette; the eyes are their own emissive material.
 # The skeleton is the creature's own (Root, Hips, Spine ... Thigh, Shin, Meta, Hoof, bells,
 # flaps). Every bone's X axis is the body's side to side axis at rest, so a turn about X is a pitch.
-# Clips are baked at FPS: Idle, Prowl, Run, Lunge, Roar, Hit, Death.
+# Clips are baked at FPS: Idle, Prowl, Run, Lunge, Roar, Hit, Death, Claw.
 #
 #   blender -b --factory-startup --disable-autoexec --python krampus_base.py -- <out dir> [render]
 #
@@ -728,6 +728,18 @@ def clip_hit(f, n):
     return make_pose(t * 0.6, 0.0, hit=math.sin(math.pi * t))
 
 
+def clip_claw(f, n):
+    """A right-handed swipe: the arm rises, rakes down across the front, and comes back (0.7 s)."""
+    t = f / n
+    P, lift, fwd = make_pose(t * 0.7, 0.0, w=0.0)
+    sw = -2.0 * sstep(0, 0.4, t) + 2.8 * sstep(0.4, 0.58, t) - 0.8 * sstep(0.6, 1.0, t)
+    P["UpperArmR"][0] += sw
+    P["ForearmR"][0] += -0.4 * sstep(0.2, 0.4, t) * (1 - sstep(0.4, 0.6, t))
+    P["Chest"][1] += 0.45 * sstep(0, 0.4, t) - 0.9 * sstep(0.4, 0.58, t) + 0.45 * sstep(0.6, 1.0, t)
+    P["Spine"][0] += 0.2 * sstep(0.4, 0.58, t) * (1 - sstep(0.6, 1.0, t))
+    return P, lift, fwd
+
+
 def clip_death(f, n):
     t = f / n * 1.8
     fall = sstep(0, 1.3, t)
@@ -751,7 +763,7 @@ def clip_death(f, n):
 
 CLIPS = [("Idle", 3.0, clip_idle, True), ("Prowl", 1.5, clip_prowl, True), ("Run", 0.8, clip_run, True),
          ("Lunge", 2.4, clip_lunge, False), ("Roar", 2.4, clip_roar, False), ("Hit", 0.6, clip_hit, False),
-         ("Death", 1.8, clip_death, False)]
+         ("Death", 1.8, clip_death, False), ("Claw", 0.7, clip_claw, False)]
 
 
 def use_action(obj, act):
@@ -875,7 +887,7 @@ if RENDER:
     sheet("krampus_views", paths)
     # clips, a row of moments each, from the side and a little in front
     for clip, n_shots, view in (("Prowl", 5, "side"), ("Run", 5, "side"), ("Lunge", 6, "side"),
-                                ("Roar", 3, "front"), ("Death", 5, "side")):
+                                ("Roar", 3, "front"), ("Death", 5, "side"), ("Claw", 5, "front")):
         act = dict((c, a) for c, a, _, _ in acts)[clip]
         use_action(arm, act)
         f0, f1 = act.frame_range

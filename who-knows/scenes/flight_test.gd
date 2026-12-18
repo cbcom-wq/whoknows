@@ -116,6 +116,8 @@ var wadoo: WadooSource
 var kerzental_folk: KerzentalSource
 ## Kindl's deer, a herd on every forest cell near you (the Kindl wildlife spec §4).
 var deer_herds: KindlDeerSource
+## Kindl's Krampus packs, prowling every forest away from the village (the Krampus design §6).
+var krampus_packs: KrampusSource
 ## Kindl's edelweiss: patches near the summits that grow again once picked (EdelweissField).
 var edelweiss: EdelweissField
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
@@ -1087,7 +1089,10 @@ func _wire_npcs() -> void:
 	# Kindl's deer: herds in every forest near you; a dead one leaves its venison.
 	deer_herds = KindlDeerSource.new(places)
 	deer_herds.drop = _drop
-	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds]
+	# the Krampus: packs in every forest away from the village; a dead stalker leaves its belt bell
+	krampus_packs = KrampusSource.new(places)
+	krampus_packs.drop = _drop
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds, krampus_packs]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
