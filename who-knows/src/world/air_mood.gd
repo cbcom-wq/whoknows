@@ -109,6 +109,20 @@ const KINDL_MIST_TOP := 120.0
 ## below the horizon, from KINDL_MIST at 0 degrees to KINDL_MIST_NIGHT by 12 degrees down.
 const KINDL_MIST_NIGHT := 4.0
 const KINDL_MIST_NIGHT_DEG := 12.0
+## Forest fog (docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md): where Kindl's forest stands
+## round the eye (`forest`, 0 to 1, from ForestFog) the haze is a further 1 + KINDL_FOREST_FOG times as thick
+## (trunks gone by roughly 50 m at the full value), the aerial perspective comes up to KINDL_FOREST_AERIAL
+## by day (aerial perspective takes the fog's colour from the sky, so at night it gives way to the fog's own),
+## and the fog's colour moves KINDL_FOREST_TINT of the way to the sky's high colour. It is gone by
+## KINDL_FOREST_TOP metres over the ground, and the haze never passes KINDL_FOREST_DENSITY_CAP per metre, so
+## the forest is never a wall. First guesses, tuned from renders against the Krampus concept.
+const KINDL_FOREST_FOG := 20.0
+const KINDL_FOREST_AERIAL := 1.0
+const KINDL_FOREST_TINT := 0.8
+## At night the forest's fog moves this far (at the full forest) toward SpacePalette.FOREST_FOG_NIGHT.
+const KINDL_FOREST_NIGHT := 1.0
+const KINDL_FOREST_TOP := 150.0
+const KINDL_FOREST_DENSITY_CAP := 0.08
 
 ## Kindl's low-mist factor for a sun `sun_elevation_deg` degrees above the horizon (negative: below).
 static func kindl_mist(sun_elevation_deg: float) -> float:
@@ -130,8 +144,15 @@ const KINDL_SOFT_SHADE := 1.8
 const APPLY_EVERY := 0.1
 const APPLY_STEP := 0.004
 const TURN_STEP := deg_to_rad(0.2)
+## How often the forest round the eye is looked at (it is eased in between), seconds.
+const FOREST_EVERY := 0.5
 
 var last_mood: Dictionary = {}
+## The forest-ness the fog follows now, 0 to 1 (ForestFog), eased toward `_forest_goal`.
+var forest := 0.0
+## `(up: Vector3) -> float`: the share of forest at the focus, 0 to 1. Unset, the real one reads
+## the well's terrain; tests put their own in.
+var forest_sampler: Callable
 
 var _env: Environment
 var _sky: ShaderMaterial
@@ -140,6 +161,8 @@ var _halo: StarHalo
 var _where: Whereabouts
 var _system: SystemRecipe
 var _since := 0.0
+var _forest_since := 0.0
+var _forest_goal := 0.0
 ## The up the sky is turned onto (zero: unturned), and whether it was turned
 ## for air.
 var _turned_up := Vector3.ZERO
@@ -164,6 +187,9 @@ func setup(env: Environment, sun: DirectionalLight3D, whereabouts: Whereabouts, 
 func snap() -> void:
 	if _env == null:
 		return
+	forest = _forest_target()
+	_forest_goal = forest
+	_forest_since = 0.0
 	last_mood = _now()
 	apply(last_mood, _env, _sky, _sun, _halo)
 	_turn_sky()
@@ -175,7 +201,13 @@ func _physics_process(delta: float) -> void:
 	_since += delta
 	if _since < APPLY_EVERY:
 		return
+	var dt := _since
 	_since = 0.0
+	_forest_since += dt
+	if _forest_since >= FOREST_EVERY:
+		_forest_since = 0.0
+		_forest_goal = _forest_target()
+	forest = ForestFog.ease_toward(forest, _forest_goal, dt)
 	var m := _now()
 	if differs(m, last_mood, APPLY_STEP):
 		last_mood = m
@@ -197,7 +229,25 @@ func _now() -> Dictionary:
 	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
 	var share := SNOW_SUN_SHARE if snow else snow_sun_share(_system, _focus_point())
 	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
-		WARM_CAP if snow else INF, snow, share)
+		WARM_CAP if snow else INF, snow, share, 0.0, forest)
+
+## The share of forest at the focus now: 0 unless the focus is in a snow world's air within
+## KINDL_FOREST_TOP of its ground; else `forest_sampler`'s, or by default the share of the eye's own
+## point and a ring round it (ForestFog) that the well's terrain says stand in forest.
+func _forest_target() -> float:
+	var b := _where.well()
+	if b == null or b.recipe == null or b.recipe.archetype != WorldRecipe.Archetype.SNOW:
+		return 0.0
+	if _where.air() <= 0.001 or _where.altitude() >= KINDL_FOREST_TOP:
+		return 0.0
+	if forest_sampler.is_valid():
+		return clampf(float(forest_sampler.call(_where.up())), 0.0, 1.0)
+	var terrain := _where.terrain_of(b)
+	if terrain == null:
+		return 0.0
+	var inside := func(d: Vector3) -> bool:
+		return terrain.may_be_forest(d) and terrain.in_forest(d, terrain.slope_at(d))
+	return ForestFog.share(inside, _where.up(), terrain.radius)
 
 func _focus_point() -> UniversePoint:
 	var u := _where.universe
@@ -250,16 +300,19 @@ func _turn_sky() -> void:
 ## ambient) elsewhere, so Kindl's shade never dips at the edge of its air.
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
 		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0,
-		nebula_in_air := 0.0) -> Dictionary:
+		nebula_in_air := 0.0, forest := 0.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var sun_day := day
 	var haze := FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude))
 	var shade := AMBIENT_IN_AIR
+	var f := 0.0
 	if lit:
 		day = smoothstep(DAY_FROM - TWILIGHT_DIP, DAY_TO + TWILIGHT_LATE, sun_up)
 		dusk = 1.0 - clampf(absf(sun_up + TWILIGHT_DIP * 0.5) / TWILIGHT_DUSK_BAND, 0.0, 1.0)
 		haze *= KINDL_HAZE * (1.0 + kindl_mist(rad_to_deg(asin(clampf(sun_up, -1.0, 1.0)))) * (1.0 - smoothstep(0.0, KINDL_MIST_TOP, altitude)))
+		f = clampf(forest, 0.0, 1.0) * (1.0 - smoothstep(0.0, KINDL_FOREST_TOP, altitude))
+		haze = minf(haze * (1.0 + KINDL_FOREST_FOG * f), KINDL_FOREST_DENSITY_CAP)
 		shade *= KINDL_SOFT_SHADE
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
 	var low: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_low"], day) \
@@ -279,9 +332,10 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * sun_day),
 		&"fog": air > 0.001,
 		&"fog_density": haze,
-		&"fog_colour": low,
+		&"fog_colour": low.lerp(high, KINDL_FOREST_TINT * f) \
+			.lerp(SpacePalette.FOREST_FOG_NIGHT, KINDL_FOREST_NIGHT * f * (1.0 - day)),
 		&"far_wash": FAR_WASH * air,
-		&"fog_aerial": FOG_AERIAL * h,
+		&"fog_aerial": lerpf(FOG_AERIAL * h, KINDL_FOREST_AERIAL * day, f),
 		&"fog_sun_scatter": SUN_SCATTER * air * sun_day,
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
 		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, shade, t * day),

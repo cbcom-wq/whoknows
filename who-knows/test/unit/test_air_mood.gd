@@ -542,3 +542,134 @@ func test_leaving_lit_air_keeps_the_sky_source():
 	AirMood.apply(AirMood.mood(0.0, 1.0, P, S), env, r[1], r[2])
 	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
 	assert_almost_eq(env.ambient_light_sky_contribution, 1.0, 1e-6)
+
+## Kindl's air (lit), thick, `sun_up` up, `altitude` metres over the ground, `forest` 0 to 1.
+func _kindl(sun_up: float, altitude: float, forest: float) -> Dictionary:
+	return AirMood.mood(1.0, sun_up, P, S, altitude, AirMood.WARM_CAP, true, 1.0, 0.0, forest)
+
+func _rgb_distance(a: Color, b: Color) -> float:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length()
+
+func test_forest_zero_is_todays_mood_everywhere():
+	for lit in [false, true]:
+		for alt in [0.0, 500.0]:
+			var today := AirMood.mood(1.0, 0.5, P, S, alt, AirMood.WARM_CAP, lit, 1.0)
+			var zero := AirMood.mood(1.0, 0.5, P, S, alt, AirMood.WARM_CAP, lit, 1.0, 0.0, 0.0)
+			assert_eq(zero, today, "lit %s, %.0f m" % [lit, alt])
+	var kindl := _kindl(0.5, 0.0, 0.0)
+	var want := AirMood.FOG_GROUND * AirMood.KINDL_HAZE \
+		* (1.0 + AirMood.kindl_mist(rad_to_deg(asin(0.5))))
+	assert_almost_eq(kindl.fog_density, want, want * 1e-6, "Kindl's own mist, unchanged")
+	assert_almost_eq(kindl.fog_aerial, AirMood.FOG_AERIAL, 1e-6)
+
+func test_forest_does_nothing_off_kindl_air():
+	var a := AirMood.mood(1.0, 0.5, P, S, 0.0, INF, false, -1.0, 0.0, 1.0)
+	var b := AirMood.mood(1.0, 0.5, P, S, 0.0, INF, false, -1.0, 0.0, 0.0)
+	assert_eq(a, b)
+
+func test_forest_thickens_fog_in_kindl_air():
+	var none := _kindl(0.8, 0.0, 0.0)
+	var half := _kindl(0.8, 0.0, 0.5)
+	var full := _kindl(0.8, 0.0, 1.0)
+	assert_gt(full.fog_density, none.fog_density * (1.0 + AirMood.KINDL_FOREST_FOG * 0.5))
+	assert_gt(half.fog_density, none.fog_density)
+	assert_lt(half.fog_density, full.fog_density)
+
+func test_forest_raises_aerial_and_tints_toward_the_sky():
+	var none := _kindl(0.8, 0.0, 0.0)
+	var full := _kindl(0.8, 0.0, 1.0)
+	assert_gt(full.fog_aerial, none.fog_aerial)
+	var high: Color = P[&"sky_high"]
+	assert_lt(_rgb_distance(full.fog_colour, high), _rgb_distance(none.fog_colour, high))
+
+func test_forest_fades_with_altitude():
+	var none := _kindl(0.8, AirMood.KINDL_FOREST_TOP, 0.0)
+	var full := _kindl(0.8, AirMood.KINDL_FOREST_TOP, 1.0)
+	assert_almost_eq(full.fog_density, none.fog_density, none.fog_density * 1e-6, "gone by the top")
+	var mid_none := _kindl(0.8, AirMood.KINDL_FOREST_TOP * 0.5, 0.0)
+	var mid_full := _kindl(0.8, AirMood.KINDL_FOREST_TOP * 0.5, 1.0)
+	assert_gt(mid_full.fog_density, mid_none.fog_density)
+	assert_lt(mid_full.fog_density / mid_none.fog_density, _kindl(0.8, 0.0, 1.0).fog_density / _kindl(0.8, 0.0, 0.0).fog_density)
+
+func test_forest_fog_never_hides_everything():
+	for sun_up in [-0.5, 0.0, 0.5, 1.0]:
+		var d: float = _kindl(sun_up, 0.0, 1.0).fog_density
+		assert_gt(d, 0.0)
+		assert_lte(d, AirMood.KINDL_FOREST_DENSITY_CAP, "sun_up %.1f" % sun_up)
+
+func test_forest_differs_is_seen():
+	assert_true(AirMood.differs(_kindl(0.8, 0.0, 1.0), _kindl(0.8, 0.0, 0.0), AirMood.APPLY_STEP))
+
+## An AirMood in a well (snow or not) with `sampler` for the forest, `air` and `altitude`; the sampler is in
+## place before setup, so the first snap uses it. [mood, where].
+func _forest_rig(snow: bool, sampler: Callable, air := 1.0, altitude := 0.0) -> Array:
+	var r := _rig()
+	var body := SystemBody.new()
+	body.recipe = WorldRecipe.new()
+	body.recipe.palette = 6
+	if snow:
+		body.recipe.archetype = WorldRecipe.Archetype.SNOW
+	var where := _fake_where(body)
+	where.set(&"air_now", air)
+	where.set(&"altitude_now", altitude)
+	var mood := AirMood.new()
+	mood.forest_sampler = sampler
+	add_child_autofree(mood)
+	mood.setup(r[0], r[2], where, SystemRecipe.from_seed(1))
+	return [mood, where]
+
+func test_snap_takes_the_forest_at_once():
+	var in_forest: AirMood = _forest_rig(true, func(_up): return 1.0)[0]
+	var in_open: AirMood = _forest_rig(true, func(_up): return 0.0)[0]
+	assert_almost_eq(in_forest.forest, 1.0, 1e-6, "no easing on a snap")
+	assert_gt(in_forest.last_mood.fog_density, in_open.last_mood.fog_density)
+
+func test_the_forest_eases_in_on_the_beat():
+	var mood: AirMood = _forest_rig(true, func(_up): return 0.0)[0]
+	mood.forest_sampler = func(_up): return 1.0
+	mood._physics_process(AirMood.FOREST_EVERY)
+	assert_gt(mood.forest, 0.0)
+	assert_lt(mood.forest, 0.5, "not a snap")
+	for i in 100:
+		mood._physics_process(AirMood.FOREST_EVERY)
+	assert_almost_eq(mood.forest, 1.0, 0.01)
+
+func test_no_sampling_off_snow_or_with_no_air():
+	var calls := [0]
+	var count := func(_up):
+		calls[0] += 1
+		return 1.0
+	var bare: AirMood = _forest_rig(false, count)[0]
+	bare._physics_process(AirMood.FOREST_EVERY)
+	var no_air: AirMood = _forest_rig(true, count, 0.0)[0]
+	no_air._physics_process(AirMood.FOREST_EVERY)
+	assert_eq(calls[0], 0, "never asked")
+	assert_eq(bare.forest, 0.0)
+	assert_eq(no_air.forest, 0.0)
+
+func test_the_sampler_is_not_called_high_over_the_ground():
+	var calls := [0]
+	var count := func(_up):
+		calls[0] += 1
+		return 1.0
+	var mood: AirMood = _forest_rig(true, count, 1.0, AirMood.KINDL_FOREST_TOP * 2.0)[0]
+	mood._physics_process(AirMood.FOREST_EVERY)
+	assert_eq(calls[0], 0)
+	assert_eq(mood.forest, 0.0)
+
+func test_forest_fog_glows_moonlit_at_night_and_not_by_day():
+	var none := _kindl(-0.6, 0.0, 0.0)
+	var full := _kindl(-0.6, 0.0, 1.0)
+	var moon: Color = SpacePalette.FOREST_FOG_NIGHT
+	assert_lt(_rgb_distance(full.fog_colour, moon), _rgb_distance(none.fog_colour, moon),
+		"a sky gone black cannot light the fog: the forest's own moonlit colour does")
+	var by_day: Color = _kindl(0.8, 0.0, 1.0).fog_colour
+	var high: Color = P[&"sky_high"]
+	var low: Color = _kindl(0.8, 0.0, 0.0).fog_colour
+	assert_true(by_day.is_equal_approx(low.lerp(high, AirMood.KINDL_FOREST_TINT)), "by day it is the sky's, as before")
+
+func test_forest_aerial_gives_way_to_the_fogs_own_colour_at_night():
+	var none := _kindl(-0.6, 0.0, 0.0)
+	var full := _kindl(-0.6, 0.0, 1.0)
+	assert_lt(full.fog_aerial, none.fog_aerial,
+		"aerial perspective takes the fog's colour from the sky, which is black at night")

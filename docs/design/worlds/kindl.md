@@ -133,6 +133,24 @@ the builder's, tuned from renders; what the owner decided is a rule.
   within 7 m of the eye, none under a roof. It is in `Universe.EXTERIOR_SPACE` with local coordinates, never
   `HOLDS_SHIFT`, and never shows in the cabin. **The owner will tune the flakes' density and colour in a
   separate session**; they are hard to see against the snow in stills.
+- **Forest fog** (built 2026-12-17, `docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md`; **the values and the
+  night colour below are placeholders until the owner approves them from renders**, `renders_v4` in
+  `docs/concepts/kindl-fog/`): fog hangs heavy in Kindl's forests, after the Krampus concept
+  (`docs/concepts/krampus/`): a blue-grey wall, trunks gone by about 50 m, the nearest trees sharp. `ForestFog` takes the share of the
+  eye's own point and a ring of 6 points 60 m round it that stand in forest (`WorldTerrain.in_forest`), every 0.5 s
+  (`AirMood.FOREST_EVERY`); `AirMood` eases toward it over `ForestFog.EASE_SECONDS` 4 s (a `snap()`, a load or a
+  teleport, takes it at once). In Kindl's air only, at the full forest: the haze is `1 + KINDL_FOREST_FOG` 20 times as thick
+  (about 3e-2 a metre against the mist's 1.4e-3, capped at `KINDL_FOREST_DENSITY_CAP` 0.08), the aerial perspective comes up to
+  `KINDL_FOREST_AERIAL` 1.0 by day, and the fog's colour moves `KINDL_FOREST_TINT` 0.8 of the way to the sky's high
+  colour, and at night `KINDL_FOREST_NIGHT` 1.0 of the way to `SpacePalette.FOREST_FOG_NIGHT` (5a6d94, a moonlit blue-grey:
+  the night sky is near black, so no colour taken from it could glow, and aerial perspective, which takes the fog's colour
+  from the sky, gives way to the fog's own by night). It is gone by `KINDL_FOREST_TOP` 150 m over the ground, so a flight
+  over a forest is not pea soup. **Cost: none.** `forest_seated` 92 fps with it, 91 without; `forest_200m_seated` 104 both
+  (render GPU 3.8 ms both, the GTX 960, 1280 x 720). **Known limits:** the fog is uniform across the view (no billows, no
+  thicker band at the ground), and a forest seen from a clearing is no foggier than the clearing; Kerzental's forest belt
+  rings the village, so the pad reads forest 0.57 and the square 0.29 (a soft mist, nothing hidden); the night is darker
+  overall than the concept's moonlit snow, which is Kindl's night light and not the fog. **Next:** ground-mist sheets (approach B) if the
+  owner wants billows, and part 2, a weather state that moves these numbers (clear to heavy).
 - **Checkpoint C (2026-12-06), what the owner decided:** Kindl's air, look D (*Kindl's light*, below); distant
   ground smooth-lit on every world design from now on (the guide's §8.2); forests from
   afar as dark bands (above). The stripes seen over a range under a low sun were the far slopes' flat

@@ -62,6 +62,9 @@ extends "res://test/probes/desert_render.gd"
 #                    (forest_1km) [fps seated]. Each prints the fir blocks, firs and draw calls.
 #                    forest_200m: at eye height 200 m out from that edge, toward it, 25 deg across (the
 #                    near firs' swap to cones); forest_200m_seated [fps] seated there.
+#   forest_dusk / forest_night   at eye height in the densest forest within 1.5 km of a forest where the
+#                    sun is 0-6 deg up (dusk) or 12-25 deg down (night): the forest fog's look at
+#                    the Krampus concept's hour (docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md).
 
 ## The dusk and night spots on WADIS (lat, lon), from
 ## `kindl_sky.gd -- spots`.
@@ -151,6 +154,7 @@ func _run() -> void:
 	await _from_kindl_alpine()
 	await _from_kindl_cover()
 	await _from_kindl_forest()
+	await _from_kindl_forest_light()
 	_let_go()
 	print("        the frame rate, each over %.0f s:" % FPS_SECONDS)
 	for line in _readings:
@@ -929,6 +933,10 @@ func _seated_look(view: String, target: Vector3) -> void:
 ## each frame if one was asked for.
 func _shot(shot_name: String) -> void:
 	await _seconds(0.3)
+	# The forest fog eases over seconds; a probe has teleported, so take it at once (as a load does).
+	var am_snap: AirMood = _scene.get("air_mood")
+	if am_snap != null:
+		am_snap.snap()
 	for i in 5:
 		if _wash >= 0.0:
 			BodyLook.set_far_wash(_env().fog_light_color, _wash)
@@ -941,8 +949,10 @@ func _shot(shot_name: String) -> void:
 	print("render  %s" % file)
 	var w := _stars.whereabouts
 	var env := _env()
-	print("air     %s: altitude %.0f m, air %.4f, sun_up %.3f, fog %s %s, wash %.2f, tonemap %d, sky top #%s horizon #%s, ambient %.2f" % [
+	var am_now: AirMood = _scene.get("air_mood")
+	print("air     %s: altitude %.0f m, air %.4f, sun_up %.3f, fog %s %s, forest %.2f, wash %.2f, tonemap %d, sky top #%s horizon #%s, ambient %.2f" % [
 		shot_name, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off", _sci(env.fog_density),
+		am_now.forest if am_now != null else -1.0,
 		1.0 - BodyLook.far_material().albedo_color.r,
 		env.tonemap_mode, Color(_sky().get_shader_parameter(&"sky_top_color")).to_html(false), Color(_sky().get_shader_parameter(&"sky_horizon_color")).to_html(false), env.ambient_light_energy])
 
@@ -1039,6 +1049,52 @@ func _from_kindl_cover() -> void:
 		var side := way.cross(spot).normalized()
 		# _eye_view puts the camera EYE_OFF to the side of the point it is given.
 		await _eye_view(view, _step(spot, -side, EYE_OFF), way, -6.0, 80.0)
+## The forest fog at dusk and at night: a forest where the sun is in the band, the densest stand within
+## 1.5 km of it, at eye height in it, toward the sun (dusk) or WADIS (night).
+func _from_kindl_forest_light() -> void:
+	var bands := {"forest_dusk": Vector2(0.0, 6.0), "forest_night": Vector2(-25.0, -12.0)}
+	if not bands.keys().any(func(v: String) -> bool: return _wanted(v)):
+		return
+	if not await _to_kindl_world():
+		return
+	var star := _to_star()
+	for view: String in bands:
+		if not _wanted(view):
+			continue
+		var band: Vector2 = bands[view]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 91
+		# A forest site near the band, then its densest stand (up to 1.5 km on, which moves the sun by
+		# several degrees on Kindl): keep looking until the stand itself is in the band.
+		var best := Vector3.ZERO
+		var tries := 0
+		for i in 400000:
+			var d := WorldTerrain._direction(rng)
+			var sun := _elev(d, star)
+			if sun < band.x - 8.0 or sun > band.y + 8.0 or not _terrain.may_be_forest(d):
+				continue
+			if not _terrain.in_forest(d, _terrain.slope_at(d)):
+				continue
+			var stand := _densest_forest(d)
+			tries += 1
+			var at_stand := _elev(stand, star)
+			if at_stand >= band.x and at_stand <= band.y:
+				best = stand
+				break
+			if tries >= 40:
+				break
+		if best == Vector3.ZERO:
+			print("%s no forest found with the sun %s deg" % [view, band])
+			_fails += 1
+			continue
+		var way := _flat_to(best, star if view == "forest_dusk" else _to_wadis())
+		# The focus (and so the forest fog's sample) is at the eye's own place, as a player's is.
+		await _hold_at(_step(best, -way, 20.0), 30.0, way)
+		await _seconds(1.0)
+		var at := _centre() + best * (_ground_r(best) + EYE)
+		await _bare_look(view, at, way.rotated(way.cross(best).normalized(), deg_to_rad(4.0)), best, 80.0)
+		print("light   %s: the sun %.1f deg up" % [view, _elev(best, star)])
+
 ## Kindl's firs (Task 13): the densest forest within 1.5 km of the landing, at eye height in it and from
 ## its edge, seated in it, from 300 m over it, and from 1 km over the landing down the valley.
 func _from_kindl_forest() -> void:

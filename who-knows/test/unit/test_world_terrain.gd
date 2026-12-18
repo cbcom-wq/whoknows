@@ -1665,7 +1665,8 @@ func test_forests_read_as_whole_patches_from_afar():
 ## The forest ground's decisions where the firs hand over to it, before Task 15d: ground_at at
 ## FOREST_GROUND_QUAD and at depth 4's quads (Kindl's coarsest chunks drawn under the far firs),
 ## at each dir's own slope and at level, 3000 seeded dirs (seed 71), one byte each.
-const FOREST_HAND_OVER_DIGEST := "7699663a3319b881dd4db4687ee87d0a3a1c6e015bf31a57d6de8d2611a54ac5"
+## Re-recorded 2026-12-18 for Kerzental: its FOREST stamps (kesdra.json) deliberately add forest ground on Kindl.
+const FOREST_HAND_OVER_DIGEST := "51a98a486c60ce00074e601400adf8ddd3d34de824b64e952d4212f9f9e405f3"
 
 ## Where the firs hand over to the forest ground the forest is exactly what it was (Task 15d): the
 ## bands from afar fade in only on coarser quads. Its share there is whole or nothing, and it is
