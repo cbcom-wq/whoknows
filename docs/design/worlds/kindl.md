@@ -29,7 +29,8 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
   Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
-  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12; the
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12; the day and night cycle
+  (*Kindl's day*, below), Checkpoint E, 2026-12-13, **waiting for the owner**; the
   Krampus's look (concept B, built bulky, seen in the forest) and motion, 2026-12-17
   (`docs/superpowers/specs/2026-12-17-krampus-design.md`).
 
@@ -141,11 +142,13 @@ the builder's, tuned from renders; what the owner decided is a rule.
 ## Kindl's light
 
 The *middle* look (above; the snow moon spec §7.6), written by `AirMood` into the outside's
-`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world, and
-space, keep today's look to the bit**, and the interior's camera keeps its own environment.
+`WorldEnvironment` wherever `AirMood.mood()` is lit and the air is Kindl's; **every other world keeps
+today's look to the bit** (space has its own sky since 2026-12-14, `docs/design/visual-style.md` §3.10), and the interior's camera keeps its own environment.
 
-- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, blended in with the air as the sky is, so shade
-  takes the sky's colour: blue on snow, warm where the sky is warm); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
+- **The middle look:** ambient from the sky (`LIT_SKY` 1.0, held in Kindl's air all the way down, so shade
+  takes the sky's colour: blue on snow, warm where the sky is warm; from 2026-12-14 the sky's light in space is
+  the nebula's, and `sky_light` stays `LIT_SKY` from space through Kindl's air, so the shade never dips at the edge of
+  the air; Kindl's own air hides the nebula, `nebula_in_air` 0, `docs/design/visual-style.md` §3.10); ACES tone (`FILMIC_EXPOSURE` 0.75, white 6, so bright snow and
   lamps roll off and do not clip); HDR bloom, added over a threshold of 1.0 at levels 1-5 (`FILMIC_GLOW` 0.35),
   so only true lights bloom. Tone mapping cannot blend, so it flips where Kindl's air begins (air 0.001, about 1 km
   up), with the exposure chosen so mid-tones match across the switch (the pad's render is pixel-identical).
@@ -190,6 +193,66 @@ Kindl's native creatures (`docs/superpowers/specs/2026-12-17-krampus-design.md`)
   its own.
 - **Cost rules:** one mesh and two surfaces each, shadows within 25 m, far motion at 15 Hz.
   `KrampusLook` (`src/npc/krampus_look.gd`); the model is built by `tools/blender/krampus_base.py`.
+
+## Kindl's day
+
+Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-design.md`, plan
+`docs/superpowers/plans/2026-12-13-day-night.md`). Nothing on or under the ground moves: **only the light turns.**
+
+- **A day is 1200 s** (`day_seconds` 1200 on Kindl in `data/systems/kesdra.json`, `WorldClock`). **Clock zero is the
+  old fixed light** (the landing in the afternoon, Kerzental on the dusk line), so a new game and every old save begin
+  as the game always looked. The clock is saved as the optional part `clock`.
+- **The apparent sun** (`SunClock`): inside Kindl's well the sun, its light, its disc and its halo are the true star's
+  direction turned about Kindl's axis (perpendicular to the ways to WADIS and to the star) by the clock's angle.
+  WADIS stays fixed in Kindl's sky (the moon is tidally locked) and its phase cycles with the day; WADIS-shine follows
+  the apparent sun.
+- **One sun that merges** (the owner, 2026-12-17, after the crossfade showed two suns on the climb and the planets
+  round a sun that was not there): there is only ever one sun, one light and one disc. Leaving Kindl, the clock's
+  turn unwinds with your height over the sphere, a smoothstep from the air's top (1066 m) to `SunClock.MERGE_TO`
+  60 km, so the sun swings round onto the true star; the worst case is about 0.55°/s at cruise. Climbing at night
+  you see it rise over Kindl's limb. While the merge is under `FAR_FROM` 0.9 only Kindl and WADIS are drawn of the
+  system's bodies (the other planets, moons and the belts are hidden); they fade back in by its end, beside the sun.
+  Past 60 km the sky is the true one. The HUD marks nothing in space on any world (inside its well) nor near Kindl
+  until the far bodies are back; the world's own places stay marked. The merge reach stays clear of every other world's well (a test).
+- **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
+  reaches 60°. That is the geometry, not a setting.
+- **Sleeping** (`Bed`, `Sleeper`, `SleepEvents`): a bed (a ship's bunk, one of the Gasthof's guest-room beds) passes
+  8 game hours, a third of the day, 400 s of Kindl's clock, and heals in proportion. The view fades to black over
+  1.5 s, stays black 3 s while the clock is moved once, and clears over 1 s. It is refused with a hostile (a species
+  with `hostile_to_player`) within 40 m, while Kerzental is under attack, and while downed. A provider registered with
+  `SleepEvents` (the Krampus's, later) may wake you early at a time of its own, with the share of healing the sleep
+  had reached. A world with no clock heals but moves no time.
+- **Measured** (`day_cycle.gd`, game closed, GTX 960 at 1280x720): Kerzental on foot 142, 145, 146 fps at morning,
+  noon and dusk, 119 fps at night; seated at the landing 116, 1 km up 137, at Kerzental's pad at night 123.
+- **Checkpoint E, the cycle's look (2026-12-13): waiting for the owner.** Renders: the landing and Kerzental at
+  morning, noon, dusk and night at eye height, and the climb from the landing at dusk and at night
+  (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`: the climb to 70 km at night).
+
+## Wildlife: the deer and the edelweiss
+
+Built 2026-12-14 (`docs/superpowers/specs/2026-12-13-kindl-wildlife-design.md`, branch
+`claude/kindl-wildlife-5f22a2`). **The look is the owner's choice of 2026-12-13 ("B, smooth lifelike")
+from the concept stills; the colours below are placeholders until the owner approves them from the
+renders** (`docs/design/visual-style.md` §8: a world's colours are the owner's to approve).
+
+- **Deer** (stag 2.1 m, doe 1.7 m; `deer_stag`, `deer_doe`): two smooth, lifelike models from CC0 base
+  meshes (CDmir's stag and doe, OpenGameArt), rigged and given a walk, a gallop, a graze, a lift of the
+  head and a fall in `tools/blender/deer_rig.py`. One mesh and one material each, coloured from
+  `DeerPalette` (`src/npc/deer_palette.gd`: coat, a paler belly and rump, dark legs and muzzle, antler
+  bone). Like the Wadees (WADIS's sheet), not the chunky space style: this is a living animal
+  seen close in a snowfield, and the snow's flat faceted ground is the contrast.
+- **Where:** in the forests of Kindl (`WorldTerrain.in_forest`, and again round the herd's middle), herds of
+  2 to 6 (a stag with does, or a lone stag), one chance in two per forested cell of `KindlHerds.CELL` 450 m,
+  anywhere on the moon up to 84 deg of latitude. Shy: they lift their heads at 40 m (65 m if you move) and
+  bolt at 12 m (28 m if you run), or at a shot, taking mates with them (`alert`, `bolt`, `forage`).
+- **Edelweiss** (item `edelweiss`, look `edelweiss` in `ItemLooks`): small white woolly stars in
+  patches of 3 to 7 on the high ground, near the summits (`EdelweissPlan`: above 0.72 of the relief,
+  on slopes under 0.75), laid as frozen items by `EdelweissField` within 220 m of you and freed past
+  360 m. A picked flower grows back 600 s of game time after. Items only: no new shader, no new colour
+  (the flower's colours are the item look's, already in the palette classes).
+- **Frame cost:** the deer cost 1.3 to 1.6 ms of CPU a frame for a herd of five in view and 4.8 to 5.2 ms of
+  GPU, 111 to 139 fps at 1280 x 720 on the GTX 960 (the floor is 80). The field's reviews are
+  every 0.5 s and free.
 
 ## Tried and rejected
 

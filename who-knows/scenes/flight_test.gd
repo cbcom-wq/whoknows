@@ -113,11 +113,20 @@ var exterior_npcs: NpcDirector
 var rock_life: RockLifeSource
 ## The exterior director's source of Wadoo's people (Wadoo spec §4, §12).
 var wadoo: WadooSource
+var kerzental_folk: KerzentalSource
+## Kindl's deer, a herd on every forest cell near you (the Kindl wildlife spec §4).
+var deer_herds: KindlDeerSource
+## Kindl's edelweiss: patches near the summits that grow again once picked (EdelweissField).
+var edelweiss: EdelweissField
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
 var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
 ## F5 flips it. A new game, or an old save, finds the village under attack.
 var kerzental_state := KerzentalState.new()
+## The clock of every world with a day (Kindl's), and what a resumed game saved of it (read before the
+## system exists, handed over in _wire_air).
+var world_clock: WorldClock
+var _saved_clock := {}
 ## The panel you talk to a Wadee in, and who you are talking with: {npc, said}.
 var dialog: DialogPanel
 var _talking := {}
@@ -203,6 +212,7 @@ func _ready() -> void:
 		npc_ledger.from_dict(saved.get("npcs", {}))
 		wadoo_state = WadooState.from_dict(saved.get("wadoo", {}))
 		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
+		_saved_clock = saved.get("clock", {})
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
 		_starter.launch_blueprint = ShipBlueprint.from_grid(chosen["grid"], chosen["name"])
@@ -647,10 +657,14 @@ func _set_interior_mood() -> void:
 	cam.environment = INTERIOR_ENVIRONMENT
 
 ## The world environment is the outside's (the chase view and the canopy
-## feed): dark until a light reaches it, and lights bloom.
+## feed): dark until a light reaches it, and lights bloom. Its sky is
+## SpaceSky's, the sky beyond in it, whose light reaches the shade (space sky
+## spec §5.2); AirMood takes both from here.
 func _set_outside_mood() -> void:
 	var env: Environment = $WorldEnvironment.environment
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.sky.sky_material = SpaceSky.material()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_color = SpacePalette.AMBIENT
 	env.ambient_light_energy = OUTSIDE_AMBIENT_ENERGY
 	env.glow_enabled = true
@@ -799,6 +813,8 @@ func _wire_hands() -> void:
 	_avatar.grasp.taken.connect(func(item: Item, _from: Transform3D) -> void:
 		if places != null:
 			places.take(item)
+		if edelweiss != null:
+			edelweiss.take(item)
 		if strays != null:
 			strays.let_go(item))
 	_reticle = Reticle.new()
@@ -920,6 +936,10 @@ func _wire_places() -> void:
 	places.kerzental = kerzental_state
 	$Outside.add_child(places)
 	places.setup(_universe, system, star_system.whereabouts, _starter.item_catalog)
+	edelweiss = EdelweissField.new()
+	edelweiss.name = "Edelweiss"
+	$Outside.add_child(edelweiss)
+	edelweiss.setup(places, _avatar)
 	# The sea under your feet (a plain Node: nothing for the floating origin).
 	var sea := SeaWater.new()
 	sea.name = "SeaWater"
@@ -928,7 +948,35 @@ func _wire_places() -> void:
 
 ## The sky, haze and light follow the air (desert-world spec §6.2-§6.3), and
 ## the star's halo with them.
+## Hands a bed what the world says about it (Bed): the clock, the world it is on (the well the focus is in), a
+## hostile within Sleeper.HOSTILE_RANGE (a biting NPC of the open ground or of any ship), and Kerzental under
+## attack (only for a bed inside the village's place: a ship parked there is not the village).
+func _wire_bed(bed: Bed) -> void:
+	bed.clock = world_clock
+	bed.world_id_of = func() -> StringName:
+		var well := star_system.whereabouts.well() if star_system != null and star_system.whereabouts != null else null
+		return well.id if well != null else &""
+	bed.hostile_near = func() -> bool:
+		var npcs: Array = exterior_npcs.live_npcs() if exterior_npcs != null else []
+		for ship in fleet.ships():
+			if ship.npc_director != null:
+				npcs.append_array(ship.npc_director.live_npcs())
+		return Bed.hostile_within(npcs, bed.global_position, Sleeper.HOSTILE_RANGE)
+	bed.under_attack = func() -> bool:
+		var village := places.loaded(&"kerzental") if places != null else null
+		return kerzental_state.attack and village != null and village.is_ancestor_of(bed)
+
 func _wire_air() -> void:
+	# The world clock first: it tells SunClock where each sun stands before AirMood looks.
+	world_clock = WorldClock.from_dict(_saved_clock, system)
+	add_child(world_clock)
+	# Every bed, built whenever and wherever (a ship's bunk, the Gasthof's room), is wired as it joins the tree.
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is Bed:
+			_wire_bed(n))
+	for n in get_tree().get_nodes_in_group("interactable"):
+		if n is Bed:
+			_wire_bed(n)
 	air_mood = AirMood.new()
 	air_mood.name = "AirMood"
 	add_child(air_mood)
@@ -999,7 +1047,7 @@ func _wire_npcs() -> void:
 	exterior_npcs.name = "NpcDirector"
 	exterior_npcs.rule = NpcDirector.Rule.BY_DISTANCE
 	# The rocks' creatures near you, or Wadoo's twenty-five and a few more.
-	exterior_npcs.max_live = 40
+	exterior_npcs.max_live = 48
 	exterior_npcs.holder = holder
 	exterior_npcs.catalog = _starter.npc_director.catalog
 	exterior_npcs.bus = npc_bus
@@ -1027,7 +1075,19 @@ func _wire_npcs() -> void:
 	wadoo.on_talk = _talk_with
 	wadoo.you = _you_to_wadoo
 	wadoo.on_give = _give_held
-	exterior_npcs.sources = [life, dev, wadoo]
+	# Kerzental's people, once the village is restored and you are near it.
+	kerzental_folk = KerzentalSource.new(places)
+	kerzental_folk.avatar = _avatar
+	kerzental_folk.state = kerzental_state
+	kerzental_folk.you = _you_to_wadoo
+	kerzental_folk.on_give = _give_held
+	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
+	# killing one of them, or losing a key one, costs what dying does: you black out and wake
+	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
+	# Kindl's deer: herds in every forest near you; a dead one leaves its venison.
+	deer_herds = KindlDeerSource.new(places)
+	deer_herds.drop = _drop
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
@@ -1065,10 +1125,10 @@ func _indoors() -> bool:
 ## You speak to a Wadee (Wadoo spec §6): you stand still, the panel shows what
 ## they say, and they face you until it shuts (WadooSite.talk, through
 ## WadooSource.on_talk).
-func _talk_with(npc: Npc, person: Dictionary, said: Dictionary) -> void:
+func _talk_with(npc: Npc, person: Dictionary, said: Dictionary, kerzental := false) -> void:
 	if dialog == null or dialog.is_open():
 		return
-	_talking = {"npc": npc, "said": said}
+	_talking = {"npc": npc, "said": said, "kerzental": kerzental}
 	_avatar.set_control_enabled(false)
 	_avatar.set_at_station(true)
 	dialog.open(str(person.get("title", person.get("name", ""))), said.get("pages", []), said.get("choice", {}))
@@ -1076,12 +1136,22 @@ func _talk_with(npc: Npc, person: Dictionary, said: Dictionary) -> void:
 ## The panel shut: what was said, and the answer picked, take effect.
 func _talk_done(answer: int) -> void:
 	var said: Dictionary = _talking.get("said", {})
+	var kerzental: bool = _talking.get("kerzental", false)
 	_talking = {}
-	_wadoo_effect(str(said.get("then", "")))
+	var effect := func(then: String) -> void:
+		if kerzental:
+			if not kerzental_state.apply(then) and then == "heal" and _avatar.health != null:
+				_avatar.health.heal(_avatar.health.max)
+		else:
+			_wadoo_effect(then)
+	effect.call(str(said.get("then", "")))
 	var answers: Array = (said.get("choice", {}) as Dictionary).get("answers", [])
 	if answer >= 0 and answer < answers.size():
-		_wadoo_effect(str((answers[answer] as Dictionary).get("then", "")))
-	if wadoo != null and wadoo.site != null:
+		effect.call(str((answers[answer] as Dictionary).get("then", "")))
+	if kerzental:
+		if kerzental_folk != null and kerzental_folk.site != null:
+			kerzental_folk.site.end_talk()
+	elif wadoo != null and wadoo.site != null:
 		wadoo.site.end_talk()
 	_avatar.set_at_station(false)
 	if _avatar.downed == null:
@@ -1914,6 +1984,7 @@ func _you_at() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if star_system != null:
 		star_system.streak = aboard.warp.streak()
+		SunClock.held = SunClock.ease_hold(SunClock.held, aboard.warp.is_spinning(), delta)
 	since_fired_on = minf(since_fired_on + delta, aboard.since_hostile_fire)
 	play_time += delta
 	_tick_wind(delta)
@@ -1972,6 +2043,7 @@ func capture() -> Dictionary:
 		"npcs": _capture_npcs(),
 		"wadoo": wadoo_state.to_dict(),
 		"kerzental": kerzental_state.to_dict(),
+		"clock": world_clock.to_dict(),
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},
 	}

@@ -220,6 +220,10 @@ The owner chose **B** on 2026-11-29.
 
 ## 6a. Day side and night side
 
+> **Since 2026-12-13 Kindl's light turns** (`docs/superpowers/specs/2026-12-13-day-night-design.md`, Kindl's sheet's
+> *Kindl's day*): the afternoon below is **clock zero**, where a new game and every old save begin, and the
+> day and night sides here are the apparent sun's two ends. Nothing about the ground moves.
+
 **Where you land: afternoon** (the owner, 2026-11-30). The landing ground, the moon's first stamp
 and where later work will go, lies about 20° of arc (about 2.5 km) round from the spot facing Wadoo
 toward the sun: the sun about **30° up**, as at Wadoo, and WADIS about **60° up**, huge and half

@@ -675,7 +675,7 @@ func _out_on_foot() -> void:
 	await _seconds(1.0)
 	var eye := (_avatar.camera.global_position - _avatar.global_position).dot(_avatar.up)
 	if _planet.recipe.atmosphere != WorldRecipe.Atmosphere.NONE:
-		var sky_top := _sky().sky_top_color
+		var sky_top: Color = _sky().get_shader_parameter(&"sky_top_color")
 		_check(is_zero_approx(_stars.dust.density) and not sky_top.is_equal_approx(SpacePalette.SPACE_SKY_TOP),
 			"5 on foot on the ground: air() %.3f, the dust's density %.3f (0), fog %s, the sky's top #%s (not space's #%s)" % [
 			_stars.whereabouts.air(), _stars.dust.density, "on" if _env().fog_enabled else "off",
@@ -1354,8 +1354,8 @@ func _fps(seconds: float) -> float:
 func _env() -> Environment:
 	return (_scene.get_node("WorldEnvironment") as WorldEnvironment).environment
 
-func _sky() -> ProceduralSkyMaterial:
-	return _env().sky.sky_material as ProceduralSkyMaterial
+func _sky() -> ShaderMaterial:
+	return _env().sky.sky_material as ShaderMaterial
 
 func _ms() -> String:
 	return "(render gpu %.1f ms, cpu %.1f ms)" % [_gpu_ms, _cpu_ms]

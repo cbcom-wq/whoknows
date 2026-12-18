@@ -134,6 +134,22 @@ func test_walking_round_trips():
 	assert_eq(int(b.capture()["world"]["seed"]), int(was["world"]["seed"]))
 	_drop(b)
 
+func test_the_clock_round_trips_and_an_old_save_starts_at_zero():
+	var a := _scene()
+	_live_a_little(a)
+	a.world_clock.advance(&"p3.m1", 555.0)
+	assert_true(a.save_now(), "saved")
+	_drop(a)
+	var b := _scene()
+	assert_true(b.resumed)
+	var kept := float(b.world_clock.seconds.get(&"p3.m1", -1.0))
+	assert_gte(kept, 555.0, "the clock kept what was saved")
+	assert_lt(kept, 600.0, "and has run on only a little since")
+	var old: Dictionary = b.capture()
+	old.erase("clock")
+	assert_eq(float(WorldClock.from_dict(old.get("clock", {}), b.system).seconds.get(&"p3.m1", 0.0)), 0.0, "a save with no clock part is clock zero")
+	_drop(b)
+
 func test_seated_round_trips():
 	var a := _scene()
 	var director: CameraDirector = a.get_node("CameraDirector")

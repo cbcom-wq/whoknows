@@ -155,6 +155,13 @@ static func put(room: StringName, holder: Node3D, f: Transform3D, attack: bool) 
 			light.distance_fade_length = FADE_LENGTH
 			light.transform = Transform3D(Basis.IDENTITY, n.transform.origin)
 			n.get_parent().add_child(light)
+		elif n.name.begins_with("bed_"):
+			# A bed you can sleep in (Bed): its origin the mattress top, its length along x, so turned a
+			# quarter from the model's (head to +z). It is the room's own, in no state's set.
+			var bed := Bed.build(Transform3D(n.transform.basis * Basis(Vector3.UP, PI * 0.5), n.transform.origin),
+				"Bed_" + String(n.name).trim_prefix("bed_"))
+			n.get_parent().add_child(bed)
+			bed.collision_layer = 0
 	paint(node)
 	for e: Node in node.find_children("steam_*", "Node3D", true, false):
 		_steam(e as Node3D)
@@ -179,6 +186,16 @@ static func reach(room: Node3D, cam: Vector3, half: Vector2, centre := Vector2.Z
 static func wake(room: Node3D, awake: bool) -> void:
 	for l: Node in room.find_children("Light_*", "OmniLight3D", true, false):
 		(l as OmniLight3D).visible = awake
+	# Its beds can be reached only while it is awake (a room far off is not slept in).
+	for bed in beds(room):
+		bed.collision_layer = 2 if awake else 0
+
+## The Beds of `room` (the Gasthof's guest rooms'), in no state's set.
+static func beds(room: Node3D) -> Array[Bed]:
+	var out: Array[Bed] = []
+	for b: Node in room.find_children("Bed_*", "Bed", true, false):
+		out.append(b as Bed)
+	return out
 
 ## For a camera at `cam`, wakes the lamps of the one room of `holder` nearest it, if within WAKE_RANGE of
 ## its walls, and sleeps all the rest: the village's budget is the town's 12 lights and at most MAX_LAMPS

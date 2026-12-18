@@ -28,6 +28,9 @@ var whereabouts: Whereabouts
 ## The star's glow seen through air, on the star's proxy (StarHalo); AirMood
 ## sets how strong it is.
 var halo: StarHalo
+## The apparent sun's disc near a world with a clock (SunClock; the day and night design §2a), in place
+## of the star's own until the merge ends. Off when nothing has a clock.
+var virtual_sun: MeshInstance3D
 ## The warp's streak for the dust (the warp spec §5.2), set every tick by
 ## whoever drives the warp; zero when there is none.
 var streak := Vector3.ZERO
@@ -82,6 +85,17 @@ func setup(p_recipe: SystemRecipe, p_universe: Universe, p_sun: DirectionalLight
 		var palette: Dictionary = SpacePalette.STARS[recipe.star.star_palette]
 		sun.light_color = palette[&"light"]
 		sun.light_energy = palette[&"energy"]
+		# Placed afresh every tick (_place_suns).
+		virtual_sun = MeshInstance3D.new()
+		virtual_sun.name = "ApparentSun"
+		virtual_sun.mesh = BodyLook.mesh(recipe.star, BodyLook.STAR_DETAIL)
+		virtual_sun.material_override = BodyLook.material(true)
+		virtual_sun.scale = Vector3.ONE * recipe.star.radius
+		virtual_sun.layers = BodyProxy.FAR_VISUAL_LAYER
+		virtual_sun.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		virtual_sun.visible = false
+		virtual_sun.add_to_group(Universe.EXTERIOR_SPACE)
+		add_child(virtual_sun)
 	place_all()
 
 func proxy(id: StringName) -> BodyProxy:
@@ -97,19 +111,42 @@ func place_all() -> void:
 	var focus := universe.to_universe(universe.focus.global_position)
 	var well := Whereabouts.well_at(recipe, focus)
 	var well_id: StringName = well.id if well != null else &""
+	var star_at := SunClock.apparent_star(recipe, focus)
+	var fade := SunClock.far_fade(recipe, focus)
+	var near := SunClock.clock_world(recipe, focus)
 	for p in proxies:
 		p.place(universe, focus, well_id)
 		var b := p.body
-		p.place_air(focus.minus(b.point), recipe.star.point.minus(b.point).normalized(),
+		p.place_air(focus.minus(b.point), star_at.minus(b.point).normalized(),
 			whereabouts.air() if whereabouts.well() == b else 0.0)
-	halo.place(proxy(recipe.star.id).global_position, universe.focus.global_position)
+		if b.kind != SystemBody.Kind.STAR:
+			p.set_fade(1.0 if near == null or b == near or b.id == near.parent_id else fade)
+	_place_suns(proxy(recipe.star.id), star_at, focus)
 	for b in belts:
+		b.visible = fade > 0.0
 		b.place(universe, focus)
 	dust.density = 1.0 if not streak.is_zero_approx() else whereabouts.dust()
 	dust.streak = streak
 	dust.place(universe, focus)
 	if sun != null:
-		aim_sun(sun, recipe.star.point, focus)
+		aim_sun(sun, star_at, focus)
+
+## The one sun's disc and halo: the star's own, or, near a clock world until the merge ends, the apparent
+## disc at `star_at` with the star's own hidden. The star proxy's `Far` mesh is hidden, never the proxy:
+## the halo is its child.
+func _place_suns(star_proxy: BodyProxy, star_at: UniversePoint, focus: UniversePoint) -> void:
+	var clocked := not star_at.is_equal_approx(recipe.star.point)
+	var true_far := star_proxy.get_node("Far") as GeometryInstance3D
+	var eye := universe.focus.global_position
+	true_far.visible = not clocked
+	if virtual_sun != null:
+		virtual_sun.visible = clocked
+	if clocked:
+		var at := BodyProxy.placement(star_at, focus, universe)
+		virtual_sun.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * float(at[1]) * recipe.star.radius), at[0])
+		halo.place(at[0], eye)
+	else:
+		halo.place(star_proxy.global_position, eye)
 
 ## The belts' look while a warp carries you: every slab whole (§5.2); and no
 ## world starts its surface on the way past (the world scale spec §5.1).

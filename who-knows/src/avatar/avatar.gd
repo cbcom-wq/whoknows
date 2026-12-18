@@ -202,6 +202,8 @@ var _sip_budget := SIP_CAP
 var health := Health.make(MAX_HEALTH, HEAL_AFTER, HEAL_RATE)
 ## While blacked out, the blackout's timing; null when awake.
 var downed: Downed
+## Lying in a bed (Bed): its timing, or null when awake. Ticked beside `downed`; the view fades with it.
+var sleeper: Sleeper
 ## True while you sit at the helm: the ship takes hits then, not you (§7.3).
 var seated_source: Callable
 ## Puts you aboard, somewhere safe, when you wake (§7.2). Given you.
@@ -370,6 +372,8 @@ func can_stand_at(pose: Transform3D) -> bool:
 func busy() -> String:
 	if downed != null:
 		return "blacked out"
+	if sleeper != null:
+		return "asleep"
 	if _righting_t < RIGHTING_TIME:
 		return "coming aboard"
 	if mode == Mode.SUIT and suit_cell.is_dry():
@@ -507,6 +511,19 @@ func _process(delta: float) -> void:
 	if downed != null:
 		# Only a spacewalk waits for the emergency cell to bring you home.
 		downed.tick(delta, mode != Mode.SUIT or _home_reached())
+	if sleeper != null:
+		sleeper.tick(delta)
+		if sleeper.step == Downed.Step.DONE:
+			sleeper = null
+			set_control_enabled(true)
+
+## Lies down: control off, a Sleeper over `clock`'s `world_id` (&"" for none) healing this avatar.
+func begin_sleep(clock: WorldClock, world_id: StringName) -> void:
+	if sleeper != null or downed != null:
+		return
+	sleeper = Sleeper.new()
+	sleeper.begin(clock, world_id, health)
+	set_control_enabled(false)
 
 # --- being hurt (health and damage spec §5.3, §7) ------------------------------
 
@@ -579,6 +596,8 @@ func is_low() -> bool:
 func _black_out() -> void:
 	if downed != null:
 		return
+	# Hurt to nothing in your sleep: the black-out takes over (its wake gives control back).
+	sleeper = null
 	_jump_wanted = false
 	var outside := is_outside()
 	var into: Node3D = get_parent() as Node3D if outside else grasp.world_root

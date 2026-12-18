@@ -39,7 +39,7 @@ trust the code and fix this file.
 | Needs | `needs` (rise/s), `need_start` (`Vector2` range) | duty .02, charge .004, curiosity .01, fear 0 | hunger .006, company .01, curiosity .008, rest .003, fear 0 |
 | Mind | `behaviours`, `behaviour_weights` (missing = 1) | 8 behaviours | 10 behaviours; `defend` 1.2 |
 | Health | `max_health`, `knocked_out_for` (s; 0 = it dies), `wake_health` (share) | 60, 60, 0.25 | 40, 0, — |
-| Disposition | `fear_of_player`, `curiosity_about_player` | 0.1, 0.6 | 0.5, 0.4 |
+| Disposition | `fear_of_player`, `curiosity_about_player`, `hostile_to_player` (true only for a species that attacks the player: it makes beds refuse within 40 m) | 0.1, 0.6, false | 0.5, 0.4, false |
 | World | `population`, `live_radius` (0 = site-wide), `fade` (whole within x, gone past y) | `ship_crew`, 0, (0, 0) | `rock_herds`, 350, (250, 300) |
 | | `interactions` | empty | empty |
 
@@ -742,6 +742,27 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
 - Physics frames run in real time: keep waits short (a 10 s walk is 10 s of suite time).
   `wait_process_frames` for overlays and looks.
 - Expected warnings and errors: `assert_engine_error(text)` / `assert_push_error(text)`.
+
+## Kindl's deer and edelweiss (`docs/superpowers/specs/2026-12-13-kindl-wildlife-design.md`; `test_kindl_herds.gd`, `test_kindl_deer_site.gd`, `test_deer_behaviours.gd`, `test_edelweiss_plan.gd`; probe `test/probes/kindl_deer.gd`)
+
+- **Species** `deer_stag` (2.1 m, 50 hp, top 11 m/s) and `deer_doe` (1.7 m, 30 hp, top 10): `ground_walker`,
+  look `deer`, behaviours `forage` (default), `alert`, `bolt` (reflexes), population `kindl_deer`, live radius 350.
+  Pistol 10 hp a bolt: a doe three, a stag five. A dead one leaves venison (doe 2, stag 3) through the scene's `_drop`.
+- **`KindlHerds`** (static): `bands/lons/cell_at/cells_near(dir, reach, radius, cell)` take a cell size (450 m for deer,
+  60 m for `EdelweissPlan`), `middle(i, j, radius, cell, salt)`, `unit(i, j, k, salt)`, `herd(terrain, i, j)`,
+  `records(herd, site_id)`. Ids `deer:<i>_<j>:<k>`, sites `kindl_deer:<i>_<j>`.
+- **`KindlDeerSource`** (`REACH` 800 m, `KEEP` 1800 m): finds Kindl from the place `kerzental`'s body, one site and
+  marker per cell. `KindlDeerSite.ground(p)` is exact over `p` (see *Mistakes*), `open` (slope <= 0.62 rad, dry),
+  `flee_spot(from, away, dist)`, `wander_spot(near, salt)`, `person` {model "stag"/"doe", seed}.
+- **Mind numbers:** `alert` 65 m moving / 40 m still; `bolt` 28 m moving / 12 m still, a run of 70-130 m at full
+  speed, `LASTS` 14 s; `Perception.BOLTING_DEER` (&"bolt") makes mates bolt with it.
+- **`DeerLook`**: `res://assets/deer/deer_<stag|doe>.glb` (clips Idle, Look, Graze, Gallop, Die, Walk), `DeerPalette`
+  (64x8 ramp image, `image(seed, doe)`), walk over 0.15 m/s, gallop over 3.2 m/s, shadows within 40 m.
+- **`EdelweissPlan` / `EdelweissField`** (`src/world/`): patches of 3-7 flowers on 60 m cells at 72% of the relief and
+  over (never under the treeline), a node under `$Outside` that stands the patches within 220 m *along the ground* of `universe.focus` (the hull aboard, the avatar on foot; never the avatar's own position, which is in the interior) as frozen
+  items on `EXTERIOR_SPACE` markers and frees them past 360 m; `take(item)` (called from the hands' `taken`) marks a
+  flower picked, and it grows again after `REGROW` 600 s of game time. Picks are not saved.
+- **Numbers on the GTX 960 at 1280x720:** see the design doc's cost section.
 
 ## Worlds (desert world phases 0–3; `docs/superpowers/specs/2026-11-03-desert-world-design.md` §5–§8)
 

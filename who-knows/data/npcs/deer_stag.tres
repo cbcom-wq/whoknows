@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="NpcSpecies" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/npc/npc_species.gd" id="1_species"]
+
+[resource]
+script = ExtResource("1_species")
+id = &"deer_stag"
+display_name = "Stag"
+size = 2.1
+height = 1.4
+width = 0.55
+mass = 200.0
+top_speed = 11.0
+max_health = 50.0
+knocked_out_for = 0.0
+wake_health = 0.25
+locomotors = Array[StringName]([&"ground_walker"])
+look = &"deer"
+move_sound = &""
+sight_range = 80.0
+sight_cone_deg = 280.0
+dark_sight = 0.6
+near_sense = 12.0
+feels_vibration = 0.0
+hears = 1.0
+feels_shake = 0.0
+light_response = 0.0
+needs = {
+&"fear": 0.0
+}
+need_start = {
+&"fear": Vector2(0, 0)
+}
+behaviours = Array[StringName]([&"forage", &"alert", &"bolt"])
+behaviour_weights = {}
+fear_of_player = 0.5
+curiosity_about_player = 0.0
+population = &"kindl_deer"
+live_radius = 350.0
+fade = Vector2(300, 340)
+interactions = Array[StringName]([])

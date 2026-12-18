@@ -40,6 +40,7 @@ func _share(c: Color, from: Color, to: Color) -> float:
 
 func after_each():
 	BodyLook.set_far_wash(SpacePalette.AMBIENT, 0.0)
+	SunClock.clear()
 
 func test_no_air_is_todays_space():
 	var m := AirMood.mood(0.0, 0.7, P, S)
@@ -132,7 +133,7 @@ func test_differs():
 
 func _rig() -> Array:
 	var env := Environment.new()
-	var mat := ProceduralSkyMaterial.new()
+	var mat := SpaceSky.material()
 	env.sky = Sky.new()
 	env.sky.sky_material = mat
 	var sun := DirectionalLight3D.new()
@@ -142,13 +143,18 @@ func _rig() -> Array:
 func test_apply_writes_what_reads_back():
 	var r := _rig()
 	var env: Environment = r[0]
-	var mat: ProceduralSkyMaterial = r[1]
+	var mat: ShaderMaterial = r[1]
 	var sun: DirectionalLight3D = r[2]
 	var m := AirMood.mood(1.0, 1.0, P, S)
 	AirMood.apply(m, env, mat, sun)
-	assert_eq(mat.sky_top_color, m.sky_top)
-	assert_eq(mat.ground_bottom_color, m.ground_bottom)
-	assert_almost_eq(mat.sun_angle_max, m.halo_deg, 1e-6)
+	assert_eq(mat.get_shader_parameter(&"sky_top_color"), m.sky_top)
+	assert_eq(mat.get_shader_parameter(&"sky_horizon_color"), m.sky_horizon)
+	assert_eq(mat.get_shader_parameter(&"ground_horizon_color"), m.ground_horizon)
+	assert_eq(mat.get_shader_parameter(&"ground_bottom_color"), m.ground_bottom)
+	assert_almost_eq(float(mat.get_shader_parameter(&"sun_angle_max")), m.halo_deg, 1e-6)
+	assert_almost_eq(float(mat.get_shader_parameter(&"nebula_show")), m.nebula_show, 1e-6)
+	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
+	assert_almost_eq(env.ambient_light_sky_contribution, m.sky_light, 1e-6)
 	assert_true(env.fog_enabled)
 	assert_almost_eq(env.fog_density, m.fog_density, 1e-9)
 	assert_eq(env.fog_light_color, m.fog_colour)
@@ -171,14 +177,20 @@ func _mood_at(air: float) -> Array:
 	mood.setup(env, sun, where, SystemRecipe.from_seed(1))
 	return [mood, env, sun, where]
 
+func _turn(env: Environment) -> Basis:
+	return (env.sky.sky_material as ShaderMaterial).get_shader_parameter(&"universe_turn")
+
 func _assert_todays_sky(env: Environment, sun: DirectionalLight3D, why: String) -> void:
 	assert_eq(env.sky_rotation, Vector3.ZERO, why + ": the sky unturned")
+	assert_true(_turn(env).is_equal_approx(Basis.IDENTITY), why + ": the nebula read unturned")
 	assert_eq(sun.sky_mode, DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY,
 		why + ": the light in the sky, its own sun glow on the star")
 
 func _assert_turned_for_air(env: Environment, sun: DirectionalLight3D, why: String) -> void:
 	assert_almost_eq(Basis.from_euler(env.sky_rotation) * Vector3.UP, Vector3.RIGHT, Vector3.ONE * 1e-4,
 		why + ": the sky turned onto the local up")
+	assert_true(_turn(env).is_equal_approx(AirMood.sky_basis(Vector3.RIGHT)),
+		why + ": the nebula read back through the sky's turn, so it stays fixed to the universe")
 	assert_eq(sun.sky_mode, DirectionalLight3D.SKY_MODE_LIGHT_ONLY,
 		why + ": the sky's own sun would sit off the star once the sky turns: StarHalo glows instead")
 
@@ -298,22 +310,21 @@ func test_kindls_air_takes_the_middle_look():
 	assert_almost_eq(full[&"sky_light"], AirMood.LIT_SKY, 1e-6)
 	var thin := AirMood.mood(0.3, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
 	assert_true(thin[&"filmic"])
-	assert_gt(thin[&"sky_light"], 0.0)
-	assert_lt(thin[&"sky_light"], AirMood.LIT_SKY)
 	var none := AirMood.mood(0.0, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
 	assert_false(none[&"filmic"])
-	assert_eq(none[&"sky_light"], 0.0)
 
 func test_other_worlds_keep_todays_look():
 	for a in [0.0, 0.5, 1.0]:
 		var m := AirMood.mood(a, 0.5, P, S)
 		assert_false(m[&"filmic"], "air %.1f" % a)
-		assert_eq(m[&"sky_light"], 0.0, "air %.1f" % a)
+		assert_almost_eq(m[&"sky_light"], 1.0 - smoothstep(0.0, AirMood.TOP_FULL_AT, a), 1e-6,
+			"air %.1f: the sky's light leaves with the top, to today's colour ambient" % a)
 
 ## An Environment as flight_test.gd's _set_outside_mood leaves it.
 func _outside_env() -> Environment:
 	var env: Environment = _rig()[0]
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_color = SpacePalette.AMBIENT
 	env.ambient_light_energy = AirMood.SPACE_AMBIENT_ENERGY
 	env.glow_enabled = true
@@ -336,7 +347,7 @@ func _look(env: Environment) -> Dictionary:
 func test_apply_writes_the_middle_look_and_takes_it_back():
 	var r := _rig()
 	var env := _outside_env()
-	var mat: ProceduralSkyMaterial = r[1]
+	var mat: ShaderMaterial = r[1]
 	env.sky = Sky.new()
 	env.sky.sky_material = mat
 	var sun: DirectionalLight3D = r[2]
@@ -469,3 +480,65 @@ func test_the_sun_keeps_its_true_day_in_kindls_air():
 		var plain := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, false)
 		assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9, "halo at sun_up %s" % up)
 		assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9, "scatter at sun_up %s" % up)
+
+## The day and night design §3: the mood says how much of the sun is the apparent one, and with no clock
+## everything else in it is what it always was.
+func test_no_clock_leaves_the_mood_unchanged():
+	SunClock.clear()
+	var m := _mood_at(1.0)
+	var got: Dictionary = (m[0] as AirMood).last_mood
+	var sys := SystemRecipe.from_seed(1)
+	var star: Dictionary = SpacePalette.STARS[maxi(sys.star.star_palette, 0)]
+	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], star, 0.0, INF, false, AirMood.snow_sun_share(sys, null))
+	for key: Variant in want:
+		assert_eq(got.get(key), want[key], "%s is what it always was" % key)
+	assert_false(got.has(&"apparent"), "one sun: no share of an apparent one")
+
+
+## The sky beyond (space sky spec §5.3).
+
+func test_no_air_shows_the_nebula_and_its_light():
+	var m := AirMood.mood(0.0, 0.7, P, S)
+	assert_almost_eq(m[&"nebula_show"], 1.0, 1e-6)
+	assert_almost_eq(m[&"sky_light"], 1.0, 1e-6)
+
+func test_thick_air_hides_the_nebula_on_a_default_world():
+	for sun_up in [1.0, -1.0]:
+		var m := AirMood.mood(1.0, sun_up, P, S)
+		assert_almost_eq(m[&"nebula_show"], 0.0, 1e-6, "sun_up %.0f" % sun_up)
+		assert_almost_eq(m[&"sky_light"], 0.0, 1e-6, "sun_up %.0f" % sun_up)
+
+func test_the_nebula_leaves_with_the_top():
+	var last := INF
+	for i in 101:
+		var air := i / 100.0
+		var show: float = AirMood.mood(air, 0.5, P, S)[&"nebula_show"]
+		assert_almost_eq(show, 1.0 - smoothstep(0.0, AirMood.TOP_FULL_AT, air), 1e-6, "air %.2f" % air)
+		assert_true(show <= last + 1e-9, "never rises as the air thickens (air %.2f)" % air)
+		last = show
+
+func test_a_world_may_keep_the_nebula_in_its_air():
+	var m := AirMood.mood(1.0, -1.0, P, S, 0.0, INF, false, -1.0, 0.4)
+	assert_almost_eq(m[&"nebula_show"], 0.4, 1e-6)
+
+func test_kindl_shade_keeps_the_sky_all_the_way_down():
+	for air in [0.0, 0.3, 1.0]:
+		var m := AirMood.mood(air, 0.5, P, S, 0.0, AirMood.WARM_CAP, true)
+		assert_almost_eq(m[&"sky_light"], AirMood.LIT_SKY, 1e-6, "air %.1f" % air)
+
+func test_a_share_near_zero_does_not_rebake_the_sky():
+	var m := AirMood.mood(0.55, 1.0, P, S)
+	var n := m.duplicate()
+	n[&"nebula_show"] = m[&"nebula_show"] + AirMood.APPLY_STEP * 0.5
+	n[&"sky_light"] = m[&"sky_light"] + AirMood.APPLY_STEP * 0.5
+	assert_false(AirMood.differs(n, m, AirMood.APPLY_STEP))
+	n[&"nebula_show"] = m[&"nebula_show"] + AirMood.APPLY_STEP * 2.0
+	assert_true(AirMood.differs(n, m, AirMood.APPLY_STEP))
+
+func test_leaving_lit_air_keeps_the_sky_source():
+	var r := _rig()
+	var env: Environment = r[0]
+	AirMood.apply(AirMood.mood(1.0, 1.0, P, S, 0.0, AirMood.WARM_CAP, true), env, r[1], r[2])
+	AirMood.apply(AirMood.mood(0.0, 1.0, P, S), env, r[1], r[2])
+	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
+	assert_almost_eq(env.ambient_light_sky_contribution, 1.0, 1e-6)

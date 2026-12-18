@@ -298,6 +298,8 @@ func _seat_pass(scene: Node, ship: Ship, director: CameraDirector, avatar: Avata
 		var kind := "helm" if s.flies else ("chair" if s is CaptainChair else "station")
 		counts[kind] = int(counts.get(kind, 0)) + 1
 	print("seats   %d: %s" % [seats.size(), counts])
+	var bunks := ship.interior_builder.dressing_markers("Bunk_").size()
+	print("beds    %d bunk markers, %d beds%s" % [bunks, ship.beds().size(), "  <-- NO BEDS" if bunks > 0 and ship.beds().is_empty() else ""])
 	for s in seats:
 		var tag := "%d_%d_%d" % [s.cell.x, s.cell.y, s.cell.z]
 		director.sit_now(s)

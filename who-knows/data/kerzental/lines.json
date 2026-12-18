@@ -1,0 +1,379 @@
+{
+ "about": "What Kerzental's people say to you (docs/superpowers/specs/2026-12-13-kerzental-people-design.md §7), picked as WadooLines picks the Wadees' (the same who/when rules; facts of KerzentalState.facts(): attack, hostile, met_mayor, mission). who: a full name, @role (key, villager, child, visitor) or * for anyone. A line with no hostile condition is spoken only while they are not hostile. then: what speaking it does (KerzentalState.apply); a choice's answers say their own.",
+ "lines": [
+  {
+   "who": "*",
+   "when": {
+    "hostile": true
+   },
+   "pages": [
+    "They will not look at you."
+   ]
+  },
+  {
+   "who": "Korbinian",
+   "when": {
+    "gave": "venison",
+    "was_hostile": true
+   },
+   "pages": [
+    "A deer, and cleanly taken. You hunt like someone who has been hungry. Well. A man who brings meat home is not our enemy. I will tell the others."
+   ]
+  },
+  {
+   "who": "Sepp Huber",
+   "when": {
+    "gave": "venison",
+    "was_hostile": true
+   },
+   "pages": [
+    "Venison. Fresh. Hm. I will not pretend I am not still angry. But it will not feed itself, and the pot is empty. Come back tomorrow and we will see."
+   ]
+  },
+  {
+   "who": "Marlene",
+   "when": {
+    "gave": "edelweiss",
+    "was_hostile": true
+   },
+   "pages": [
+    "Edelweiss. From the high rocks, where no one goes. You climbed that for us? ... Then I think I was wrong about you. I will tell the others."
+   ]
+  },
+  {
+   "who": "Pfarrer Anselm",
+   "when": {
+    "gave": "edelweiss",
+    "was_hostile": true
+   },
+   "pages": [
+    "Edelweiss, in winter. Child, it takes more than a good heart to climb that. Penance is for the penitent, and you have done yours. We forgive you."
+   ]
+  },
+  {
+   "who": "Korbinian",
+   "when": {
+    "gave": "venison",
+    "was_hostile": false
+   },
+   "then": "heal",
+   "pages": [
+    "A fine deer. Look at that haunch. Here, have a drink from my flask, it will put the cold out of you."
+   ]
+  },
+  {
+   "who": "Sepp Huber",
+   "when": {
+    "gave": "venison",
+    "was_hostile": false
+   },
+   "then": "heal",
+   "pages": [
+    "Venison! Sit, sit. I will have this in the pot by noon, and you will eat the first bowl. That is how Kerzental says thank you."
+   ]
+  },
+  {
+   "who": "Marlene",
+   "when": {
+    "gave": "edelweiss",
+    "was_hostile": false
+   },
+   "then": "heal",
+   "pages": [
+    "Edelweiss. You remembered. Sit in the sauna for an hour on the house; my guests have never been so lucky."
+   ]
+  },
+  {
+   "who": "Pfarrer Anselm",
+   "when": {
+    "gave": "edelweiss",
+    "was_hostile": false
+   },
+   "then": "heal",
+   "pages": [
+    "For the altar? The old ladies will weep. Kneel, and let me bless you for the road."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": true,
+    "met_mayor": false
+   },
+   "then": "met_mayor",
+   "pages": [
+    "Grüß Gott. You came by the track, through the dark? Then you are either very brave or very lost.",
+    "I am Rosa Hagn, the Bürgermeisterin. It was I who sent the signal. Three nights ago the bells of the church began to ring by themselves, and the hoofprints came out of the forest.",
+    "The old people call it the Krampus. They say the Christmas lights wake it, or the lack of them. I only know that it has taken the market and that we sit in the inn, afraid of our own streets."
+   ],
+   "choice": {
+    "ask": "Will you help us take the streets back, and find what woke it?",
+    "answers": [
+     {
+      "say": "I will secure the town.",
+      "then": "mission_accepted",
+      "reply": [
+       "Then God keep you. Light the lanterns again, and come back to us."
+      ]
+     },
+     {
+      "say": "Not yet.",
+      "then": "mission_later",
+      "reply": [
+       "We will be here. We have nowhere else to be."
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": true,
+    "met_mayor": true,
+    "mission": "accepted"
+   },
+   "pages": [
+    "The streets first, then the tree. When the lanterns burn we will come out. Go carefully."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": true,
+    "met_mayor": true,
+    "mission": "later"
+   },
+   "then": "mission_accepted",
+   "pages": [
+    "You are back. Have you thought about it? Every night it is closer to the door."
+   ],
+   "choice": {
+    "ask": "Will you help us?",
+    "answers": [
+     {
+      "say": "I will secure the town.",
+      "then": "mission_accepted",
+      "reply": [
+       "Thank you. Thank you."
+      ]
+     },
+     {
+      "say": "Not yet.",
+      "then": "",
+      "reply": [
+       "..."
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Look at it, the square full again. You gave us back Christmas, and we will not forget it. Eat something. Sepp has a pot of Glühwein that will not stay hot unless somebody drinks it."
+   ]
+  },
+  {
+   "who": "Liesl Huber",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Stay close to the wall when you go out, and never cross the square in the open. I know every back lane. When you are ready, ask and I will show you."
+   ]
+  },
+  {
+   "who": "Liesl Huber",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Servus! Now the whole town is out. You must see the Badehaus on the lake, and the Hintergasse lanterns. The track to the south gate is where you came in, yes?"
+   ]
+  },
+  {
+   "who": "Sepp Huber",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Eat. There is bread, and the fire is warm. Nobody drinks tonight, not with that thing outside. Eat, and do not stand by the windows."
+   ]
+  },
+  {
+   "who": "Sepp Huber",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "The first one is on the house. The second is Rosa's treat, and the third, well. You will have earned it."
+   ]
+  },
+  {
+   "who": "Pfarrer Anselm",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "The bells rang with no hand on them. I have been a priest forty years and I have never been so glad to be afraid. Something wants to be heard."
+   ]
+  },
+  {
+   "who": "Pfarrer Anselm",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Hear them? That is only the wind, and the ringers, and a little joy. Pray for the ones who went into the forest and did not return."
+   ]
+  },
+  {
+   "who": "Korbinian",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Hoofprints as wide as plates, and the deer will not cross them. A hunter knows when to wait. Mind the spruce when you go; it hides things."
+   ]
+  },
+  {
+   "who": "Korbinian",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "The deer are back at the edge of the wood this morning. A good sign. Keep your voice low if you go up there."
+   ]
+  },
+  {
+   "who": "Marlene",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "The Badehaus is locked up, the steam gone cold. I came here for the company. It is a fine thing to hear another voice at three in the morning."
+   ]
+  },
+  {
+   "who": "Marlene",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "The sauna is lit again, and the lake is the best it has ever been. After all that, you could do with an hour of quiet."
+   ]
+  },
+  {
+   "who": "@key",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Be careful out there."
+   ]
+  },
+  {
+   "who": "@key",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Frohe Weihnachten."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "I have not slept. Every time the wind moves the shutters I think it is the hooves."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Rosa says someone is coming to help. Is that you? You do not look like much, but nobody does in the dark."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "My cow is still in the barn. I should not worry about a cow. I do worry about the cow."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Frohe Weihnachten! I thought I would never smell the baker's gingerbread again."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "The lights are back. Did you see the tree? Dear God, the tree."
+   ]
+  },
+  {
+   "who": "@villager",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Ein Prosit! Have you tried the stollen? Josef has been baking since dawn."
+   ]
+  },
+  {
+   "who": "@child",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "Are you a soldier? Mama says the monster eats naughty children. I was only a little bit naughty."
+   ]
+  },
+  {
+   "who": "@child",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "Look, I got a real candle for the tree! Do you want to see the snowman? He has Papa's old hat."
+   ]
+  },
+  {
+   "who": "@visitor",
+   "when": {
+    "attack": true
+   },
+   "pages": [
+    "We came for the spa and the market. Nobody said anything about a monster. Is there a refund?"
+   ]
+  },
+  {
+   "who": "@visitor",
+   "when": {
+    "attack": false
+   },
+   "pages": [
+    "This is unreal. Best Christmas market we have ever been to, and we did not even have to queue."
+   ]
+  }
+ ]
+}

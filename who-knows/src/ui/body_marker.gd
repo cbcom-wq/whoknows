@@ -25,7 +25,7 @@ func render(telemetry: VehicleTelemetry) -> void:
 		return
 	var view := Rect2(Vector2.ZERO, size)
 	for source in sensors.sources():
-		if not source is BodyContacts:
+		if not source is BodyContacts or (source as BodyContacts).out_of_sight(focus):
 			continue
 		for c: Contact in (source as BodyContacts).contacts(focus, BodyContacts.RANGE, 0.0):
 			if c.id == sensors.course:

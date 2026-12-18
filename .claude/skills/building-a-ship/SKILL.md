@@ -178,8 +178,9 @@ Do these in order. Each one names the check that proves it.
    - **air is read in one place.** Wind, glow and drag read `Whereabouts.air()` (the focus) or
      `WorldGravity.air_at(p)` (a body), both from `WorldRecipe.air_at`; never work air out from
      altitude elsewhere. Space and a spacewalk with no ear are silent (`WindSound`);
-   - **nothing outside gets a shader or a colour literal.** Sky, rim and entry glow use engine
-     materials only (`Environment`, `ProceduralSkyMaterial`, `StandardMaterial3D`, particles),
+   - **nothing outside gets a shader or a colour literal.** Rim and entry glow use engine
+     materials only (`Environment`, `StandardMaterial3D`, particles; the sky is the one allowed
+     shader, `SpaceSky`, visual-style §3.10),
      colours from `SpacePalette`, files in `PAINTING_FILES`; a fourth shader needs the owner
      (visual-style §3.9 and §8.2; a world's own shader is named in its sheet, §8.1);
    - `torque_imbalance` within a few % of `torque_budget` on each axis. Fix it by moving mass or
@@ -278,6 +279,7 @@ Do these in order. Each one names the check that proves it.
    - any `rcs` whose exhaust is `BLOCKED`;
    - the `rules` line (`0 broken`, or each `<-- CODE`) and the notes;
    - rooms, pods and airlocks;
+   - the `beds` line: bunk markers and beds (`<-- NO BEDS` when a ship with bunks has none);
    - **the hose:** every airlock alcove has a `HoseReel` with a stocked nozzle. The `hose` line
      prints, per airlock, whether `alcove.reel` and `reel.item` exist, and flags `NO REEL` or
      `NO NOZZLE`;
@@ -338,6 +340,13 @@ Do these in order. Each one names the check that proves it.
     `lateral` and `vertical` over mass is how far ahead it looks for rocks). Anything that changes
     how a ship flies, fights, or takes damage reruns `test/probes/duel_probe.gd` (`reference.md`
     *Commands*), and `test_ship_pilot.gd`, `test_pilot_steering.gd` and `test_ship_destroyed.gd`.
+
+14. **Its bunks are beds** (`docs/superpowers/specs/2026-12-13-day-night-design.md` §4): a `bunk_room`
+    leaves a `Bunk_<x>_<y>_<z>_<n>` marker over each bunk's mattress and `Ship._place_beds()` puts a `Bed`
+    there, so every bunk can be slept in (`Ship.beds()`). A new bunk-like feature needs its marker and a line
+    in `test_ship_beds.gd`; `ship_probe.gd` prints a `beds` line and fails ("NO BEDS") for a ship with a
+    bunk room and none. A bed refuses on a hostile within 40 m (a species with `hostile_to_player`), and
+    while Kerzental is under attack; it needs the scene's `_wire_bed` hook (`flight_test.gd`).
 
 ## What the blueprint decides about flying
 
@@ -434,6 +443,7 @@ thrust.
 | An airlock that let in only its own suit (`avatar.hull == hull`) | No way to board another ship from a spacewalk | Any suit; `Ship.airlock_crossed` boards that ship |
 | A canopy camera left where nobody looks through it | A second ship's canopy camera sat at the world's origin, then (first fix) at the hull's origin, where the velocity marker aims at rest: `unproject_position` hit depth 0 the frame you boarded | Unused, `CanopyPortal` rests the camera at the helm's eye on the hull |
 | `board()` letting go only of the last ship aboard | A loaded game sets `aboard` before its first board, so the starter stayed own beside the ship you were in | `board()` makes every other ship not own |
+| Judging a hull's shaded side against a black sky | From 2026-12-14 the outside's ambient is the sky's (the painted nebula, `SpaceSky`, guide §3.10): the shade is faintly lit and the sky has colour and stars | Render a hull in the real scene (`ship_probe.gd`) and read it against that sky; a dark hull now disappears into neither black nor flat ambient. Never add a hull-only fill light to make up for it |
 | A `ViewportTexture` path for a scene instanced many times | Fragile inside an instanced scene | `Ship._make_canopy_material()` from `Canopy.get_texture()`, one per ship |
 | Naming a ship anew on load | The droid's ledger record is named for its ship, so its health would be lost or given to another | Names never change and are never reused; `Fleet.next_number` is saved |
 | Standing up in the frame you let go of a key | `clear_pilot_input` latches the burn on purpose, so a scripted run kept reversing at 4.8 m/s² after standing | In a probe or test, let a process frame or two pass between releasing a key and standing |
@@ -546,6 +556,7 @@ thrust.
 | Judging a touchdown by the contact tick's speed alone | The solver can take a touchdown's speed off over two steps, the first before the hull's contact is reported: a 6 m/s drop on a level spot of p7 read 6.2, 3.6, then 1.2 m/s, touching only at the last, so it was judged at 3.6 m/s and no hard landing fired (smaller WADIS Task 6, once p7 became the system's biggest planet) | `LandingMonitor.closing_speed(last, before, up)` takes the larger of the last tick's and the one before's closing speed. `test_the_closing_speed_is_the_larger_of_the_last_two_ticks`; `test_system_scene`'s hard-landing drop |
 | Trusting `cast_motion` from inside a shape | `PhysicsDirectSpaceState3D.cast_motion` ignores a body the shape already overlaps at its start, so a collider sunk in the ground "sees" nothing below it and a slab starting in the ground reads a gap (final review I5's first test passed before its fix for this reason) | Never take a cast's "nothing" for "clear" when the shape may start inside: judge burial by altitudes (`_stance_over_ground`), and test a gap from a start that is clear of the ground |
 | A library ship spawned inside a dune | `SpawnSpot.find` placed an F6 or hostile spawn 200 m ahead whatever the ground: low over a world it arrived inside a dune or a mesa (final review M4) | `find` takes a `lift` (`flight_test._clear_of_ground`), and `SpawnSpot.clear_of_ground` raises the spot to the highest ground within the ship's reach (`Ship.anchor_radius_of`) plus that reach plus `GROUND_CLEAR` 10 m |
+| Taking "has a bite" for "is hostile" | `Bed`'s first rule called any NPC with `bite_damage > 0` hostile; every species has that field (the maintenance droid's default is 15), so the starter's own bunk read "hostile near" and refused (day-night Task 7) | A species is hostile to the player only by `NpcSpecies.hostile_to_player` (true on the glinter); set it on any new attacker |
 
 ## Not built yet (plan for it; don't assume it works)
 

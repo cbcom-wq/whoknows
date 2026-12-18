@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky beyond the system</title>
+<meta name="claude:search" content="A throwaway 3D concept of a painted starry sky for a space game: nebula clouds, a Milky Way band and stars around a small chunky ship and an asteroid. Drag to look around, switch between four sky moods, and turn the sky's light on the ship and rock up or down. Also known as a skybox, space backdrop or starfield concept.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* One visual world: a dark viewport with a warm, quiet instrument panel over it. */
+  --void: #07060b;
+  --panel: rgba(16, 12, 20, 0.84);
+  --line: rgba(255, 232, 206, 0.14);
+  --text: #f1e7da;
+  --muted: #b3a597;
+  --accent: #ffb36b;
+  --display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; background: var(--void); color: var(--text); font-family: var(--body); }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+.panel {
+  position: fixed; top: 16px; left: 16px; width: 300px; max-height: calc(100% - 32px);
+  overflow-y: auto; box-sizing: border-box; padding: 16px 18px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(6px); display: grid; gap: 14px;
+}
+h1 { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spacing: 0.02em; margin: 0; text-wrap: balance; }
+p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.label { font-family: var(--display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.moods { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.moods button {
+  font: 500 13px var(--body); color: var(--text); background: rgba(255,255,255,0.04);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 6px; cursor: pointer; text-align: left;
+}
+.moods button[aria-pressed="true"] { border-color: var(--accent); background: rgba(255,179,107,0.14); }
+.moods button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note { font-size: 13px; color: var(--text); min-height: 3em; }
+.row { display: grid; gap: 4px; }
+.row .top { display: flex; justify-content: space-between; font-size: 13px; }
+.row output { font-variant-numeric: tabular-nums; color: var(--muted); }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+input[type="checkbox"] { accent-color: var(--accent); }
+.foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+@media (max-width: 520px) {
+  .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: 46%; }
+}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="A small ship and an asteroid in front of a starry sky. Drag to look around."></canvas>
+
+<div class="panel">
+  <div class="row">
+    <h1>Sky beyond the system</h1>
+    <p>Throwaway concept; the owner's pick is Nebula clouds at 0.25. A painted backdrop you can never reach: it sits behind everything and its
+      light falls on the dark sides of ships and rocks. Colours are a mood guide, not Godot's.</p>
+  </div>
+
+  <div class="row">
+    <span class="label" id="moods-label">Sky</span>
+    <div class="moods" role="group" aria-labelledby="moods-label">
+      <button id="mood-nebula" data-mood="nebula" aria-pressed="true">Nebula clouds</button>
+      <button id="mood-milky" data-mood="milky" aria-pressed="false">Milky band</button>
+      <button id="mood-warm" data-mood="warm" aria-pressed="false">Warm drift</button>
+      <button id="mood-today" data-mood="today" aria-pressed="false">Today</button>
+    </div>
+    <p class="note" id="mood-note"></p>
+  </div>
+
+  <div class="row">
+    <div class="top"><label for="bright">Sky brightness</label><output id="bright-out" for="bright">0.25</output></div>
+    <input id="bright" type="range" min="0.1" max="2" step="0.05" value="0.25">
+  </div>
+  <div class="row">
+    <div class="top"><label for="skylight">Sky's light on ship and rock</label><output id="skylight-out" for="skylight">0.6</output></div>
+    <input id="skylight" type="range" min="0" max="2" step="0.05" value="0.6">
+  </div>
+  <label class="check" for="props"><input id="props" type="checkbox" checked> Show the ship and the rock</label>
+
+  <div class="foot">
+    <p>Drag to look around. Scroll or pinch to move in and out.</p>
+    <p>In the game the sky would be painted once into a picture the sky draws, and its light worked
+      out once for the scene's shade. Today a rock's dark side gets one flat, near-black colour.</p>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const MOODS = {
+  nebula: {
+    note: 'Clouds of magenta and violet with a blue heart and an orange edge, after your first picture.',
+    base: '#05030c', a: '#c2307a', b: '#5a2aa0', c: '#ff8a4a', core: '#4fb4ff',
+    coreDir: [0.45, 0.12, -1], coreStr: 1.3, bandN: [0.25, 1, 0.35], bandStr: 0.35, bandW: 0.5,
+    cloud: 1.1, cloudScale: 1.5, dust: 0.55, stars: 1.0, gain: 1.0, today: 0,
+  },
+  milky: {
+    note: 'A blue band of stars and dust lanes across the whole sky, glowing pink at its heart, after your second picture.',
+    base: '#03061a', a: '#2f5fd0', b: '#8a78d8', c: '#ff6aa8', core: '#ff5a9a',
+    coreDir: [-0.6, -0.25, -0.75], coreStr: 0.9, bandN: [0.35, 0.85, -0.4], bandStr: 1.25, bandW: 0.22,
+    cloud: 0.12, cloudScale: 2.2, dust: 0.85, stars: 1.25, gain: 1.0, today: 0,
+  },
+  warm: {
+    note: 'The same kind of clouds in the ship\'s warm rust, rose and amber, and dimmer, so the ship\'s own lights still matter.',
+    base: '#070406', a: '#9a3f2a', b: '#8c3f5e', c: '#ffb060', core: '#ffd08a',
+    coreDir: [0.3, 0.3, -1], coreStr: 0.8, bandN: [-0.2, 1, 0.5], bandStr: 0.5, bandW: 0.35,
+    cloud: 0.7, cloudScale: 1.3, dust: 0.6, stars: 0.8, gain: 0.7, today: 0,
+  },
+  today: {
+    note: 'Space as it is in the game today: a near-black gradient with no stars.',
+    base: '#000000', a: '#000000', b: '#000000', c: '#000000', core: '#000000',
+    coreDir: [0, 0, -1], coreStr: 0, bandN: [0, 1, 0], bandStr: 0, bandW: 0.3,
+    cloud: 0, cloudScale: 1, dust: 0, stars: 0, gain: 0, today: 1,
+  },
+};
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+
+// ---------- the sky: one static shader, computed from the view direction ----------
+const NOISE = /* glsl */`
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+10.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+  vec4 m=max(0.5-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+  return 105.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}
+float fbm(vec3 p){ float s=0.0, a=0.5; for(int i=0;i<6;i++){ s+=a*snoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s; }
+float hash(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+vec3 hash3(vec3 p){ return vec3(hash(p), hash(p+19.19), hash(p+47.47)); }
+`;
+
+const skyMaterial = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: {
+    uBase: { value: new THREE.Color() }, uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() },
+    uC: { value: new THREE.Color() }, uCore: { value: new THREE.Color() },
+    uCoreDir: { value: new THREE.Vector3() }, uBandN: { value: new THREE.Vector3() },
+    uCoreStr: { value: 0 }, uBandStr: { value: 0 }, uBandW: { value: 0.3 }, uCloud: { value: 0 },
+    uCloudScale: { value: 1 }, uDust: { value: 0 }, uStars: { value: 0 }, uGain: { value: 0 },
+    uToday: { value: 0 }, uBright: { value: 0.25 },
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vDir;
+    void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    uniform vec3 uBase, uA, uB, uC, uCore, uCoreDir, uBandN;
+    uniform float uCoreStr, uBandStr, uBandW, uCloud, uCloudScale, uDust, uStars, uGain, uToday, uBright;
+    varying vec3 vDir;
+    ${NOISE}
+    vec3 starLayer(vec3 d, float scale, float keep, float rad, float gain){
+      vec3 p = d * scale; vec3 c = floor(p); vec3 f = fract(p);
+      if (hash(c) < keep) return vec3(0.0);
+      vec3 off = f - (0.25 + 0.5 * hash3(c + 3.1));
+      off -= d * dot(off, d);
+      float b = exp(-dot(off, off) / (rad * rad)) * gain * (0.35 + 0.65 * hash(c + 7.7));
+      float t = hash(c + 11.3);
+      vec3 tint = t < 0.3 ? vec3(1.0, 0.8, 0.62) : (t < 0.7 ? vec3(1.0, 0.97, 0.93) : vec3(0.7, 0.8, 1.0));
+      return tint * b;
+    }
+    void main(){
+      vec3 d = normalize(vDir);
+      vec3 col;
+      if (uToday > 0.5) {
+        // flight_test.tscn's procedural sky: top, horizon, ground
+        vec3 top = vec3(0.02, 0.02, 0.05), hor = vec3(0.05, 0.05, 0.09), gnd = vec3(0.01, 0.01, 0.02);
+        col = d.y > 0.0 ? mix(hor, top, sqrt(d.y)) : mix(hor, gnd, sqrt(-d.y));
+      } else {
+        float lat = dot(d, normalize(uBandN));
+        float band = exp(-(lat * lat) / (uBandW * uBandW));
+        float n = fbm(d * uCloudScale + vec3(2.3, 1.1, 5.7));
+        float n2 = fbm(d * uCloudScale * 2.1 + vec3(8.1, 3.3, 1.2));
+        float big = fbm(d * 0.9 + vec3(4.0, 7.0, 1.0)) * 0.5 + 0.5;
+        float dens = smoothstep(-0.2, 0.8, n + 0.4 * n2);
+        dens *= uCloud * smoothstep(0.45, 0.85, big) + uBandStr * band;
+        float dust = smoothstep(0.0, 0.5, fbm(d * 5.5 + vec3(1.0, 2.0, 3.0))) * uDust * (0.35 + 0.65 * band);
+        vec3 neb = mix(uA, uB, smoothstep(-0.45, 0.5, n2));
+        neb = mix(neb, uC, smoothstep(0.5, 1.0, dens) * smoothstep(0.0, 0.6, n));
+        float cd = max(dot(d, normalize(uCoreDir)), 0.0);
+        vec3 core = uCore * (pow(cd, 70.0) * 2.2 + pow(cd, 9.0) * 0.4) * uCoreStr;
+        float haze = band * uBandStr * (fbm(d * 16.0) * 0.5 + 0.5);
+        col = uBase + neb * dens * (1.0 - dust * 0.85) * 1.25 + core * (1.0 - dust * 0.6)
+            + mix(uB, vec3(1.0), 0.5) * haze * 0.1 * (1.0 - dust);
+        vec3 st = starLayer(d, 150.0, 0.9 - 0.25 * band * min(uBandStr, 1.0), 0.11, 1.1)
+                + starLayer(d, 70.0, 0.94, 0.075, 2.4)
+                + starLayer(d, 26.0, 0.975, 0.045, 7.0);
+        col = col * uGain + st * uStars * (1.0 - dust * 0.5);
+      }
+      gl_FragColor = vec4(col * uBright, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 96, 48), skyMaterial);
+sky.frustumCulled = false;
+scene.add(sky);
+
+// The light the sky throws, worked out once per mood (in the game: baked once).
+const skyScene = new THREE.Scene();
+skyScene.add(new THREE.Mesh(sky.geometry, skyMaterial));
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envTarget = null;
+
+// ---------- the system's star: the one bright light ----------
+const SUN_DIR = new THREE.Vector3(-0.8, 0.5, 0.45).normalize();
+const sunLight = new THREE.DirectionalLight(0xffe4c2, 3.0);
+sunLight.position.copy(SUN_DIR).multiplyScalar(50);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x0b0d12, 1.2)); // today's flat shade, SpacePalette.AMBIENT
+
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,240,215,1)'); r.addColorStop(0.12, 'rgba(255,220,170,0.9)');
+  r.addColorStop(0.35, 'rgba(255,170,90,0.25)'); r.addColorStop(1, 'rgba(255,150,70,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: glowTexture(), color: 0xffd8a8, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+}));
+sunSprite.scale.setScalar(160);
+scene.add(sunSprite);
+
+// ---------- the props: a chunky ship and a faceted rock ----------
+const props = new THREE.Group();
+scene.add(props);
+const litMaterials = [];
+function mat(color, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...opts });
+  litMaterials.push(m); return m;
+}
+const CREAM = mat(0xe6d8c0), BELT = mat(0xb4563a), SLATE = mat(0x5c5651);
+const GLASS = mat(0x16110d, { roughness: 0.3, emissive: 0xffa860, emissiveIntensity: 0.55 });
+const ENGINE = mat(0x2a1a10, { emissive: 0xffa040, emissiveIntensity: 2.2 });
+const ROCK = mat(0x7d5f4a, { roughness: 0.95, flatShading: true });
+const CRYSTAL = mat(0x9a86c8, { roughness: 0.6, flatShading: true, emissive: 0x5a3c9a, emissiveIntensity: 0.25 });
+
+const ship = new THREE.Group();
+const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); ship.add(o); return o; };
+part(new RoundedBoxGeometry(4.4, 1.7, 2.5, 3, 0.28), CREAM, 0, 0, 0);
+part(new RoundedBoxGeometry(4.46, 0.32, 2.56, 2, 0.1), BELT, 0, -0.1, 0);
+part(new RoundedBoxGeometry(1.7, 1.3, 2.1, 3, 0.4), CREAM, 2.7, -0.05, 0);
+part(new RoundedBoxGeometry(1.0, 0.5, 1.6, 2, 0.16), GLASS, 2.9, 0.55, 0);
+part(new RoundedBoxGeometry(1.6, 0.45, 3.9, 2, 0.14), SLATE, -0.6, -0.55, 0);
+for (const z of [-0.7, 0.7]) {
+  const e = part(new THREE.CylinderGeometry(0.42, 0.5, 1.0, 10), SLATE, -2.6, 0.05, z); e.rotation.z = Math.PI / 2;
+  const g = part(new THREE.CircleGeometry(0.34, 10), ENGINE, -3.11, 0.05, z); g.rotation.y = -Math.PI / 2;
+}
+part(new RoundedBoxGeometry(1.3, 0.9, 0.18, 2, 0.06), BELT, -1.7, 1.15, 0);
+ship.position.set(2.5, 0.5, 2);
+ship.rotation.set(0.05, -0.55, 0.06);
+props.add(ship);
+
+function hash3(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
+function rock(radius, detail, seed, lump) {
+  const geo = new THREE.IcosahedronGeometry(radius, detail);
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i); const n = v.clone().normalize();
+    const k = 1 + lump * (hash3(Math.round(n.x * 40) + seed, Math.round(n.y * 40), Math.round(n.z * 40)) - 0.5)
+              + 0.25 * Math.sin(n.x * 3 + seed) * Math.cos(n.z * 2.3 + seed);
+    v.copy(n).multiplyScalar(radius * k); pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+const big = new THREE.Mesh(rock(5.5, 2, 1, 0.22), ROCK);
+big.position.set(-8, -1.5, -6); big.rotation.set(0.4, 0.8, 0.1); props.add(big);
+for (const [x, y, z, r, s] of [[-2.5, -3.2, -3, 1.1, 4], [-13, 2.8, -2, 1.5, 7], [6, -2.6, -7, 0.9, 9], [-4, 3.5, -10, 0.7, 12]]) {
+  const m = new THREE.Mesh(rock(r, 1, s, 0.35), ROCK); m.position.set(x, y, z); m.rotation.set(s, s * 0.7, 0); props.add(m);
+}
+for (const [x, y, z, ry] of [[-5.2, 1.6, -2.6, 0.3], [-5.6, 1.1, -2.2, -0.4]]) {
+  const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), CRYSTAL); c.scale.set(0.6, 1.6, 0.6);
+  c.position.set(x, y, z); c.rotation.set(0.5, ry, 0.4); props.add(c);
+}
+
+// ---------- moods, controls ----------
+const ui = {
+  bright: document.getElementById('bright'), brightOut: document.getElementById('bright-out'),
+  skylight: document.getElementById('skylight'), skylightOut: document.getElementById('skylight-out'),
+  props: document.getElementById('props'), note: document.getElementById('mood-note'),
+};
+let mood = 'nebula';
+
+function applyLight() {
+  const k = parseFloat(ui.skylight.value);
+  for (const m of litMaterials) { m.envMap = envTarget ? envTarget.texture : null; m.envMapIntensity = k; m.needsUpdate = true; }
+}
+function setMood(name) {
+  mood = name; const m = MOODS[name]; const u = skyMaterial.uniforms;
+  for (const k of ['base', 'a', 'b', 'c', 'core']) u['u' + (k === 'base' ? 'Base' : k === 'core' ? 'Core' : k.toUpperCase())].value.set(m[k]);
+  u.uCoreDir.value.set(...m.coreDir); u.uBandN.value.set(...m.bandN);
+  u.uCoreStr.value = m.coreStr; u.uBandStr.value = m.bandStr; u.uBandW.value = m.bandW; u.uCloud.value = m.cloud;
+  u.uCloudScale.value = m.cloudScale; u.uDust.value = m.dust; u.uStars.value = m.stars; u.uGain.value = m.gain;
+  u.uToday.value = m.today;
+  ui.note.textContent = m.note;
+  document.querySelectorAll('.moods button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mood === name)));
+  rebake();
+}
+function rebake() {
+  if (envTarget) envTarget.dispose();
+  envTarget = pmrem.fromScene(skyScene, 0.04, 0.1, 3000);
+  applyLight();
+}
+document.querySelectorAll('.moods button').forEach(b => b.addEventListener('click', () => setMood(b.dataset.mood)));
+ui.bright.addEventListener('input', () => {
+  skyMaterial.uniforms.uBright.value = parseFloat(ui.bright.value);
+  ui.brightOut.textContent = parseFloat(ui.bright.value).toFixed(2).replace(/0$/, '');
+});
+ui.bright.addEventListener('change', rebake);
+ui.skylight.addEventListener('input', () => {
+  ui.skylightOut.textContent = parseFloat(ui.skylight.value).toFixed(2).replace(/0$/, '');
+  applyLight();
+});
+ui.props.addEventListener('change', () => { props.visible = ui.props.checked; });
+
+// ---------- looking around: orbit the ship, the sky stays put ----------
+const target = new THREE.Vector3(-1, 0, -1);
+let yaw = 0.35, pitch = 0.12, dist = 24;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let idle = !reduceMotion;
+const pointers = new Map(); let pinch0 = 0;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); idle = false; });
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const [px, py] = pointers.get(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 1) {
+    yaw -= (e.clientX - px) * 0.005;
+    pitch = Math.max(-1.35, Math.min(1.35, pitch + (e.clientY - py) * 0.005));
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch0) dist = Math.max(9, Math.min(60, dist * pinch0 / d)); pinch0 = d;
+  }
+});
+const lift = e => { pointers.delete(e.pointerId); pinch0 = 0; };
+canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(9, Math.min(60, dist * Math.exp(e.deltaY * 0.001))); idle = false; }, { passive: false });
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+setMood('nebula');
+
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (idle) yaw += dt * 0.03;
+  camera.position.set(
+    target.x + dist * Math.cos(pitch) * Math.sin(yaw),
+    target.y + dist * Math.sin(pitch),
+    target.z + dist * Math.cos(pitch) * Math.cos(yaw));
+  camera.lookAt(target);
+  sky.position.copy(camera.position);
+  sunSprite.position.copy(camera.position).addScaledVector(SUN_DIR, 900);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

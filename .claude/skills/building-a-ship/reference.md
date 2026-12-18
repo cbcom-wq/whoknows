@@ -900,6 +900,30 @@ by a rock with both** (the starter 130), 208 and 221 in the chase views, 122 wit
   released, its sight hidden, and the eye looks down at the console); at that station the
   `_left` render is then the console seen from its side, not the gun camera.
 
+## Beds and sleep (`docs/superpowers/specs/2026-12-13-day-night-design.md` §4, §5)
+
+- **The bed:** `Bed` (`src/avatar/bed.gd`), a `StaticBody3D` in group `interactable`, layer 2. Its frame origin is the
+  middle of the mattress top, its length along x; `BOX_SIZE` (1.9, 0.7, 0.9), `BOX_AT` (0, -0.19, 0), so the
+  Interactor's ray finds it above the bunk's solid collider. `Bed.build(frame, name)` makes one. Three callables are
+  set by `flight_test._wire_bed` (a `node_added` hook): `world_id_of`, `hostile_near`, `under_attack`; and `clock`
+  (the `WorldClock`). `prompt_text()` is "Sleep" or the refusal.
+- **Ship bunks:** `InteriorDressing` leaves a `Bunk_<x>_<y>_<z>_<n>` `Node3D` at each mattress top
+  (`InteriorProps.BUNK_MATTRESS_TOP`) under `Dressing`; `InteriorBuilder.dressing_markers(prefix)` reads them;
+  `Ship._place_beds()` keeps a `Bed_<same name>` per marker (moved, not rebuilt) and frees stale ones;
+  `Ship.beds()` lists them. `test_ship_beds.gd` (4 tests).
+- **Rules:** refused when a hostile (`NpcSpecies.hostile_to_player`, not down) is within `HOSTILE_RANGE` 40 m, while
+  `kerzental_state.attack` and the bed is in Kerzental's place node, and while downed.
+- **The sleep:** `Sleeper` (`src/world/sleeper.gd`), a state machine on `Downed`'s timing: `FADE_OUT` 1.5 s,
+  `BLACK` 3.0 s, `FADE_IN` 1.0 s; at the black step it advances the clock once (`SLEEP_SPAN` one third of the day,
+  8 game hours) and heals `max * slept / span`; `woke(event)` is emitted entering the wake. `Avatar.begin_sleep(clock,
+  world_id)`, `Avatar.sleeper`, `busy()` says "asleep"; `HurtEdge.darkness()` is the larger of downed and sleeping.
+- **Events:** `SleepEvents.register(provider)`, `Callable(world_id, from, to) -> {at, what, data}`; the earliest `at`
+  inside the span wins, ties go to the first registered, out-of-span answers are ignored; asked only for worlds with a clock.
+- **The Gasthof:** `bed_<n>` empties in `tools/blender/kerzental_rooms.py` (one per guest room: a, b, c);
+  `KerzentalRooms.put` builds a `Bed` at each, `KerzentalRooms.beds(room)`, reachable only while the room is awake.
+- **Probe:** `test/probes/sleep_play.gd` (a ship bunk whole and woken at +100 s, the Gasthof bed refused under attack
+  and taken restored; clock +400 s, health, darkness, walking again).
+
 ## Saving (`docs/superpowers/specs/2026-09-26-saving-design.md`)
 
 One autosaved game at `user://save/game.json`, JSON, written only when `SaveGate` says it is calm.
