@@ -1,10 +1,11 @@
 # Kindl forest fog (weather, part 1) - design
 
-Status: design approved by the owner 2026-12-17 and built on branch `kindl-fog`. **The tuned values, the night colour
-`SpacePalette.FOREST_FOG_NIGHT` (a departure from "never a hand-picked colour": the night sky is near black, so no sky colour
-can glow) and the pad's and village's thicker mist (Kerzental's forest belt falls inside the 60 m ring, so the pad reads
-forest 0.57 and the square 0.29, not 0; "keep today's thinner mist" in *The design* item 3 holds only where the whole ring is
-clear) await the owner's approval from renders** (`docs/concepts/kindl-fog/renders_v4`). Small change, short design.
+Status: design approved by the owner 2026-12-17, built on branch `kindl-fog` and merged into main. **The owner approved the
+tuned values, the night colour `SpacePalette.FOREST_FOG_NIGHT` (a departure from "never a hand-picked colour": the night sky
+is near black, so no sky colour can glow) and the pad's and village's thicker mist on 2026-12-18** from the renders
+(`docs/concepts/kindl-fog/renders_v4`). Kerzental's forest belt falls inside the 60 m ring, so the pad reads forest 0.57 and
+the square 0.29, not 0; "keep today's thinner mist" in *The design* item 3 holds only where the whole ring is clear. The
+renders predate the day/night merge and have not been re-seen on top of it. Small change, short design.
 
 ## Intent
 

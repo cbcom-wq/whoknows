@@ -131,9 +131,9 @@ the builder's, tuned from renders; what the owner decided is a rule.
   within 7 m of the eye, none under a roof. It is in `Universe.EXTERIOR_SPACE` with local coordinates, never
   `HOLDS_SHIFT`, and never shows in the cabin. **The owner will tune the flakes' density and colour in a
   separate session**; they are hard to see against the snow in stills.
-- **Forest fog** (built 2026-12-17, `docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md`; **the values and the
-  night colour below are placeholders until the owner approves them from renders**, `renders_v4` in
-  `docs/concepts/kindl-fog/`): fog hangs heavy in Kindl's forests, after the Krampus concept
+- **Forest fog** (built 2026-12-17, `docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md`; **the values, the
+  night colour and the thicker mist at the pad and village were approved by the owner on 2026-12-18 ("Approve") from
+  the renders**, `renders_v4` in `docs/concepts/kindl-fog/`; not yet re-seen on top of the day/night merge): fog hangs heavy in Kindl's forests, after the Krampus concept
   (`docs/concepts/krampus/`): a blue-grey wall, trunks gone by about 50 m, the nearest trees sharp. `ForestFog` takes the share of the
   eye's own point and a ring of 6 points 60 m round it that stand in forest (`WorldTerrain.in_forest`), every 0.5 s
   (`AirMood.FOREST_EVERY`); `AirMood` eases toward it over `ForestFog.EASE_SECONDS` 4 s (a `snap()`, a load or a
