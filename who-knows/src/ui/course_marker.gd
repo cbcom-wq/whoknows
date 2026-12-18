@@ -58,11 +58,21 @@ func render(telemetry: VehicleTelemetry) -> void:
 		# Arrived: the last mark, fading where it was.
 		shown = _fading > 0.0
 		alpha = _fading / FADE
+	elif BodyContacts.is_space(c) and _out_of_sight():
+		# On a world nothing in space is marked (BodyContacts.out_of_sight); a place on it still is.
+		shown = false
 	else:
 		_fading = 0.0
 		alpha = 1.0
 		_follow(cam, c)
 	queue_redraw()
+
+func _out_of_sight() -> bool:
+	var focus := sensors.focus_point()
+	for source in sensors.sources():
+		if source is BodyContacts and (source as BodyContacts).out_of_sight(focus):
+			return true
+	return false
 
 func _follow(cam: Camera3D, c: Contact) -> void:
 	var focus := sensors.focus_point()

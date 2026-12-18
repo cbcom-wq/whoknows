@@ -20,8 +20,10 @@ const CLUSTER := &"cluster"
 
 var _by_id := {}   # StringName -> Contact
 var _all: Array[Contact] = []
+var _system: SystemRecipe
 
 func _init(system: SystemRecipe) -> void:
+	_system = system
 	for b in system.bodies:
 		var c := Contact.new()
 		c.id = id_of(b)
@@ -42,6 +44,18 @@ func _init(system: SystemRecipe) -> void:
 		c.radius = t.radius
 		_by_id[c.id] = c
 		_all.append(c)
+
+## True where nothing in space is marked on the HUD (the owner, 2026-12-17: on a world, no marks for objects in
+## space): inside any world's well, and near a world with a clock until its far bodies are back
+## (SunClock.far_fade), so no mark sits over a body that is not drawn.
+func out_of_sight(focus: UniversePoint) -> bool:
+	if focus == null:
+		return false
+	return Whereabouts.well_at(_system, focus) != null or SunClock.far_fade(_system, focus) < 1.0
+
+## True for a contact of this source's kinds: the star, planets, moons and belt clusters.
+static func is_space(c: Contact) -> bool:
+	return c != null and c.kind in [KIND, MOON, CLUSTER]
 
 static func id_of(body: SystemBody) -> StringName:
 	return StringName(PREFIX + String(body.id))
