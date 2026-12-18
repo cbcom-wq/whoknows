@@ -473,7 +473,7 @@ func test_the_sun_keeps_its_true_day_in_kindls_air():
 
 ## The day and night design §3: the mood says how much of the sun is the apparent one, and with no clock
 ## everything else in it is what it always was.
-func test_mood_has_an_apparent_share_and_no_clock_is_unchanged():
+func test_no_clock_leaves_the_mood_unchanged():
 	SunClock.clear()
 	var m := _mood_at(1.0)
 	var got: Dictionary = (m[0] as AirMood).last_mood
@@ -482,14 +482,5 @@ func test_mood_has_an_apparent_share_and_no_clock_is_unchanged():
 	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], star, 0.0, INF, false, AirMood.snow_sun_share(sys, null))
 	for key: Variant in want:
 		assert_eq(got.get(key), want[key], "%s is what it always was" % key)
-	assert_eq(got.get(&"apparent", -1.0), 1.0, "the sun is all apparent with no clock")
+	assert_false(got.has(&"apparent"), "one sun: no share of an apparent one")
 
-func test_the_halo_follows_the_apparent_share():
-	var r := _rig()
-	var halo := StarHalo.new()
-	autofree(halo)
-	halo.setup(S)
-	var m := AirMood.mood(1.0, 1.0, P, S)
-	m[&"apparent"] = 0.25
-	AirMood.apply(m, r[0], r[1], r[2], halo)
-	assert_almost_eq(halo.strength(), 0.25, 1e-6, "a quarter apparent, a quarter of the glow")

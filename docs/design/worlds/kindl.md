@@ -186,11 +186,13 @@ Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-d
   direction turned about Kindl's axis (perpendicular to the ways to WADIS and to the star) by the clock's angle.
   WADIS stays fixed in Kindl's sky (the moon is tidally locked) and its phase cycles with the day; WADIS-shine follows
   the apparent sun.
-- **The handoff:** the star itself is still the real body you can fly to, and nothing about it moves for the map,
-  the warp or any other world. Climbing, the true star's unshadowed light and disc come in as the apparent ones go
-  out, from `HAND_FROM` 0.1 to `HAND_TO` 2.2 of the air's top (about 107 m to 2345 m on Kindl), and the band ends inside the well.
-  The total light never jumps (`test_total_light_is_continuous_across_the_band_and_the_well_edge`). A first band of
-  0.55 to 0.95 popped from moonlit to day in about 300 m, so it was widened. Above the band, and outside the well, the true star is the sun.
+- **One sun that merges** (the owner, 2026-12-17, after the crossfade showed two suns on the climb and the planets
+  round a sun that was not there): there is only ever one sun, one light and one disc. Leaving Kindl, the clock's
+  turn unwinds with your height over the sphere, a smoothstep from the air's top (1066 m) to `SunClock.MERGE_TO`
+  60 km, so the sun swings round onto the true star; the worst case is about 0.55°/s at cruise. Climbing at night
+  you see it rise over Kindl's limb. While the merge is under `FAR_FROM` 0.9 only Kindl and WADIS are drawn of the
+  system's bodies (the other planets, moons and the belts are hidden); they fade back in by its end, beside the sun.
+  Past 60 km the sky is the true one. The merge reach stays clear of every other world's well (a test).
 - **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
   reaches 60°. That is the geometry, not a setting.
 - **Sleeping** (`Bed`, `Sleeper`, `SleepEvents`): a bed (a ship's bunk, one of the Gasthof's guest-room beds) passes
@@ -203,7 +205,7 @@ Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-d
   noon and dusk, 119 fps at night; seated at the landing 116, 1 km up 137, at Kerzental's pad at night 123.
 - **Checkpoint E, the cycle's look (2026-12-13): waiting for the owner.** Renders: the landing and Kerzental at
   morning, noon, dusk and night at eye height, and the climb from the landing at dusk and at night
-  (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`).
+  (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`: the climb to 70 km at night).
 
 ## Tried and rejected
 

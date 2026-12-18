@@ -1,8 +1,8 @@
 extends "res://test/probes/kindl_render.gd"
 
-## Climbs from Kindl's landing through the handoff between the apparent sun (SunClock) and the true
-## star, and renders each height toward the apparent sun, toward the true star, and down at the
-## ground (the day and night design §3, the climb sheet). Run WITHOUT --headless:
+## Climbs from Kindl's landing out past SunClock.MERGE_TO while the one sun merges from the apparent
+## turn into the true star, and renders each height toward the sun, toward the true star (where the
+## far bodies come back) and down at Kindl (the day and night design §2a). Run WITHOUT --headless:
 ##
 ##   godot --path who-knows --resolution 1280x720 --script res://test/probes/day_night_handoff.gd \
 ##     -- <abs out dir> [night=<deg below horizon>] [theta=<deg>] [heights=<m,m,...>] \
@@ -10,10 +10,10 @@ extends "res://test/probes/kindl_render.gd"
 ##
 ## `night=` picks the clock angle that puts the apparent sun that many degrees under the landing's
 ## horizon (default 35; negative is over it: night=-3 is dusk); `theta=` sets the angle directly.
-## The band is SunClock.HAND_FROM to HAND_TO of the air's top. Each view is
+## The merge runs from the air's top to SunClock.MERGE_TO over Kindl's sphere. Each view is
 ## <out>/handoff_<height>_<view>.png.
 
-const HEIGHTS: Array[float] = [3.0, 150.0, 400.0, 700.0, 1000.0, 1500.0, 2500.0, 5000.0, 20000.0]
+const HEIGHTS: Array[float] = [3.0, 1000.0, 5000.0, 15000.0, 30000.0, 45000.0, 55000.0, 59000.0, 70000.0]
 const CAMERA_ASIDE := 40.0
 const GROUND_ASIDE := 60.0
 
@@ -61,8 +61,8 @@ func _run() -> void:
 	var star := _to_star()
 	var way := _flat_to(land, star)
 	_pick_angle(system, land, star)
-	print("handoff air top %.0f m; the true sun comes in from %.0f m to %.0f m" % [
-		_kindl.recipe.air_top(), SunClock.HAND_FROM * _kindl.recipe.air_top(), SunClock.HAND_TO * _kindl.recipe.air_top()])
+	print("handoff the sun merges from %.0f m (the air's top) to %.0f m; far bodies back from merge %.2f" % [
+		_kindl.recipe.air_top(), SunClock.MERGE_TO, SunClock.FAR_FROM])
 	for h in _heights:
 		await _at_height(land, way, h, system)
 	_let_go()
@@ -101,13 +101,16 @@ func _at_height(land: Vector3, way: Vector3, height: float, system: SystemRecipe
 	await _hold_at(land, height, way)
 	await _seconds(1.5)
 	var star := _to_star()
-	var apparent := SunClock.turned_dir(system, _kindl)
-	var share := SunClock.true_share(_stars.whereabouts)
-	var ts := _stars.true_sun
-	print("height  %6.0f m: air %.4f, true share %.3f; apparent sun %.1f deg up, true %.1f deg up; main %.2f, true light %s %.2f; apparent disc %s, true disc %s" % [
-		_alt(_starter), _stars.whereabouts.air(), share, _elev(land, apparent), _elev(land, star),
-		_sun_energy(),
-		"on" if ts.visible else "off", ts.light_energy if ts.visible else 0.0,
+	var focus := _universe.to_universe(_universe.focus.global_position)
+	var merge := SunClock.merge(system, focus)
+	var apparent := SunClock.turned_dir(system, _kindl, 1.0 - merge)
+	var shown := 0
+	for p in _stars.proxies:
+		if p.visible and p.body.kind != SystemBody.Kind.STAR and p.body.id != KINDL_ID and p.body.id != &"p3":
+			shown += 1
+	print("height  %6.0f m: air %.4f, merge %.3f, far fade %.3f (%d far bodies drawn); the sun %.1f deg up, %.1f deg off the true star (%.1f up); light %.2f; apparent disc %s, star's own %s" % [
+		_alt(_starter), _stars.whereabouts.air(), merge, SunClock.far_fade(system, focus), shown,
+		_elev(land, apparent), rad_to_deg(apparent.angle_to(star)), _elev(land, star), _sun_energy(),
 		"on" if _stars.virtual_sun.visible else "off", "on" if _stars.proxy(_stars.recipe.star.id).get_node("Far").visible else "off"])
 	var tag := "handoff_%05d" % int(height)
 	var at: Vector3

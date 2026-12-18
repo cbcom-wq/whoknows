@@ -58,40 +58,73 @@ func test_apparent_star_keeps_distance_and_turns_by_angle():
 	assert_almost_eq(off.length(), true_off.length(), true_off.length() * 1e-5, "the star is the same distance off")
 	assert_almost_eq(rad_to_deg(off.angle_to(true_off)), 68.0, 0.01, "turned by the clock's angle")
 
-func test_outside_the_well_is_true():
-	SunClock.set_angle(KINDL, deg_to_rad(68.0))
-	_put_focus_at(_kindl.point.plus(Vector3.UP * 500000.0))
-	assert_true(SunClock.apparent_star(_recipe, _focus_point()).is_equal_approx(_recipe.star.point))
-	var where := _fake_where(0.0)
-	assert_eq(SunClock.true_share(where), 0.0, "outside a clock's well the true share is 0 (the main light is the true one)")
-	where.free()
+## Where the focus would be `h` metres over Kindl's sphere, straight up from the landing's side.
+func _over_kindl(h: float) -> UniversePoint:
+	return _kindl.point.plus(Vector3.UP * (_kindl.radius + h))
 
-func test_true_share_bands():
+func test_far_away_is_true():
+	SunClock.set_angle(KINDL, deg_to_rad(68.0))
+	var far := _kindl.point.plus(Vector3.UP * 500000.0)
+	assert_true(SunClock.apparent_star(_recipe, far).is_equal_approx(_recipe.star.point))
+	assert_eq(SunClock.merge(_recipe, far), 1.0, "nothing to merge far from a clock world")
+
+func test_the_merge_runs_from_the_air_top_to_merge_to():
 	SunClock.set_angle(KINDL, deg_to_rad(68.0))
 	var top := _kindl.recipe.air_top()
-	var where := _fake_where(0.0)
-	var at := func(share_of_top: float) -> float:
-		where.altitude_now = share_of_top * top
-		return SunClock.true_share(where)
-	assert_eq(at.call(0.0), 0.0, "on the ground the apparent sun alone")
-	assert_eq(at.call(SunClock.HAND_FROM), 0.0, "the band starts at HAND_FROM")
-	var mid: float = at.call(1.0)
-	assert_gt(mid, 0.0, "inside the band")
-	assert_lt(mid, 1.0, "inside the band")
-	assert_eq(at.call(SunClock.HAND_TO), 1.0, "all the true star at HAND_TO")
-	assert_eq(at.call(3.0), 1.0)
+	assert_eq(SunClock.merge(_recipe, _over_kindl(0.0)), 0.0, "on the ground the sun is all apparent")
+	assert_eq(SunClock.merge(_recipe, _over_kindl(top)), 0.0, "still at the air's top")
+	var mid := SunClock.merge(_recipe, _over_kindl(20000.0))
+	assert_gt(mid, 0.0)
+	assert_lt(mid, 1.0)
+	assert_eq(SunClock.merge(_recipe, _over_kindl(SunClock.MERGE_TO)), 1.0, "merged at MERGE_TO")
 	var last := 0.0
-	for i in 21:
-		var s: float = at.call(SunClock.HAND_TO * i / 20.0)
-		assert_gte(s, last, "monotone with height")
-		last = s
-	where.free()
+	for i in 61:
+		var m := SunClock.merge(_recipe, _over_kindl(SunClock.MERGE_TO * i / 60.0))
+		assert_gte(m, last, "monotone with height")
+		last = m
 
-func test_no_angle_means_no_share():
-	var where := _fake_where(1.5 * _kindl.recipe.air_top())
-	assert_eq(SunClock.true_share(where), 0.0, "a world with no clock never hands over")
-	where.free()
+func test_the_turn_unwinds_with_the_merge():
+	SunClock.set_angle(KINDL, deg_to_rad(68.0))
+	var true_off := _recipe.star.point.minus(_kindl.point)
+	for h in [0.0, 10000.0, 30000.0, 50000.0]:
+		var at: UniversePoint = _over_kindl(h)
+		var off := SunClock.apparent_star(_recipe, at).minus(_kindl.point)
+		assert_almost_eq(rad_to_deg(off.angle_to(true_off)), 68.0 * (1.0 - SunClock.merge(_recipe, at)), 0.01,
+			"at %d m turned by the angle times what is left of the merge" % h)
+	assert_true(SunClock.apparent_star(_recipe, _over_kindl(SunClock.MERGE_TO + 10.0)).is_equal_approx(_recipe.star.point),
+		"at MERGE_TO the apparent sun is the true star")
 
-func test_the_band_ends_inside_the_well():
-	assert_lt(SunClock.HAND_TO * _kindl.recipe.air_top(), _kindl.well_radius - _kindl.radius,
-		"the handoff finishes before the well does")
+func test_the_clock_world_reaches_past_its_well():
+	SunClock.set_angle(KINDL, deg_to_rad(68.0))
+	assert_gt(20000.0, _kindl.well_radius - _kindl.radius, "20 km up is outside Kindl's well")
+	assert_eq(SunClock.clock_world(_recipe, _over_kindl(20000.0)), _kindl, "but its sun is still apparent there")
+	assert_null(SunClock.clock_world(_recipe, _over_kindl(SunClock.MERGE_TO + 1.0)))
+
+func test_no_angle_means_no_turn():
+	assert_eq(SunClock.merge(_recipe, _over_kindl(0.0)), 1.0, "a world with no clock has nothing to merge")
+	assert_eq(SunClock.far_fade(_recipe, _over_kindl(0.0)), 1.0, "and hides nothing")
+
+func test_far_bodies_fade_in_at_the_end_of_the_merge():
+	SunClock.set_angle(KINDL, deg_to_rad(68.0))
+	assert_eq(SunClock.far_fade(_recipe, _over_kindl(0.0)), 0.0, "hidden on the ground")
+	var seen := false
+	for i in 121:
+		var at := _over_kindl(SunClock.MERGE_TO * i / 120.0)
+		var m := SunClock.merge(_recipe, at)
+		var f := SunClock.far_fade(_recipe, at)
+		if m <= SunClock.FAR_FROM:
+			assert_eq(f, 0.0, "hidden while the merge is under FAR_FROM")
+		elif m < 1.0:
+			seen = seen or (f > 0.0 and f < 1.0)
+	assert_true(seen, "fading in between FAR_FROM and the end")
+	assert_eq(SunClock.far_fade(_recipe, _over_kindl(SunClock.MERGE_TO)), 1.0, "whole at the end")
+
+func test_the_merge_reach_stays_clear_of_every_other_world():
+	for b in _recipe.bodies:
+		if b.recipe == null or b.recipe.day_seconds <= 0.0:
+			continue
+		for o in _recipe.bodies:
+			if o == b:
+				continue
+			var gap := o.point.minus(b.point).length() - b.radius - SunClock.MERGE_TO
+			assert_gt(gap, o.well_radius, "%s's merge reach stays out of %s's well" % [b.id, o.id])
