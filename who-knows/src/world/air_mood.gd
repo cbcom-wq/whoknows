@@ -141,8 +141,15 @@ const KINDL_SOFT_SHADE := 1.8
 const APPLY_EVERY := 0.1
 const APPLY_STEP := 0.004
 const TURN_STEP := deg_to_rad(0.2)
+## How often the forest round the eye is looked at (it is eased in between), seconds.
+const FOREST_EVERY := 0.5
 
 var last_mood: Dictionary = {}
+## The forest-ness the fog follows now, 0 to 1 (ForestFog), eased toward `_forest_goal`.
+var forest := 0.0
+## `(up: Vector3) -> float`: the share of forest at the focus, 0 to 1. Unset, the real one reads
+## the well's terrain; tests put their own in.
+var forest_sampler: Callable
 
 var _env: Environment
 var _sky: ShaderMaterial
@@ -151,6 +158,8 @@ var _halo: StarHalo
 var _where: Whereabouts
 var _system: SystemRecipe
 var _since := 0.0
+var _forest_since := 0.0
+var _forest_goal := 0.0
 ## The up the sky is turned onto (zero: unturned), and whether it was turned
 ## for air.
 var _turned_up := Vector3.ZERO
@@ -175,6 +184,9 @@ func setup(env: Environment, sun: DirectionalLight3D, whereabouts: Whereabouts, 
 func snap() -> void:
 	if _env == null:
 		return
+	forest = _forest_target()
+	_forest_goal = forest
+	_forest_since = 0.0
 	last_mood = _now()
 	apply(last_mood, _env, _sky, _sun, _halo)
 	_turn_sky()
@@ -186,7 +198,13 @@ func _physics_process(delta: float) -> void:
 	_since += delta
 	if _since < APPLY_EVERY:
 		return
+	var dt := _since
 	_since = 0.0
+	_forest_since += dt
+	if _forest_since >= FOREST_EVERY:
+		_forest_since = 0.0
+		_forest_goal = _forest_target()
+	forest = ForestFog.ease_toward(forest, _forest_goal, dt)
 	var m := _now()
 	if differs(m, last_mood, APPLY_STEP):
 		last_mood = m
@@ -208,7 +226,25 @@ func _now() -> Dictionary:
 	var snow := b != null and b.recipe != null and b.recipe.archetype == WorldRecipe.Archetype.SNOW
 	var share := SNOW_SUN_SHARE if snow else snow_sun_share(_system, _focus_point())
 	return mood(_where.air(), _where.sun_up(), palette, star, altitude if is_finite(altitude) else 0.0,
-		WARM_CAP if snow else INF, snow, share)
+		WARM_CAP if snow else INF, snow, share, 0.0, forest)
+
+## The share of forest at the focus now: 0 unless the focus is in a snow world's air within
+## KINDL_FOREST_TOP of its ground; else `forest_sampler`'s, or by default the share of the eye's own
+## point and a ring round it (ForestFog) that the well's terrain says stand in forest.
+func _forest_target() -> float:
+	var b := _where.well()
+	if b == null or b.recipe == null or b.recipe.archetype != WorldRecipe.Archetype.SNOW:
+		return 0.0
+	if _where.air() <= 0.001 or _where.altitude() >= KINDL_FOREST_TOP:
+		return 0.0
+	if forest_sampler.is_valid():
+		return clampf(float(forest_sampler.call(_where.up())), 0.0, 1.0)
+	var terrain := _where.terrain_of(b)
+	if terrain == null:
+		return 0.0
+	var inside := func(d: Vector3) -> bool:
+		return terrain.may_be_forest(d) and terrain.in_forest(d, terrain.slope_at(d))
+	return ForestFog.share(inside, _where.up(), terrain.radius)
 
 func _focus_point() -> UniversePoint:
 	var u := _where.universe

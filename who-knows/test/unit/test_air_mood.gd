@@ -584,3 +584,60 @@ func test_forest_fog_never_hides_everything():
 
 func test_forest_differs_is_seen():
 	assert_true(AirMood.differs(_kindl(0.8, 0.0, 1.0), _kindl(0.8, 0.0, 0.0), AirMood.APPLY_STEP))
+
+## An AirMood in a well (snow or not) with `sampler` for the forest, `air` and `altitude`; the sampler is in
+## place before setup, so the first snap uses it. [mood, where].
+func _forest_rig(snow: bool, sampler: Callable, air := 1.0, altitude := 0.0) -> Array:
+	var r := _rig()
+	var body := SystemBody.new()
+	body.recipe = WorldRecipe.new()
+	body.recipe.palette = 6
+	if snow:
+		body.recipe.archetype = WorldRecipe.Archetype.SNOW
+	var where := _fake_where(body)
+	where.set(&"air_now", air)
+	where.set(&"altitude_now", altitude)
+	var mood := AirMood.new()
+	mood.forest_sampler = sampler
+	add_child_autofree(mood)
+	mood.setup(r[0], r[2], where, SystemRecipe.from_seed(1))
+	return [mood, where]
+
+func test_snap_takes_the_forest_at_once():
+	var in_forest: AirMood = _forest_rig(true, func(_up): return 1.0)[0]
+	var in_open: AirMood = _forest_rig(true, func(_up): return 0.0)[0]
+	assert_almost_eq(in_forest.forest, 1.0, 1e-6, "no easing on a snap")
+	assert_gt(in_forest.last_mood.fog_density, in_open.last_mood.fog_density)
+
+func test_the_forest_eases_in_on_the_beat():
+	var mood: AirMood = _forest_rig(true, func(_up): return 0.0)[0]
+	mood.forest_sampler = func(_up): return 1.0
+	mood._physics_process(AirMood.FOREST_EVERY)
+	assert_gt(mood.forest, 0.0)
+	assert_lt(mood.forest, 0.5, "not a snap")
+	for i in 100:
+		mood._physics_process(AirMood.FOREST_EVERY)
+	assert_almost_eq(mood.forest, 1.0, 0.01)
+
+func test_no_sampling_off_snow_or_with_no_air():
+	var calls := [0]
+	var count := func(_up):
+		calls[0] += 1
+		return 1.0
+	var bare: AirMood = _forest_rig(false, count)[0]
+	bare._physics_process(AirMood.FOREST_EVERY)
+	var no_air: AirMood = _forest_rig(true, count, 0.0)[0]
+	no_air._physics_process(AirMood.FOREST_EVERY)
+	assert_eq(calls[0], 0, "never asked")
+	assert_eq(bare.forest, 0.0)
+	assert_eq(no_air.forest, 0.0)
+
+func test_the_sampler_is_not_called_high_over_the_ground():
+	var calls := [0]
+	var count := func(_up):
+		calls[0] += 1
+		return 1.0
+	var mood: AirMood = _forest_rig(true, count, 1.0, AirMood.KINDL_FOREST_TOP * 2.0)[0]
+	mood._physics_process(AirMood.FOREST_EVERY)
+	assert_eq(calls[0], 0)
+	assert_eq(mood.forest, 0.0)
