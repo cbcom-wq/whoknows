@@ -255,12 +255,12 @@ is a new call, not a new model.
    - **2c The provider, night and the waking** *(built)*: `KrampusSiege` (the dark, `at`, `provide`, `sun_at`), `SleepEvents` `carry` and
      `unregister`, `Sleeper.CARRY_MAX`, `Bed.lay_down`, `Avatar.woke_from_sleep`, the scene's wiring and the reset; tests
      include the real village's sun and the real scene.
-   - **2d The outsiders and the waves:** `KerzentalSite.outside` (no `attack` for them, a stalker in sight frightens them, reaching the
+   - **2d The outsiders and the waves** *(built)*: `KerzentalSite.outside` (no `attack` for them, a stalker in sight frightens them, reaching the
      inn is `reach`), `KrampusSiegeSource` and `KrampusSiegeSite`, wave release, `siege_march`, the outsiders as the
      pack's sightings, the end (`end_siege`), the dead counted (`fall`).
-   - **2e The body:** `Npc.bite` reaches villagers; a villager wounded or killed through `KerzentalSite`; the reset on a key death
+   - **2e The body** *(built)*: `Npc.bite` reaches villagers; a villager wounded or killed through `KerzentalSite`; the reset on a key death
      clears the wave records.
-   - **2f Proof:** probe `krampus_siege.gd` (bell, sleep in the day, wake at night, four outside, hold the inn; 8 stalkers + 18 villagers
+   - **2f Proof** *(built)*: probe `krampus_siege.gd` (bell, sleep in the day, wake at night, four outside, hold the inn; 8 stalkers + 18 villagers
      fps on a quiet machine), `test_floating_origin_scene`, `test_npc_director` at the budget; skills, *As built*.
 3. **The family:** brute, lurker, ancient (the script's constants), each a species and a stage.
 4. **Collars and the lab clue:** a model option, one mission design later.
@@ -344,7 +344,7 @@ Stage 2 needs the villagers and the day and night cycle's `SleepEvents`/`Sleeper
   **Quiet machine** (2026-12-18, main 1b52f57 merged, no other Godot running): pack 48_15 (`herd=2`) 176 fps prowling (gpu 5.0 ms, cpu 0.8 ms),
   140 fps in the hunt (gpu 6.6 ms, cpu 1.2 ms): the 80 fps floor holds with room. The three-stalker pack 40_32 (the probe's first pick) never
   saw the probe's avatar: it walks away at 1.5 m/s through dense forest (perception has a line-of-sight ray), so run `krampus_play.gd` with `herd=2`.
-- **Left:** the siege (stage 2), tourists, collars, the family; whether a claw every 1.1 s is too much for two (the owner's call at
+- **Left (after stage 1; the siege is built, see below):** tourists, collars, the family; whether a claw every 1.1 s is too much for two (the owner's call at
   play); a quiet-machine reading.
 
 ### Decision 2026-12-18: what starts the siege (the owner's, for the mission arc)
@@ -359,8 +359,39 @@ Stage 2 needs the villagers and the day and night cycle's `SleepEvents`/`Sleeper
 
 - **Night only:** the siege never comes in daylight; the sleep carries on until night if it must (§7). Built as 2c.
 - **Not everyone is in the inn:** the children are; four adults (Korbinian, Hans, Lena, Josef) are caught outside, and you save
-  them by drawing or killing the stalkers. A rescue is scored (§7) and the mayor speaks to it. Built so far: the scoring
-  state and her lines (2a, 2b); the outsiders' behaviour and the waves are 2d.
+  them by drawing or killing the stalkers. A rescue is scored (§7) and the mayor speaks to it. Built: the scoring
+  state and her lines (2a, 2b), the outsiders' behaviour and the waves (2d), the bite (2e), and the proof (2f, below).
 - **Changes to code that was not the Krampus's:** `Sleeper` (`CARRY_MAX`, healing capped at full), `SleepEvents` (`carry`,
   `unregister`), `Bed` (`lay_down`), `Avatar` (`woke_from_sleep`), `KerzentalState`, the mayor's `takes`, `lines.json`. Each is
   small and tested; `test_sleeper`'s "second sleep" test now allows the provider to be asked twice.
+
+### Stage 2d-2f: the siege's waves, the people caught outside, the bite, and the probe (2026-12-18, branch `claude/krampus-6e7af2`)
+
+- **Built.** `KrampusSiegeSource` (waves 3, 3 and 2; wave 1 at once when `KrampusState.active()`, the next when at most 1 of those let go is
+  alive; records `krampus:siege:<attempt>:<wave>:<n>` 90 m up the track from where it begins, 5 m apart; when the last wave is dead,
+  `run.finish()` then `KerzentalState.end_siege(saved, lost)`), `KrampusSiegeSite extends KrampusSite` (Kerzental's own node and design:
+  the same frame; `town`; `fill` gives each stalker `prey` (the nearest outsider within `PREY_RANGE` 60 m, also made the pack's sighting) and
+  `march_to` (the inn's door); `bite_prey` is the nearest outsider within reach), the behaviour `siege_march` (0.5: with no one to
+  hunt, run to the door, walk within 30 m, stand within 3.5 m), `NpcSite.bite_prey` and `Npc.bite` (the nearer of you and what the
+  site offers), `KerzentalSite.run`/`threats`/`outsiders()`/`people()`/`door_point()`, `FEAR_SIGHT` 15 m and `AFRAID_FOR` 10 s.
+  `KrampusState.attempt` (numbers a try; kept over a reset) and `finish()` (anyone still out is saved).
+- **How the four behave.** `fill` gives an outsider `attack` false (so no one goes in at the siege's start) and `frightened` only once a stalker
+  has been within `FEAR_SIGHT` m of them, for `AFRAID_FOR` s after; then the existing `kerzental_shelter` reflex runs them to the inn. In the
+  inn they are `run.reach`ed (saved) and from then on stalkers cannot bite them: `bite_prey` offers outsiders only, the stalkers do not enter,
+  and the inn's people are safe (one of the §7 assumptions, now tested). A death goes through `KerzentalSite.died`, which counts it (`run.fall`)
+  before the old key-death rule resets the siege.
+- **Stalkers and a runner.** With `prey` a stalker does not wait for its nerve and does not circle: `ring_in` scores 0.7 at any range and
+  runs straight at the person (RUN, 5.7 m/s against a villager's 2.7); `stalk` stays out; `lunge` and `claw` use the prey as they use you.
+- **Measured** (`krampus_siege.gd`, the real scene): the inn's door (`door_out`) is at east -11.7, north 34.4; the market ring walkers' distance to it
+  runs 4-24 m (Korbinian 5-23, Hans 4-24, Lena 4-23), Josef stands 15.2 m off. A villager is caught if the stalker is more than about
+  `F/(5.7-2.7)` short of reaching them first, i.e. `FEAR_SIGHT` 15 m catches whoever is more than about 16 m from the door; the stalkers
+  begin to hunt them from 60 m, so a person on the far side of the ring is lost and one near the door is saved. In four runs with
+  you standing in the square, all four were saved by a few seconds each time (the stalkers clawed at the door as the last went in);
+  an earlier run with the probe blocking the doorway lost one and reset the siege through the key villager.
+- **Played** (1280x720, eye 1.6 m, GTX 960, no other Godot): the siege won by shooting in 146 s (all 8 dead, `siege_won`, rescue all, regard +1,
+  the mayor's thanks); the worst case, all 8 stalkers released at once (`flood`) with 18 villagers live: 95 fps on foot in the square, 106 from
+  the ship (gpu 8.4 ms, cpu 2.1-2.6 ms). Floor 80: held.
+- **Choices to know about.** (1) Stalkers never enter the inn. (2) Kindl's deer and the stalkers' fear never faded (a site's `fill` eased
+  `ctx.needs` before the brain had set it); fixed in `KindlDeerSite.fill`, so deer now also calm down. (3) The probe's `flood` mode releases
+  the waves together; the game's cap is 4 awake at once. (4) The siege ends at `siege_won`; beats 4-6 are not here. (5) The mayor's line while the
+  siege is on no longer says some are still out (it is true only sometimes).

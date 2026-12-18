@@ -810,6 +810,22 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
     the hunt (on foot: roar, stalk at 6 m/s, ring-in, lunge, claw at 18 hp a claw) 132-176 fps. Two clawing take about 30 hp a
     second: expect to tune. Quiet machine, 2026-12-18: 176 prowling, 140 in the hunt. `krampus_play.gd herd=2` picks the pack that hunts
     (the default pick, a 3-stalker pack in dense forest, walks off unseen).
+- **Stage 2, the siege (2026-12-18; `test_krampus_state.gd`, `test_krampus_siege.gd`, `test_krampus_siege_mind.gd`, `test_krampus_siege_scene.gd`,
+  `test_kerzental_mission.gd`; probe `test/probes/krampus_siege.gd`):**
+  - **State:** `KerzentalState.mission` stages `bell_returned` -> `siege` -> `siege_won` (`return_bell`, `begin_siege`, `reset_siege`, `end_siege(saved,
+    lost)`, `rescue()` all/most/some/none, regard +1 if nobody lost); `KrampusState` (saved part `krampus`: `siege` NONE/ACTIVE/DONE, `wave`,
+    `attempt`, `outside`/`saved`/`lost` as `Array[StringName]`; `begin`, `release_wave`, `reach(id)`, `fall(id)`, `finish`, `reset`).
+  - **Trigger:** `KrampusSiege` registers a `SleepEvents` provider (`carry` true): offers `&"siege"` only when the mission is `bell_returned`, no siege is
+    on and you lie in the village; the time is always dark (sun under `NIGHT_BELOW` -8 deg by `KrampusSiege.sun_at`), so the sleep carries on to night
+    (`Sleeper.CARRY_MAX` 1.5 days). `flight_test._on_woke_from_sleep` begins it; `kerzental_folk.reset` (key death) resets it.
+  - **Waves:** `KrampusSiegeSource.WAVES` 3, 3, 2; the next goes when at most `LEFT_ALIVE` 1 of those let go is alive; records 90 m (`OUT_ALONG`) up the
+    track, `SPREAD` 5 m; ids `krampus:siege:<attempt>:<wave>:<n>`, site `kindl_krampus_siege` (`KrampusSiegeSite`, Kerzental's own node: the same frame).
+  - **Minds:** `siege_march` 0.5 (run to the inn's door, `NEAR` 30 m, stand `STAND` 3.5 m); with `ctx.extra.prey` (an outsider within `PREY_RANGE` 60 m) `ring_in`
+    0.7 runs straight at them, `stalk` is 0, `lunge`/`claw` use `KrampusHunt.quarry`. Bites: `NpcSite.bite_prey` and `Npc.bite` (nearest of you and it).
+  - **The outsiders:** `Korbinian, Hans, Lena, Josef`; `attack` false and `frightened` false until a stalker is within `KerzentalSite.FEAR_SIGHT` 15 m, then afraid
+    `AFRAID_FOR` 10 s; in the inn `run.reach`; the inn's door `door_out` at (-11.7, 34.4), the ring walkers 4-24 m off, Josef 15.2 m.
+  - **Played:** won in 146 s by shooting (`fight`); 8 stalkers + 18 villagers at once (`flood`): 95 fps on foot (gpu 8.4, cpu 2.6 ms).
+
 
 ## Worlds (desert world phases 0–3; `docs/superpowers/specs/2026-11-03-desert-world-design.md` §5–§8)
 

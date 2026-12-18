@@ -7,12 +7,12 @@ extends GutTest
 ## A town for the tests: its people and door as given, no scene.
 class FakeTown extends KerzentalSite:
 	var out: Array[Npc] = []
-	var folk: Array[Npc] = []
 	var door := Vector3.INF
+	var inside := false
 	func outsiders() -> Array[Npc]:
 		return out
-	func people() -> Array[Npc]:
-		return folk
+	func in_inn(_p: Vector2) -> bool:
+		return inside
 	func door_point() -> Vector3:
 		return door
 
@@ -49,13 +49,18 @@ func test_with_nobody_to_hunt_it_marches_to_the_door_and_stands_there():
 func siege_walk() -> float:
 	return NpcBehaviours.make(&"siege_march").WALK
 
-func test_it_gives_way_to_what_it_can_hunt():
+func test_it_gives_way_to_what_it_can_hunt_and_runs_it_down():
 	var march := NpcBehaviours.make(&"siege_march")
+	var ring := NpcBehaviours.make(&"ring_in")
 	var stalk := NpcBehaviours.make(&"stalk")
 	var c := _ctx(Vector3(50.0, 0.0, 0.0))
 	c.extra[&"march_to"] = Vector3.ZERO
 	c.extra[&"prey"] = Vector3(0.0, 0.0, 20.0)
-	assert_gt(stalk.score(c), march.score(c), "a villager out in the street is stalk's, not the march's")
+	assert_gt(ring.score(c), march.score(c), "a villager out in the street is hunted, not marched past, from any distance")
+	assert_eq(stalk.score(c), 0.0, "and is not circled")
+	var i: Intent = ring.think(c)
+	assert_eq(i.move_to, Vector3(0.0, 0.0, 20.0), "it goes straight at them")
+	assert_almost_eq(i.speed, KrampusHunt.RUN, 0.001, "at a run")
 
 func test_prey_is_the_target_before_you_and_has_no_nerve_to_wait_for():
 	var c := _ctx()
@@ -122,7 +127,7 @@ func test_a_stalker_bites_the_nearest_villager_in_reach():
 	var town := _town()
 	var near := _person("hans", Vector3(2.0, 0.0, 0.0))
 	var far := _person("lena", Vector3(10.0, 0.0, 0.0))
-	town.folk = [far, near] as Array[Npc]
+	town.out = [far, near] as Array[Npc]
 	var node := Node3D.new()
 	add_child_autofree(node)
 	var terrain := WorldTerrain.new(SystemRecipe.from_seed(1337).body(&"p3.m1").recipe)
@@ -168,3 +173,15 @@ func test_a_death_outside_is_counted_by_the_siege():
 	assert_eq(town.run.lost, [&"kerzental:hans"] as Array[StringName])
 	town.died(_person("rosa", Vector3.ZERO))
 	assert_eq(town.run.lost.size(), 1, "a death inside is not the siege's to count")
+
+func test_a_person_who_gets_into_the_inn_is_saved_even_with_a_stalker_at_the_door():
+	var town := _town()
+	town.run = KrampusState.new()
+	town.run.begin([&"kerzental:hans"] as Array[StringName])
+	town.attack = true
+	town.threats = func() -> Array: return [Vector3(2.0, 0.0, 0.0)]
+	town.inside = true
+	var c := _ctx(Vector3.ZERO, 20.0)
+	town.fill(c, _person("hans", Vector3.ZERO))
+	assert_true(town.run.saved.has(&"kerzental:hans"), "in the inn: saved, however near the stalker")
+	assert_true(c.extra[&"attack"], "and they hide with everyone else")

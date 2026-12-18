@@ -13,7 +13,7 @@ func _init() -> void:
 
 func score(ctx: NpcContext) -> float:
 	var t: Variant = target(ctx)
-	if t == null or ctx.need(&"fear") >= AFRAID:
+	if t == null or ctx.need(&"fear") >= AFRAID or ctx.extra.has(&"prey"):
 		return 0.0
 	var d := flat_distance(ctx.position, t)
 	if d <= CLAW_RANGE + 3.0:

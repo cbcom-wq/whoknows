@@ -13,6 +13,8 @@ func score(ctx: NpcContext) -> float:
 	if t == null or ctx.need(&"fear") >= AFRAID:
 		return 0.0
 	var d := flat_distance(ctx.position, t)
+	if ctx.extra.has(&"prey"):
+		return 0.7
 	if d > RING_RANGE or hunt_for(ctx) < nerve(ctx):
 		return 0.0
 	return 0.7
@@ -21,6 +23,9 @@ func think(ctx: NpcContext) -> Intent:
 	var t: Variant = target(ctx)
 	if t == null or not ctx.extra.has(&"ring_spot"):
 		return Intent.idle()
+	if ctx.extra.has(&"prey"):
+		# a villager running for the inn is not circled: it is run down
+		return Intent.go(t, RUN, &"ring").facing(t)
 	var size := maxi(int(ctx.extra.get(&"pack_size", 1)), 1)
 	var slot := int(ctx.extra.get(&"pack_slot", 0))
 	# the first slot comes from the way the pack already stands; the rest are spaced round

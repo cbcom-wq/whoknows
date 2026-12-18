@@ -402,11 +402,11 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	var out := is_outside(npc.record.id)
 	if out:
 		# caught outside: they carry on with their evening until they see a stalker, then run, and stay afraid a while
-		if stalker_near(here):
-			_afraid_until[npc.record.id] = ctx.time + AFRAID_FOR
-		elif in_inn(here):
+		if in_inn(here):
 			run.reach(npc.record.id)
 			out = false
+		elif stalker_near(here):
+			_afraid_until[npc.record.id] = ctx.time + AFRAID_FOR
 	ctx.extra[&"attack"] = attack and not out
 	ctx.extra[&"frightened"] = frightened(here, ctx.time) or (state != null and state.hostile and you_in_town()) \
 		or (out and ctx.time < float(_afraid_until.get(npc.record.id, -INF)))

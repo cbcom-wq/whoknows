@@ -188,6 +188,9 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	ctx.extra[&"wander_spot"] = wander_spot
 	ctx.extra[&"flee_spot"] = flee_spot
 	ctx.extra[&"open"] = open
+	# the brain hands its needs to the context only in its own think, after this fill: easing needs them now
+	if npc.brain != null:
+		ctx.needs = npc.brain.needs
 	ctx.ease(&"fear", CALMING)
 	ctx.mates.clear()
 	var inverse := frame().affine_inverse()

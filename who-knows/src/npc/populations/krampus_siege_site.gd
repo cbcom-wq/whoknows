@@ -35,15 +35,14 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	if door != Vector3.INF:
 		ctx.extra[&"march_to"] = inverse * door
 
-## The nearest living villager in reach of `middle` (to their feet), or null.
+## The nearest villager still outside in reach of `middle` (to their feet), or null.
 func bite_prey(_npc: Npc, middle: Vector3, reach: float) -> Npc:
 	if town == null:
 		return null
 	var best: Npc = null
 	var best_d := reach
-	for p: Npc in town.people():
-		if p.is_dead():
-			continue
+	# only those still outside: whoever has reached the inn is safe in it, and the stalkers do not go in
+	for p: Npc in town.outsiders():
 		var d := middle.distance_to(p.global_position)
 		if d <= best_d:
 			best_d = d
