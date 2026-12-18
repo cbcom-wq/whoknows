@@ -1,6 +1,6 @@
 # The Krampus of Kindl (design 4 of the Christmas Moon brief)
 
-**Status:** designed 2026-12-17, **awaiting the owner's approval of this doc**. The owner settled the
+**Status:** designed 2026-12-17; **approved by the owner 2026-12-17**. Not yet built beyond the look and motion spike (§15). The owner settled the
 decisions marked *Owner* (the questions of §3, the concept look B, the bulkier build, the forest
 setting, the motion), and said "keep" to the look and the motion. Everything marked *My call* is
 mine, made under *the owner decides what they are; I decide how they are made*.
