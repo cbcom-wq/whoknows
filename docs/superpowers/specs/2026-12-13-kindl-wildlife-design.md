@@ -30,8 +30,8 @@ OpenGameArt, "Old Deer Male" (a stag) and "Deer Female" (a doe) by CDmir, **CC0*
 
 `DeerLook` (like `WadeeLook`) plays them at the body's pace: walk over 0.15 m/s, gallop over 3.2 m/s,
 `speed_scale` from the body's speed so the feet do not slide; shadows within 40 m, full-rate animation within
-50 m, 12 Hz beyond. **Colours:** `DeerPalette` constants only, until the owner approves them from renders
-(CLAUDE.md: a world style changes only with the owner's approval); the sheet records them.
+50 m, 12 Hz beyond. **Colours:** `DeerPalette` constants only (CLAUDE.md: a world style changes only with the owner's approval).
+**The owner approved them as rendered on 2026-12-14**; the sheet records the approval.
 
 ## 3. The deer (decided by the builder, in a line each)
 
@@ -126,4 +126,4 @@ does not return at once, and it is back after `REGROW` (the clock moved on by 60
   may pass through a trunk. `neighbours`/`open` could ask the physics for a shape query later.
 - Deer do not eat or sleep with the day; no fawns; no hunting by anything but you.
 - Picks of edelweiss are not saved (4).
-- The look's colours are placeholders in `DeerPalette` until approved.
+- The look's colours in `DeerPalette` were approved by the owner as rendered (2026-12-14); no longer placeholders.
