@@ -96,6 +96,10 @@ From Kindl's landing at deep night (the apparent sun 35° under, the true sun 33
 - `advance(world, seconds)` is the one way time jumps (sleep uses it).
 - **Saved:** one number per clock world in `SaveGame`; missing means 0.
 
+> **Amended 2026-12-17 (the owner, after playing it):** the crossfade below showed two suns on the climb, and the
+> other planets sat round a sun that was not the one lighting you. §2a replaces the second light, the second disc
+> and the band of §3; the rest of §2 stands.
+
 ### 2. The apparent sun (rebuilt from the spike's `SunClock`)
 
 One class owns all of it: `apparent_star(system, focus)` (the true star's point, or, inside a clock world's well, the
@@ -113,7 +117,26 @@ colour and mask, energy `full * true_share`. The **apparent disc** is a copy of 
 direction (`BodyProxy.placement`), faded by `true_share`; the true star's mesh fades in as it. WADIS stays **fixed in
 Kindl's sky** (tidal lock); its phase cycles as the sun goes round.
 
-### 3. The handoff band
+### 2a. One sun that merges (replaces the crossfade, 2026-12-17)
+
+- **One sun, always.** No second light and no crossfade: the main light, the one disc and its halo are the
+  apparent sun everywhere near a clock world.
+- **The merge.** The clock's angle is unwound as you leave: the apparent sun is turned by
+  `angle * (1 - merge)`, where `merge` is a smoothstep of your height over the world's sphere from `MERGE_FROM`
+  (the air's top, about 1.07 km on Kindl) to `MERGE_TO` (60 km). At 60 km the apparent sun sits on the true star,
+  and from there the sky is today's. Smoothstep's flat start keeps the ground exact (a summit over the air's top
+  sees a turn short by thousandths of a degree). The worst case, a full night-to-day swing, crosses the sky at about
+  0.55°/s at cruise (120 m/s).
+- **The merge reach.** A clock world's sun is apparent wherever its sphere is within `MERGE_TO`, inside its well or
+  not. A test holds it clear of every other world's well (Kindl's ends about 113 km from WADIS's centre; WADIS's
+  well is 55 km).
+- **Far bodies hidden.** While `merge` is under `FAR_FROM` (0.9) only the clock world and its planet are drawn of the
+  system's bodies: the star's own mesh, the other planets and moons, and the belts are hidden. They fade back in from
+  `FAR_FROM` to 1, when the apparent sun is within a tenth of its first turn of the true star, so they come back in
+  place. Ships, rocks and anything made stay. The HUD's navigation markers stay (my call: they are information).
+- Seen from far off, the clock world's lit side sweeps round as the merge ends: it reads as a phase change.
+
+### 3. The handoff band (replaced by §2a)
 
 From **0.1 to 2.2 of the world's air top** (about 107 m to 2.35 km on Kindl), smoothstep. A test asserts it ends
 inside the well (`well_radius` minus the ground radius) for every clock world. *(My call: the numbers are the
