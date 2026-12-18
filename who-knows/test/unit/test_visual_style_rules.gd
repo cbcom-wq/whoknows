@@ -123,6 +123,10 @@ const PAINTING_FILES := [
 	"res://src/ui/hurt_edge.gd",
 	"res://src/ui/hull_panel.gd",
 	"res://src/ui/lost_screen.gd",
+	"res://tools/space_sky/paint_space_sky.gd",
+	# Not its .gdshader: this test reads GDScript colours only, and the painter's
+	# shader holds numeric vectors that are not colours (noise offsets, directions).
+	# Its colours come in as uniforms from SpacePalette (paint_space_sky.gd).
 ]
 
 ## The reusable asset library and what it builds with. Ships are generated
@@ -200,6 +204,7 @@ func test_the_interior_shader_budget_is_three():
 ## guide, §8). A world's shader is named in its sheet, with the owner's approval.
 const WORLD_SHADERS := {
 	"ground_ease.gdshader": "docs/design/visual-style.md",
+	"space_sky.gdshader": "docs/design/visual-style.md",
 }
 
 ## File names of every .gdshader under dir, its subfolders included.

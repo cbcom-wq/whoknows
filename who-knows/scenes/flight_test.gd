@@ -652,10 +652,14 @@ func _set_interior_mood() -> void:
 	cam.environment = INTERIOR_ENVIRONMENT
 
 ## The world environment is the outside's (the chase view and the canopy
-## feed): dark until a light reaches it, and lights bloom.
+## feed): dark until a light reaches it, and lights bloom. Its sky is
+## SpaceSky's, the sky beyond in it, whose light reaches the shade (space sky
+## spec §5.2); AirMood takes both from here.
 func _set_outside_mood() -> void:
 	var env: Environment = $WorldEnvironment.environment
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.sky.sky_material = SpaceSky.material()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_color = SpacePalette.AMBIENT
 	env.ambient_light_energy = OUTSIDE_AMBIENT_ENERGY
 	env.glow_enabled = true
