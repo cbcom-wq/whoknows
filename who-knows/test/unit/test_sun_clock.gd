@@ -86,13 +86,36 @@ func test_the_merge_runs_from_the_air_top_to_merge_to():
 func test_the_turn_unwinds_with_the_merge():
 	SunClock.set_angle(KINDL, deg_to_rad(68.0))
 	var true_off := _recipe.star.point.minus(_kindl.point)
-	for h in [0.0, 10000.0, 30000.0, 50000.0]:
-		var at: UniversePoint = _over_kindl(h)
-		var off := SunClock.apparent_star(_recipe, at).minus(_kindl.point)
-		assert_almost_eq(rad_to_deg(off.angle_to(true_off)), 68.0 * (1.0 - SunClock.merge(_recipe, at)), 0.01,
-			"at %d m turned by the angle times what is left of the merge" % h)
+	var off_at := func(h: float) -> float:
+		return rad_to_deg(SunClock.apparent_star(_recipe, _over_kindl(h)).minus(_kindl.point).angle_to(true_off))
+	assert_almost_eq(off_at.call(0.0), 68.0, 0.01, "on the ground the whole turn")
+	var last := 68.0
+	for i in 61:
+		var off: float = off_at.call(SunClock.MERGE_TO * i / 60.0)
+		assert_lte(off, last + 1e-3, "the sun only closes on the true star as you climb")
+		last = off
 	assert_true(SunClock.apparent_star(_recipe, _over_kindl(SunClock.MERGE_TO + 10.0)).is_equal_approx(_recipe.star.point),
 		"at MERGE_TO the apparent sun is the true star")
+
+## The review's I1: the clock's angle wraps from TAU to 0 once a day; the sun must not jump there at any height.
+func test_the_sun_does_not_jump_when_the_clock_wraps():
+	var true_off := _recipe.star.point.minus(_kindl.point)
+	for h in [0.0, 2000.0, 10000.0, 20000.0, 30000.0, 45000.0]:
+		SunClock.set_angle(KINDL, TAU - 0.0005)
+		var before := SunClock.apparent_star(_recipe, _over_kindl(h)).minus(_kindl.point)
+		SunClock.set_angle(KINDL, 0.0005)
+		var after := SunClock.apparent_star(_recipe, _over_kindl(h)).minus(_kindl.point)
+		assert_lt(rad_to_deg(before.angle_to(after)), 1.0, "at %d m the sun stays put across the wrap" % h)
+		assert_lt(rad_to_deg(before.angle_to(true_off)), 1.0, "and a turn of almost a whole day is almost the true star")
+
+## A turn past half a day closes the short way: never further off the true star than the turn's own angle on the ground.
+func test_a_late_turn_closes_the_short_way():
+	SunClock.set_angle(KINDL, deg_to_rad(340.0))
+	var true_off := _recipe.star.point.minus(_kindl.point)
+	for i in 61:
+		var at := _over_kindl(SunClock.MERGE_TO * i / 60.0)
+		var off := rad_to_deg(SunClock.apparent_star(_recipe, at).minus(_kindl.point).angle_to(true_off))
+		assert_lte(off, 20.0 + 1e-3, "a 340 degree turn is 20 degrees off on the ground and never more")
 
 func test_the_clock_world_reaches_past_its_well():
 	SunClock.set_angle(KINDL, deg_to_rad(68.0))

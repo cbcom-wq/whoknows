@@ -4,8 +4,8 @@ extends RefCounted
 ## The apparent sun (docs/superpowers/specs/2026-12-13-day-night-design.md §2, §2a).
 ##
 ## A world with a clock has an apparent sun: the true star's direction turned about the world's
-## axis by the clock's angle. There is only ever one sun. As you leave, the turn unwinds: it is
-## `angle * (1 - merge)`, `merge` a smoothstep of your height over the world's sphere from its air's
+## axis by the clock's angle. There is only ever one sun. As you leave, the turn closes on the true
+## star (`turned_dir`: its axis tilts toward the star), `merge` being a smoothstep of your height over the world's sphere from its air's
 ## top to MERGE_TO, so far out the apparent sun sits on the true star and the sky is today's. While
 ## the merge is under FAR_FROM the system's other bodies are hidden (they would sit round a sun that
 ## is not there), and they fade back in by its end (`far_fade`). Nothing on or under the ground
@@ -63,20 +63,28 @@ static func axis(system: SystemRecipe, body: SystemBody) -> Vector3:
 	var to_star := system.star.point.minus(body.point).normalized()
 	return to_planet.cross(to_star).normalized()
 
-## The star's direction from `body`'s centre, turned by its clock (times `share` of it: what is left
-## of the turn as the merge unwinds it).
-static func turned_dir(system: SystemRecipe, body: SystemBody, share := 1.0) -> Vector3:
+## The star's direction from `body`'s centre, turned by its clock. `merge` (0 to 1) closes the turn on
+## the true star: the turn keeps its whole angle but its axis tilts from Kindl's toward the star's own
+## direction (at 1 a turn about the star's direction leaves it where it is). A whole turn about any axis is
+## none, so the sun never jumps when the clock wraps from TAU to 0, and it closes the short way: never
+## further off than on the ground (the final review's I1).
+static func turned_dir(system: SystemRecipe, body: SystemBody, merge := 0.0) -> Vector3:
 	var to_star := system.star.point.minus(body.point).normalized()
-	return to_star.rotated(axis(system, body), float(angles.get(body.id, 0.0)) * share)
+	var angle := float(angles.get(body.id, 0.0))
+	if merge >= 1.0 or angle == 0.0:
+		return to_star
+	var r := (1.0 - clampf(merge, 0.0, 1.0)) * PI * 0.5
+	var tilted := (to_star * cos(r) + axis(system, body) * sin(r)).normalized()
+	return to_star.rotated(tilted, angle)
 
 ## Where the star is, for whoever asks what the sun is doing here: the true point, or, near a
-## clock world, the same distance away in the turned direction, unwound by the merge.
+## clock world, the same distance away in the turned direction, closed on the true star by the merge.
 static func apparent_star(system: SystemRecipe, focus: UniversePoint) -> UniversePoint:
 	var b := clock_world(system, focus)
 	if b == null:
 		return system.star.point
-	var left := 1.0 - merge(system, focus)
-	if left <= 0.0:
+	var m := merge(system, focus)
+	if m >= 1.0:
 		return system.star.point
 	var distance := system.star.point.minus(b.point).length()
-	return b.point.plus(turned_dir(system, b, left) * distance)
+	return b.point.plus(turned_dir(system, b, m) * distance)

@@ -103,7 +103,7 @@ func _at_height(land: Vector3, way: Vector3, height: float, system: SystemRecipe
 	var star := _to_star()
 	var focus := _universe.to_universe(_universe.focus.global_position)
 	var merge := SunClock.merge(system, focus)
-	var apparent := SunClock.turned_dir(system, _kindl, 1.0 - merge)
+	var apparent := SunClock.turned_dir(system, _kindl, merge)
 	var shown := 0
 	for p in _stars.proxies:
 		if p.visible and p.body.kind != SystemBody.Kind.STAR and p.body.id != KINDL_ID and p.body.id != &"p3":
