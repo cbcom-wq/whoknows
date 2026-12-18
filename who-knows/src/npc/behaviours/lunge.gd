@@ -20,9 +20,10 @@ func _init() -> void:
 	min_time = CROUCH + SPRING
 
 func score(ctx: NpcContext) -> float:
-	if ctx.player == null or ctx.need(&"fear") >= AFRAID or ctx.time - _last < AGAIN:
+	var q: Variant = quarry(ctx)
+	if q == null or ctx.need(&"fear") >= AFRAID or ctx.time - _last < AGAIN:
 		return 0.0
-	var d := flat_distance(ctx.position, ctx.player)
+	var d := flat_distance(ctx.position, q)
 	if d > LUNGE_FROM or d < LUNGE_MIN or hunt_for(ctx) < 1.5:
 		return 0.0
 	return SCORE

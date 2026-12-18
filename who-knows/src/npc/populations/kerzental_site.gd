@@ -26,6 +26,11 @@ const SPOT_GRID := 0.75
 const SPOT_CLEAR := 0.5
 const DOOR_IN := 0.9
 const DOOR_OUT := 1.6
+## A person caught outside sees a stalker this near, m, and runs for the inn; once they have they stay afraid this long, s.
+## A stalker runs at 5.7 m/s and they at 2.7, so one seen at this range catches whoever is more than about this far
+## from the door (the market's ring is 6 to 25 m from it).
+const FEAR_SIGHT := 15.0
+const AFRAID_FOR := 10.0
 
 var node: Node3D
 var layout: Dictionary
@@ -41,6 +46,10 @@ var attack := false
 ## and wake, as when you die); set by the source.
 var state: KerzentalState
 var reset: Callable
+## The siege's run (KrampusState): who is caught outside, and where the stalkers are now, as engine positions
+## (a Callable `-> Array`, the scene's).
+var run: KrampusState
+var threats: Callable
 ## Shows what they say (the scene's panel): Callable(npc, person, said); and what of you the lines read.
 var on_talk: Callable
 var you: Callable
@@ -55,6 +64,7 @@ var alarm_at := Vector2.ZERO
 var alarm_until := -INF
 
 var _heights := {}  # Vector2i -> Vector3
+var _afraid_until := {}  # record id -> director time
 var _streets: Array = []
 var _inn := {}
 
@@ -188,6 +198,48 @@ func inn_spot(n: int) -> Vector2:
 	var spots: Array = inn()["spots"]
 	return spots[(n * 7) % spots.size()] if not spots.is_empty() else inn()["door_in"]
 
+## The live people of the town as bodies.
+func people() -> Array[Npc]:
+	var out: Array[Npc] = []
+	if director == null:
+		return out
+	for n: Variant in director.live_npcs():
+		var npc := n as Npc
+		if npc != null and npc.site == self:
+			out.append(npc)
+	return out
+
+## Whether the siege has `id` caught outside now.
+func is_outside(id: StringName) -> bool:
+	return run != null and run.is_out(id)
+
+## The people the siege has caught outside, who are awake and alive.
+func outsiders() -> Array[Npc]:
+	var out: Array[Npc] = []
+	if run == null or not run.active():
+		return out
+	for p in people():
+		if not p.is_dead() and run.is_out(p.record.id):
+			out.append(p)
+	return out
+
+## Where the stalkers press the town: just outside the inn's door, as an engine position; Vector3.INF before the inn is built.
+func door_point() -> Vector3:
+	var inn := inn()
+	if inn.is_empty():
+		return Vector3.INF
+	return frame() * ground(inn["door_out"] as Vector2)
+
+## Whether a stalker is within FEAR_SIGHT of `p` [east, north].
+func stalker_near(p: Vector2) -> bool:
+	if not threats.is_valid():
+		return false
+	var inverse := frame().affine_inverse()
+	for at: Vector3 in threats.call():
+		if flat(inverse * at).distance_to(p) <= FEAR_SIGHT:
+			return true
+	return false
+
 ## A scare at `at` [east, north], now.
 func scare(at: Vector2) -> void:
 	alarm_at = at
@@ -213,6 +265,8 @@ func wounded(npc: Npc, hit: Hit, _taken: float) -> void:
 ## A villager died: a key one is a lost village, and anyone you hurt is on your head. Either way you
 ## black out and wake, as if you had died yourself (Q4, Q5); children cannot be killed (their species' health).
 func died(npc: Npc) -> void:
+	if run != null:
+		run.fall(npc.record.id)
 	var n := KerzentalCast.index_of(npc.record.id)
 	var key: bool = n >= 0 and (KerzentalCast.PEOPLE[n] as Dictionary).get("role", &"") == &"key"
 	if (key or _hurt_by_you.has(npc.record.id)) and reset.is_valid():
@@ -323,7 +377,7 @@ func start_pose(record: NpcRecord, _time: float) -> Transform3D:
 	var heading := Vector2(0.0, 1.0)
 	if n >= 0:
 		var who := KerzentalCast.PEOPLE[n] as Dictionary
-		if attack and not inn().is_empty():
+		if attack and not inn().is_empty() and not is_outside(record.id):
 			var door_at: Vector2 = inn()["door_out"]
 			p = inn_spot(n)
 			heading = (door_at - p).normalized()
@@ -344,5 +398,15 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 	ctx.extra[&"person"] = person(npc.record)
 	ctx.extra[&"index"] = KerzentalCast.index_of(npc.record.id)
 	ctx.extra[&"talking"] = talking != &"" and talking == npc.record.id
-	ctx.extra[&"attack"] = attack
-	ctx.extra[&"frightened"] = frightened(flat(ctx.position), ctx.time) or (state != null and state.hostile and you_in_town())
+	var here := flat(ctx.position)
+	var out := is_outside(npc.record.id)
+	if out:
+		# caught outside: they carry on with their evening until they see a stalker, then run, and stay afraid a while
+		if stalker_near(here):
+			_afraid_until[npc.record.id] = ctx.time + AFRAID_FOR
+		elif in_inn(here):
+			run.reach(npc.record.id)
+			out = false
+	ctx.extra[&"attack"] = attack and not out
+	ctx.extra[&"frightened"] = frightened(here, ctx.time) or (state != null and state.hostile and you_in_town()) \
+		or (out and ctx.time < float(_afraid_until.get(npc.record.id, -INF)))

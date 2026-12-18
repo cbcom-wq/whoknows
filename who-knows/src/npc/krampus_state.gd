@@ -11,8 +11,10 @@ signal changed
 enum Siege { NONE, ACTIVE, DONE }
 
 var siege: Siege = Siege.NONE
-## How many waves have been let loose (0 to 3).
+## How many waves have been let loose (0 to 3), and how many sieges have begun (a lost one is tried again, and its
+## stalkers are other records than the first try's dead).
 var wave := 0
+var attempt := 0
 ## Record ids of the people caught outside who are still out, and of those who reached the inn, and who died.
 var outside: Array[StringName] = []
 var saved: Array[StringName] = []
@@ -23,6 +25,7 @@ func begin(caught: Array[StringName]) -> bool:
 	if siege != Siege.NONE:
 		return false
 	siege = Siege.ACTIVE
+	attempt += 1
 	wave = 0
 	outside = caught.duplicate()
 	saved.clear()
@@ -63,10 +66,12 @@ func fall(id: StringName) -> bool:
 func is_out(id: StringName) -> bool:
 	return siege == Siege.ACTIVE and outside.has(id)
 
-## The siege is over: its last wave dead.
+## The siege is over: its last wave dead. Anyone still out was not caught, and is saved.
 func finish() -> void:
 	if siege == Siege.ACTIVE:
 		siege = Siege.DONE
+		saved.append_array(outside)
+		outside.clear()
 		changed.emit()
 
 ## The siege lost: back to the start, nothing out, so it can begin again.
@@ -81,12 +86,13 @@ func reset() -> void:
 	changed.emit()
 
 func to_dict() -> Dictionary:
-	return {"siege": int(siege), "wave": wave, "outside": _names(outside), "saved": _names(saved), "lost": _names(lost)}
+	return {"siege": int(siege), "wave": wave, "attempt": attempt, "outside": _names(outside), "saved": _names(saved), "lost": _names(lost)}
 
 static func from_dict(d: Dictionary) -> KrampusState:
 	var s := KrampusState.new()
 	s.siege = clampi(int(d.get("siege", 0)), 0, int(Siege.DONE)) as Siege
 	s.wave = clampi(int(d.get("wave", 0)), 0, 3)
+	s.attempt = int(d.get("attempt", 0))
 	for id: String in d.get("outside", []):
 		s.outside.append(StringName(id))
 	for id: String in d.get("saved", []):

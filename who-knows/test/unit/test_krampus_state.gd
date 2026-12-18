@@ -76,3 +76,19 @@ func test_an_old_save_with_no_part_is_no_siege():
 	var s := KrampusState.from_dict({})
 	assert_eq(s.siege, KrampusState.Siege.NONE)
 	assert_false(s.active())
+
+func test_finishing_saves_whoever_is_still_out():
+	var s := _begun()
+	s.fall(A)
+	s.finish()
+	assert_eq(s.saved, [B, C] as Array[StringName], "alive when the last stalker fell")
+	assert_eq(s.lost, [A] as Array[StringName])
+	assert_true(s.outside.is_empty())
+
+func test_each_try_is_numbered_so_the_dead_of_one_do_not_block_the_next():
+	var s := _begun()
+	assert_eq(s.attempt, 1)
+	s.reset()
+	s.begin([A] as Array[StringName])
+	assert_eq(s.attempt, 2)
+	assert_eq(KrampusState.from_dict(s.to_dict()).attempt, 2)

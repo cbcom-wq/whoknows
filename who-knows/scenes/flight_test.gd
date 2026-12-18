@@ -118,6 +118,7 @@ var kerzental_folk: KerzentalSource
 var deer_herds: KindlDeerSource
 ## Kindl's Krampus packs, prowling every forest away from the village (the Krampus design §6).
 var krampus_packs: KrampusSource
+var krampus_siege_source: KrampusSiegeSource
 ## Kindl's edelweiss: patches near the summits that grow again once picked (EdelweissField).
 var edelweiss: EdelweissField
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
@@ -1119,6 +1120,13 @@ func _wire_npcs() -> void:
 	kerzental_folk.state = kerzental_state
 	kerzental_folk.you = _you_to_wadoo
 	kerzental_folk.on_give = _give_held
+	kerzental_folk.run = krampus_state
+	kerzental_folk.threats = func() -> Array:
+		var out := []
+		if krampus_siege_source != null:
+			for n in krampus_siege_source.live():
+				out.append(n.global_position)
+		return out
 	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
 	# killing one of them, or losing a key one, costs what dying does: you black out and wake
 	kerzental_folk.reset = func() -> void:
@@ -1134,7 +1142,10 @@ func _wire_npcs() -> void:
 	# the Krampus: packs in every forest away from the village; a dead stalker leaves its belt bell
 	krampus_packs = KrampusSource.new(places)
 	krampus_packs.drop = _drop
-	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds, krampus_packs]
+	krampus_siege_source = KrampusSiegeSource.new(places, kerzental_state, krampus_state)
+	krampus_siege_source.drop = _drop
+	krampus_siege_source.town = func() -> KerzentalSite: return kerzental_folk.site
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds, krampus_packs, krampus_siege_source]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()

@@ -26,14 +26,25 @@ const CLAW_RANGE := 2.0
 const AFRAID := 0.6
 const CALM := 0.35
 
-## Whom it hunts: you if it sees you, else where its pack last did; null with nobody.
+## Whom it hunts: a villager caught outside (the siege site's `prey`), else you if it sees you, else where its pack last
+## saw one of them; null with nobody.
 static func target(ctx: NpcContext) -> Variant:
+	var prey: Variant = ctx.extra.get(&"prey", null)
+	if prey != null:
+		return prey
 	if ctx.player != null:
 		return ctx.player
 	return ctx.extra.get(&"pack_sees", null)
 
+## Who it can strike or spring at now: its prey, else you in sight; null with neither.
+static func quarry(ctx: NpcContext) -> Variant:
+	var prey: Variant = ctx.extra.get(&"prey", null)
+	return prey if prey != null else ctx.player
+
 ## How long it waits to see where the pack stands before closing, s: its own, 3 to 9.
 static func nerve(ctx: NpcContext) -> float:
+	if ctx.extra.has(&"prey"):
+		return 0.0
 	var seed := ctx.record.seed if ctx.record != null else 0
 	return 3.0 + 6.0 * float(seed % 1000) / 999.0
 

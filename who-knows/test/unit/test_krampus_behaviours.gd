@@ -218,6 +218,6 @@ func test_the_species_reads_back_as_authored():
 	assert_eq(s.sight_cone_deg, 140.0)
 	assert_eq(s.top_speed, 6.0)
 	assert_eq(s.needs, {&"fear": 0.0})
-	assert_eq(s.behaviours.size(), 7)
+	assert_eq(s.behaviours.size(), 8)
 	assert_eq(s.live_radius, 320.0)
 	assert_eq(s.fade, Vector2(280.0, 316.0))

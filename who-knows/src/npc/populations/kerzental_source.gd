@@ -20,6 +20,9 @@ var reset: Callable
 var on_talk: Callable
 var you: Callable
 var on_give: Callable
+## The siege's run and where its stalkers are (KerzentalSite.run, threats).
+var run: KrampusState
+var threats: Callable
 var _records: Array[NpcRecord] = []
 
 func _init(p_places: PlaceField) -> void:
@@ -45,6 +48,8 @@ func records(director: NpcDirector) -> Array:
 	site.on_talk = on_talk
 	site.you = you
 	site.on_give = on_give
+	site.run = run
+	site.threats = threats
 	if site.attack and site.inn().is_empty():
 		return out
 	if _records.is_empty():

@@ -17,9 +17,10 @@ func _init() -> void:
 	min_time = 0.6
 
 func score(ctx: NpcContext) -> float:
-	if ctx.player == null:
+	var q: Variant = quarry(ctx)
+	if q == null:
 		return 0.0
-	return SCORE if flat_distance(ctx.position, ctx.player) <= CLAW_RANGE else 0.0
+	return SCORE if flat_distance(ctx.position, q) <= CLAW_RANGE else 0.0
 
 func start(ctx: NpcContext) -> void:
 	super(ctx)
