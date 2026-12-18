@@ -41,7 +41,8 @@ the same rig without rework.
   reference image: tall, gaunt, hunched, matted black fur, long ram horns, amber eyes, clawed
   arms, hooved legs, a belt of bells).
 - A pack that hunts like a pack: prowling together, circling, one closing while the others wait.
-- A forest phase and a siege phase tied by one event (a pack killed) and the day and night cycle.
+- A forest phase and a siege phase tied by one event: you bring a Krampus bell back to the mayor and then sleep
+  in the inn bed (§7; the owner's decision, 2026-12-18).
 - A frame cost the game can carry: **eight stalkers in view plus the town at or over 80 fps**.
 
 **Non-goals (this design):** brutes, lurkers, ancients (planned in §10, built later); the Overseer
@@ -105,7 +106,7 @@ back, never flees for good).
 | `claw` | within 2.2 m, swipe (`bite` intent: 18 damage, push 4, reach 2.2) | **yes** |
 | `roar` | on first sight, calls the pack (stimulus `Stimulus.SOUND`, radius 120) | no |
 | `fall_back` | fear high: retreat to the pack's edge, stay watching | **yes** |
-| `siege_march` | siege phase: walk the route to Kerzental's gate, attack what they meet | no |
+| `siege_march` | siege phase: walk to Kerzental's gate and the inn door, attack what they meet | no |
 
 `stalk` and `ring_in` read the pack from `NpcDirector.herd_of(npc)`; none reads the world: the site
 (`KrampusSite`) tells the context where the target's last known place is and where the trees are.
@@ -138,20 +139,52 @@ across in the site's frame.
 
 ## 7. The siege
 
-- **The trigger** is one fact in a saved part, `KrampusState` (like `KerzentalState`): `packs_killed`
-  (a pack is killed when all of its records are in the ledger's dead), `siege` (`none`, `pending`,
-  `active`, `done`). The first pack killed sets `pending`; the day and night cycle's **next night**
-  starts `active` (a `DayNight.night_began` signal: the other session's name for it; this design
-  reads one signal and writes no clock).
-- **The waves:** 2-3 waves, 6-8 stalkers in all alive at once at most, from the forest edge nearest
-  the gate (`siege_march` along the track). The first sight of one within 60 m of the town calls
-  `KerzentalSite.scare(at)` (villagers within 40 m run to the inn for 30 s).
-- **Consequences** are Kerzental's (the village spec §8.3): the town's `KerzentalState` goes
-  *under attack*; a key villager killed forces a reset; throwaway villagers and tourists can die.
-  Stalkers stand down (`siege` `done`) when the last wave is dead; the town is restored by the
-  mission, not by this design.
-- **Director budget:** `max_live` 40 outside. Siege 8 + villagers 18 + tourists + the herds is in
-  budget; `test_npc_director` proves it.
+**The mission arc (the owner's, 2026-12-18).** The siege is beats 2-3 of six:
+1. People send you to the mayor, who begs for help. *(Kerzental's: built.)*
+2. Kill a Krampus in the forest, **return its bell to the mayor**; the village thinks it is over, relights, and asks you to
+   sleep at the inn. *(Stage 1 makes the bell; stage 2 takes it in.)*
+3. You sleep, **wake to the full siege**, fight it off and protect the villagers. *(Stage 2.)*
+4. Afterwards you find evidence that the Overseers control the Krampus, and of a lab nearby.
+5. The lab: a small clone garrison and a few Krampus; destroy their control devices.
+6. Report back; the village celebrates; the mayor's daughter takes you round it. *(4-6 are the owner's later designs.)*
+
+- **The trigger is a sleep, not a clock.** There is no `DayNight.night_began` and none is needed. The flight scene
+  registers one `SleepEvents` provider (day-night spec §4, "the Krampus's visit on Kindl"):
+  `func(world_id, from, to) -> Dictionary`. It answers `{"at": from + SIEGE_AT * (to - from), "what": &"siege", "data": {}}`
+  (`SIEGE_AT` 0.35) only when the world is Kindl, `KerzentalState.mission` is `bell_returned`, `KrampusState.siege` is `none`
+  and you are lying in a bed in Kerzental; otherwise `{}`. `Sleeper` then passes only the time up to `at` and heals in
+  proportion. The provider is a pure static (`KrampusSiege.provider(...)`) so it tests without a scene.
+- **The state.** The *mission's* stage is the village's, in `KerzentalState.mission` (already saved, already in `facts()`, so
+  lines read it): `""` -> `later`/`accepted` -> `bell_returned` -> `siege` -> `siege_won`, and the owner's later
+  designs add `evidence`, `lab`, `reported`... after it. Stages only move forward, except the reset below.
+  *The siege's own run* is `KrampusState` (a saved part `krampus`): `siege` (`none`, `active`, `done`), `wave`
+  (0-3) and the ids of the stalkers released. The earlier plan's `packs_killed` and `pending` are gone: a kill is
+  not the trigger, the bell in the mayor's hands is.
+- **The bell hand-in.** Rosa Hagn takes a `bell` from your hands as the other offerings are taken (`KerzentalSite.gift_of`,
+  `talk_prompt`), once you have met her. It forgives like an offering (a hostile village is won back), sets
+  `mission` `bell_returned` and **clears `attack`**, so the town relights and the people come out of the inn. Her next lines
+  ask you to sleep at the inn. Nobody else takes a bell.
+- **Sleeping.** `Bed.under_attack` already refuses a bed in Kerzental while `attack` is set (`flight_test`): before the
+  bell you cannot sleep there, after it you can, and during the siege you cannot again.
+- **Waking.** Nothing yet listens to `Sleeper.woke(event)`. `Avatar` re-emits it (`woke_from_sleep(event)`) and
+  the flight scene answers `what == &"siege"`: `KrampusState.siege = active`, `mission = siege`, `KerzentalState.set_attack(true)`
+  (the eighteen are made live in the inn, as that spec §5 says, and you wake among them), and the first wave is released.
+- **The waves.** 3 waves of 3, 3 and 2 (8 in all, never more than 8 alive). Records `krampus:siege:<wave>:<n>`
+  come from `KrampusSiegeSource` only while `siege` is `active`: wave 1 at once, 150 m out along the track from the
+  forest edge nearest the gate (so the first bells are heard about 25 s after you wake), the next when the wave before has at most
+  one alive. They are the stage-1 species on `KrampusSiegeSite` (a `KrampusSite`) with the gate and the villagers' places
+  in its extras; `siege_march` (score 0.5) walks to the gate and on to the inn door. Everything else is stage 1's: the pack's
+  shared sighting is fed from the villagers outside as well as from you, so `stalk`, `ring_in`, `lunge` and `claw` work on
+  them unchanged. The first one within 60 m of the town calls `KerzentalSite.scare(at)`, and again every 10 s while one is.
+- **Harm to the village.** `Npc.bite` reaches only the avatar today; it will take the nearest of you and a villager within
+  reach (`Hit.deliver` to the Npc; `KerzentalSite.wounded/died` already count a wound from another Npc and let an enemy
+  killing a throwaway cost you nothing). A key villager's death (by anyone) is the reset: you black out and wake at the ship,
+  and **the siege resets**: `siege` `none`, `mission` `bell_returned`, the wave records forgotten, so you may sleep again
+  (the bell is not needed twice).
+- **The end.** When wave 3's stalkers are all in the ledger's dead: `KrampusState.siege` `done`, `mission` `siege_won`,
+  `attack` cleared. What the mayor says next and beats 4-6 are the owner's later designs.
+- **Director budget:** `max_live` 40 outside. Siege 8 + villagers 18 + tourists + the herds is in budget; `test_npc_director`
+  proves it.
 
 ## 8. Harm and defence
 
@@ -195,12 +228,22 @@ is a new call, not a new model.
 1. **The stalker in the forest** (this branch + new): `KrampusSpecies` `.tres`, `KrampusPacks`,
    `KrampusSite`, `KrampusSource`, the behaviours `prowl`/`stalk`/`ring_in`/`lunge`/`claw`/`roar`/
    `fall_back`, `NpcLooks` entry `krampus`, bells by `Synth`, the drop, tests, frame probe.
-2. **The siege:** `KrampusState` (saved), `siege_march`, waves, the scare hook, the day-night signal.
+2. **The siege** (beats 2-3 of the mission, §7), in parts:
+   - **2a Mission stages and the bell hand-in:** the stages in `KerzentalState` (forward-only, `to_dict`), the mayor takes
+     `bell`, her lines for `bell_returned` and `siege_won`, `attack` cleared; tests.
+   - **2b `KrampusState`** (saved part `krampus`, as `KerzentalState` is saved) and the reset.
+   - **2c The provider and the waking:** `KrampusSiege.provider` (pure), registered in `flight_test`, `Avatar.woke_from_sleep`,
+     the `siege` answer; tests of the span, the stage guard and the sleep being cut short.
+   - **2d The waves:** `KrampusSiegeSource` and `KrampusSiegeSite`, wave release, `siege_march`, villagers as sightings, the
+     scare calls, the end; tests with a fake source.
+   - **2e The body:** `Npc.bite` reaches villagers; a villager wounded or killed through `KerzentalSite`; the reset on a key death.
+   - **2f Proof:** probe `krampus_siege.gd` (sleep, wake, hold the inn door, end; 8 stalkers + 18 villagers fps on a
+     quiet machine), `test_floating_origin_scene`, `test_npc_director` at the budget; skills, this doc's *As built*.
 3. **The family:** brute, lurker, ancient (the script's constants), each a species and a stage.
 4. **Collars and the lab clue:** a model option, one mission design later.
 
-Stage 2 needs the villagers (branch `kerzental-people`) and the day and night cycle merged; stage 1
-needs neither (tourists are optional prey until then).
+Stage 2 needs the villagers and the day and night cycle's `SleepEvents`/`Sleeper`: both are merged into main
+(2026-12-18), and no clock signal is needed. Tourists as prey wait for their own design.
 
 ## 12. Builder's check (`building-an-npc`'s questions)
 
@@ -223,7 +266,9 @@ needs neither (tourists are optional prey until then).
 - **Fur in the shadow cascade:** 21k triangles x 8 shadowed: the SHADOW_WITHIN 25 m keeps it down;
   watch it with a lamp in view.
 - **The lunge clip does not travel:** the locomotor drives the 4 m; the clip only poses the spring.
-- **A dependency:** stage 2 reads `KerzentalSite.scare` and the day and night signal.
+- **A dependency:** stage 2 reads `KerzentalSite.scare`, `KerzentalState` and `SleepEvents`/`Sleeper` (all merged).
+- **The village shown twice:** the bell relights the town before the siege darkens it (`attack` is both the refuge and the
+  bed's refusal); look at both at eye height.
 
 ## 14. How it is proved
 
@@ -275,3 +320,11 @@ needs neither (tourists are optional prey until then).
   saw the probe's avatar: it walks away at 1.5 m/s through dense forest (perception has a line-of-sight ray), so run `krampus_play.gd` with `herd=2`.
 - **Left:** the siege (stage 2), tourists, collars, the family; whether a claw every 1.1 s is too much for two (the owner's call at
   play); a quiet-machine reading.
+
+### Decision 2026-12-18: what starts the siege (the owner's, for the mission arc)
+
+- The siege begins when you **sleep in Kerzental's inn after returning a bell to the mayor**, through `SleepEvents`, not at a
+  clock's "night began". §7 and §11 are rewritten to this. **The earlier assumption of a `DayNight.night_began` signal is
+  dropped:** day-night has none (only `WorldClock.advanced`), and this design now reads no clock. `packs_killed` and
+  the `pending` state are gone with it.
+- Stage 2 is planned in §11 (2a-2f). Conflicts and choices found while planning are listed with the plan's report to the owner.
