@@ -743,6 +743,27 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
   `wait_process_frames` for overlays and looks.
 - Expected warnings and errors: `assert_engine_error(text)` / `assert_push_error(text)`.
 
+## Kindl's deer and edelweiss (`docs/superpowers/specs/2026-12-13-kindl-wildlife-design.md`; `test_kindl_herds.gd`, `test_kindl_deer_site.gd`, `test_deer_behaviours.gd`, `test_edelweiss_plan.gd`; probe `test/probes/kindl_deer.gd`)
+
+- **Species** `deer_stag` (2.1 m, 50 hp, top 11 m/s) and `deer_doe` (1.7 m, 30 hp, top 10): `ground_walker`,
+  look `deer`, behaviours `forage` (default), `alert`, `bolt` (reflexes), population `kindl_deer`, live radius 350.
+  Pistol 10 hp a bolt: a doe three, a stag five. A dead one leaves venison (doe 2, stag 3) through the scene's `_drop`.
+- **`KindlHerds`** (static): `bands/lons/cell_at/cells_near(dir, reach, radius, cell)` take a cell size (450 m for deer,
+  60 m for `EdelweissPlan`), `middle(i, j, radius, cell, salt)`, `unit(i, j, k, salt)`, `herd(terrain, i, j)`,
+  `records(herd, site_id)`. Ids `deer:<i>_<j>:<k>`, sites `kindl_deer:<i>_<j>`.
+- **`KindlDeerSource`** (`REACH` 800 m, `KEEP` 1800 m): finds Kindl from the place `kerzental`'s body, one site and
+  marker per cell. `KindlDeerSite.ground(p)` is exact over `p` (see *Mistakes*), `open` (slope <= 0.62 rad, dry),
+  `flee_spot(from, away, dist)`, `wander_spot(near, salt)`, `person` {model "stag"/"doe", seed}.
+- **Mind numbers:** `alert` 65 m moving / 40 m still; `bolt` 28 m moving / 12 m still, a run of 70-130 m at full
+  speed, `LASTS` 14 s; `Perception.BOLTING_DEER` (&"bolt") makes mates bolt with it.
+- **`DeerLook`**: `res://assets/deer/deer_<stag|doe>.glb` (clips Idle, Look, Graze, Gallop, Die, Walk), `DeerPalette`
+  (64x8 ramp image, `image(seed, doe)`), walk over 0.15 m/s, gallop over 3.2 m/s, shadows within 40 m.
+- **`EdelweissPlan` / `EdelweissField`** (`src/world/`): patches of 3-7 flowers on 60 m cells at 72% of the relief and
+  over (never under the treeline), a node under `$Outside` that stands the patches within 220 m *along the ground* of `universe.focus` (the hull aboard, the avatar on foot; never the avatar's own position, which is in the interior) as frozen
+  items on `EXTERIOR_SPACE` markers and frees them past 360 m; `take(item)` (called from the hands' `taken`) marks a
+  flower picked, and it grows again after `REGROW` 600 s of game time. Picks are not saved.
+- **Numbers on the GTX 960 at 1280x720:** see the design doc's cost section.
+
 ## Worlds (desert world phases 0–3; `docs/superpowers/specs/2026-11-03-desert-world-design.md` §5–§8)
 
 **The Wadees live on WADIS** (§ *Wadoo*): 25 people walk the oasis town with `GroundWalker`. No

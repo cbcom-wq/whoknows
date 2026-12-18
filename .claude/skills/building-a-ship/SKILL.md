@@ -178,8 +178,9 @@ Do these in order. Each one names the check that proves it.
    - **air is read in one place.** Wind, glow and drag read `Whereabouts.air()` (the focus) or
      `WorldGravity.air_at(p)` (a body), both from `WorldRecipe.air_at`; never work air out from
      altitude elsewhere. Space and a spacewalk with no ear are silent (`WindSound`);
-   - **nothing outside gets a shader or a colour literal.** Sky, rim and entry glow use engine
-     materials only (`Environment`, `ProceduralSkyMaterial`, `StandardMaterial3D`, particles),
+   - **nothing outside gets a shader or a colour literal.** Rim and entry glow use engine
+     materials only (`Environment`, `StandardMaterial3D`, particles; the sky is the one allowed
+     shader, `SpaceSky`, visual-style §3.10),
      colours from `SpacePalette`, files in `PAINTING_FILES`; a fourth shader needs the owner
      (visual-style §3.9 and §8.2; a world's own shader is named in its sheet, §8.1);
    - `torque_imbalance` within a few % of `torque_budget` on each axis. Fix it by moving mass or
@@ -442,6 +443,7 @@ thrust.
 | An airlock that let in only its own suit (`avatar.hull == hull`) | No way to board another ship from a spacewalk | Any suit; `Ship.airlock_crossed` boards that ship |
 | A canopy camera left where nobody looks through it | A second ship's canopy camera sat at the world's origin, then (first fix) at the hull's origin, where the velocity marker aims at rest: `unproject_position` hit depth 0 the frame you boarded | Unused, `CanopyPortal` rests the camera at the helm's eye on the hull |
 | `board()` letting go only of the last ship aboard | A loaded game sets `aboard` before its first board, so the starter stayed own beside the ship you were in | `board()` makes every other ship not own |
+| Judging a hull's shaded side against a black sky | From 2026-12-14 the outside's ambient is the sky's (the painted nebula, `SpaceSky`, guide §3.10): the shade is faintly lit and the sky has colour and stars | Render a hull in the real scene (`ship_probe.gd`) and read it against that sky; a dark hull now disappears into neither black nor flat ambient. Never add a hull-only fill light to make up for it |
 | A `ViewportTexture` path for a scene instanced many times | Fragile inside an instanced scene | `Ship._make_canopy_material()` from `Canopy.get_texture()`, one per ship |
 | Naming a ship anew on load | The droid's ledger record is named for its ship, so its health would be lost or given to another | Names never change and are never reused; `Fleet.next_number` is saved |
 | Standing up in the frame you let go of a key | `clear_pilot_input` latches the burn on purpose, so a scripted run kept reversing at 4.8 m/s² after standing | In a probe or test, let a process frame or two pass between releasing a key and standing |

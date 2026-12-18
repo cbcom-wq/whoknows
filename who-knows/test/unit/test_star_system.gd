@@ -82,7 +82,7 @@ const KINDL := &"p3.m1"
 func _air_mood() -> AirMood:
 	var env := Environment.new()
 	env.sky = Sky.new()
-	env.sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky.sky_material = SpaceSky.material()
 	var mood := AirMood.new()
 	add_child_autofree(mood)
 	mood.setup(env, _sun, _system.whereabouts, _system.recipe, _system.halo)

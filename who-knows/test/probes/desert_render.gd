@@ -1551,7 +1551,7 @@ func _shot(shot_name: String) -> void:
 	var eye := _eye_altitude()
 	print("air     %s: the eye %.1f m over the ground, the air judged at %.0f m, air %.4f, sun_up %.3f, fog %s %s, sky top #%s horizon #%s" % [
 		shot_name, eye, w.altitude(), w.air(), w.sun_up(), "on" if env.fog_enabled else "off",
-		_sci(env.fog_density), sky.sky_top_color.to_html(false), sky.sky_horizon_color.to_html(false)])
+		_sci(env.fog_density), Color(sky.get_shader_parameter(&"sky_top_color")).to_html(false), Color(sky.get_shader_parameter(&"sky_horizon_color")).to_html(false)])
 
 ## How high the eye that sees the outside is over the ground under it: the
 ## probe's camera if it is the one drawing, else yours on foot, else the

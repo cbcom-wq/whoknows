@@ -279,7 +279,7 @@ func _stage1() -> void:
 	# its sun.
 	var disc := star.get_node("Far") as MeshInstance3D
 	print("        the star's disc %.1f deg from its middle to its rim, the sky's sun glow %.1f" % [
-		rad_to_deg(asin(minf(star.body.radius / star.distance, 1.0))), _sky().sun_angle_max])
+		rad_to_deg(asin(minf(star.body.radius / star.distance, 1.0))), float(_sky().get_shader_parameter(&"sun_angle_max"))])
 	disc.visible = false
 	await _camera_shot("stage1_star_bare", pose)
 	disc.visible = true
@@ -292,11 +292,11 @@ func _stage1() -> void:
 	var turned := rad_to_deg(Basis.from_euler(env.sky_rotation).get_rotation_quaternion().get_angle())
 	_check(not env.fog_enabled and env.sky_rotation.is_zero_approx() and turned < 0.01
 		and sun.sky_mode == DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY and off < 0.1
-		and is_equal_approx(_sky().sun_angle_max, AirMood.SPACE_HALO_DEG) and not _stars.halo.is_visible_in_tree(),
+		and is_equal_approx(float(_sky().get_shader_parameter(&"sun_angle_max")), AirMood.SPACE_HALO_DEG) and not _stars.halo.is_visible_in_tree(),
 		"stage1 over the air, today's sky: fog %s, the sky turned %.2f deg (0), the light %s, its own %.1f deg sun glow %.3f deg off the star (under 0.1), the StarHalo %s" % [
 		"on" if env.fog_enabled else "off", turned,
 		"in the sky" if sun.sky_mode == DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY else "out of the sky",
-		_sky().sun_angle_max, off, "showing" if _stars.halo.is_visible_in_tree() else "hidden"])
+		float(_sky().get_shader_parameter(&"sun_angle_max")), off, "showing" if _stars.halo.is_visible_in_tree() else "hidden"])
 	await _limb()
 
 ## The glow round the world's edge from outside (spec §6.2 stage 1, §6.3): on
@@ -474,9 +474,9 @@ func _stage4() -> void:
 	var sky := _sky()
 	_ground_fog = env.fog_density
 	_check(is_zero_approx(_stars.dust.density) and env.fog_enabled
-		and not sky.sky_top_color.is_equal_approx(SpacePalette.SPACE_SKY_TOP),
+		and not Color(sky.get_shader_parameter(&"sky_top_color")).is_equal_approx(SpacePalette.SPACE_SKY_TOP),
 		"stage4 on foot on the ground: the dust's density %.3f (0), fog %s (on), the sky's top #%s (not space's #%s)" % [
-		_stars.dust.density, "on" if env.fog_enabled else "off", sky.sky_top_color.to_html(false),
+		_stars.dust.density, "on" if env.fog_enabled else "off", Color(sky.get_shader_parameter(&"sky_top_color")).to_html(false),
 		SpacePalette.SPACE_SKY_TOP.to_html(false)])
 	_check(_top_fog >= 0.0 and _top_fog < _ground_fog * 0.25,
 		"stage2 at 0.95 x the air top the fog's density %s is under 25%% of the ground's %s (%.1f%%)" % [
@@ -1060,8 +1060,8 @@ func _shot(shot_name: String) -> void:
 	var sky := _sky()
 	print("air     %s: altitude %.0f m, air %.4f, sun_up %.3f, dust %.3f, fog %s %s, sky top #%s horizon #%s, halo %.1f deg" % [
 		shot_name, w.altitude(), w.air(), w.sun_up(), _stars.dust.density, "on" if env.fog_enabled else "off",
-		_sci(env.fog_density), sky.sky_top_color.to_html(false),
-		sky.sky_horizon_color.to_html(false), sky.sun_angle_max])
+		_sci(env.fog_density), Color(sky.get_shader_parameter(&"sky_top_color")).to_html(false),
+		Color(sky.get_shader_parameter(&"sky_horizon_color")).to_html(false), float(sky.get_shader_parameter(&"sun_angle_max"))])
 
 ## Where the sky's own sun glow sits against the star, seen from `cam`: the
 ## light's way (which the sky shader is handed), that way turned by the sky's
@@ -1125,5 +1125,5 @@ static func _sci(x: float) -> String:
 func _env() -> Environment:
 	return (_scene.get_node("WorldEnvironment") as WorldEnvironment).environment
 
-func _sky() -> ProceduralSkyMaterial:
-	return _env().sky.sky_material as ProceduralSkyMaterial
+func _sky() -> ShaderMaterial:
+	return _env().sky.sky_material as ShaderMaterial

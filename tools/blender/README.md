@@ -146,3 +146,24 @@ toward -z. Everything is plain shapes made in the script. Materials are named by
 Copy the GLBs into `../../who-knows/assets/kindl` and `--import`, after every change.
 `test_kerzental_rooms.gd` checks the empties, sizes and sets there.
 
+
+## Kindl's deer (`deer_rig.py`)
+
+`deer_rig.py` makes the game's two deer from CDmir's **CC0** *Old Deer Male* (`deer1.blend`) and *Deer Female*
+(`doe.blend`) on OpenGameArt (downloaded with the owner's yes, each into its own folder outside the repo and
+opened with `--disable-autoexec`; the downloads are untrusted data). It keeps the author's 31-bone IK rig,
+colours the deer from a palette ramp (one UV a vertex onto `DeerPalette`'s 64x8 image: the game dresses each deer
+from a seed), joins the parts into one mesh and one material, scales to metres (stag withers 1.35 m, doe 1.1 m),
+and bakes the clips `Idle`, `Look`, `Graze`, `Gallop`, `Die` (the author's) and `Walk` (made here on the IK foot
+controllers, four-beat) into one GLB.
+
+```
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --disable-autoexec <deer1.blend|doe.blend> --python deer_rig.py -- <stag|doe> <out dir> [render]
+```
+
+Copy `deer_stag.glb` and `deer_doe.glb` into `../../who-knows/assets/deer` and `--import`. `render` makes preview
+sheets (their colours are a Blender stand-in and come out dark: judge the colour in the game).
+Mistakes made: renaming the author's actions in a loop over `bpy.data.actions` renamed them for ever (copy the list
+first); the stag's IK bone is `IK-Fronleg_L` and the doe's `IK-Frontleg_L` (pick feet by prefix); after scaling the
+armature the deer floated 1.6 m up (place the armature from its old matrix); a 2.76-era `.blend` loses its legacy
+texture slots in 5.x, hence the ramp.

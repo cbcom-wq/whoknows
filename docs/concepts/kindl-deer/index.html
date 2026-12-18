@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindl deer concept</title>
+<style>
+/* VOICE: a sketchbook page from the game's art desk, quiet and warm.
+   IDEA: the same stag and doe drawn two ways, standing in a Kindl glade you can walk round.
+   PICTURE: the glade, full screen.
+   COLOUR and TYPE: cream snow, near-black spruce, warm browns; Inter.
+   LAYOUT: the 3D view fills the page; a slim bar of choices on top, a note at the bottom. */
+:root{color-scheme:dark;--bg:#0d0e14;--ink:#efe7da;--mute:#b3aa9c;--acc:#ffd9a8;--panel:rgba(18,17,22,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bar{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:var(--panel);backdrop-filter:blur(6px)}
+.bar h1{font-size:17px;margin:0 8px 0 0;font-weight:650;letter-spacing:.01em}
+.grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.grp span{color:var(--mute);font-size:13px;margin-right:2px}
+button{font:inherit;font-size:14px;min-height:36px;padding:6px 11px;border-radius:8px;border:1px solid #3a3640;background:#201e26;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);color:#241a10;border-color:var(--acc);font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.note{position:fixed;left:0;right:0;bottom:0;padding:8px 14px;background:var(--panel);color:var(--mute);font-size:13px}
+.note b{color:var(--ink);font-weight:600}
+.tag{position:fixed;top:64px;padding:4px 10px;border-radius:6px;background:var(--panel);font-size:13px;pointer-events:none}
+#tagA{left:14px;top:104px}#tagB{right:14px;top:104px}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar">
+  <h1>Kindl deer, two ways</h1>
+  <div class="grp" id="gPose"><span>Pose</span>
+    <button data-v="stand" aria-pressed="true">Standing</button>
+    <button data-v="alert" aria-pressed="false">Alert</button>
+    <button data-v="graze" aria-pressed="false">Grazing</button>
+    <button data-v="bound" aria-pressed="false">Bounding</button>
+  </div>
+  <div class="grp" id="gCam"><span>View</span>
+    <button data-v="side" aria-pressed="true">Side</button>
+    <button data-v="front" aria-pressed="false">Three-quarter</button>
+    <button data-v="eye" aria-pressed="false">Eye height 1.6 m, 8 m off</button>
+    <button data-v="far" aria-pressed="false">In the forest, 40 m</button>
+  </div>
+  <div class="grp" id="gLight"><span>Light</span>
+    <button data-v="day" aria-pressed="true">Afternoon</button>
+    <button data-v="dusk" aria-pressed="false">Dusk</button>
+  </div>
+</div>
+<div class="tag" id="tagA"><b>A</b> stylized, faceted</div>
+<div class="tag" id="tagB"><b>B</b> smooth, lifelike</div>
+<div class="note"><b>A</b> is built in code like the spruces: flat-shaded, about 600 triangles, a hundred of them cost little. <b>B</b> is drawn here with smooth shapes as a stand-in; the real one would be a Blender model with a rig and real animal motion, about ten times the triangles. Drag to look round, wheel to zoom. Colours are placeholders until you approve a palette.</div>
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script>
+const C={fur:0x5e3f27,furDark:0x3a2616,belly:0xb8a687,rump:0xcdbf9f,muzzle:0x2b2119,bone:0xcbbd9e,hoof:0x211a14,eye:0x120d09,
+  snow:0xc8c3bb,shade:0x8c97b4,fir:0x050b07,firSnow:0xc8c0b2};
+const rnd=(()=>{let s=7;return()=>{s=(s*16807)%2147483647;return(s-1)/2147483646}})();
+
+// ---------- deer ----------
+// Facing +x, feet on y=0, stag ~1.35 m at the withers (red-deer sized, a little under).
+function mat(col,smooth,extra){return new THREE.MeshStandardMaterial(Object.assign({color:col,flatShading:!smooth,roughness:.95,metalness:0},extra||{}))}
+function ell(parent,col,smooth,rx,ry,rz,x,y,z,seg){const g=new THREE.SphereGeometry(1,seg[0],seg[1]);g.scale(rx,ry,rz);const m=new THREE.Mesh(g,mat(col,smooth));m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m}
+function taper(parent,col,smooth,r0,r1,len,seg){ // from y=0 down to y=-len
+  const g=new THREE.CylinderGeometry(r0,r1,len,seg,1);g.translate(0,-len/2,0);const m=new THREE.Mesh(g,mat(col,smooth));m.castShadow=true;parent.add(m);return m}
+
+function leg(deer,col,smooth,seg,x,z,fore){
+  const hip=new THREE.Group();hip.position.set(x,deer.hipY,z);deer.body.add(hip);
+  const up=fore?.40:.44, lo=fore?.50:.52;
+  taper(hip,col,smooth,fore?.07:.09,.045,up,seg);
+  const knee=new THREE.Group();knee.position.y=-up;hip.add(knee);
+  taper(knee,col,smooth,.045,.032,lo,seg);
+  const hoof=new THREE.Group();hoof.position.y=-lo;knee.add(hoof);
+  const hg=new THREE.ConeGeometry(.05,.1,seg);hg.translate(0,-.05,0);hg.rotateZ(0);const hm=new THREE.Mesh(hg,mat(C.hoof,smooth));hm.castShadow=true;hoof.add(hm);
+  return {hip,knee,hoof};
+}
+
+function antlers(head,smooth){
+  const g=new THREE.Group();
+  for(const side of[-1,1]){
+    const pts=[[0,0,0],[-.05,.22,side*.06],[-.03,.46,side*.16],[.06,.66,side*.2],[.16,.84,side*.16]];
+    const curve=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(p[0],p[1],p[2])));
+    const tube=new THREE.Mesh(new THREE.TubeGeometry(curve,smooth?18:6,smooth?.022:.03,smooth?8:4,false),mat(C.bone,smooth));tube.castShadow=true;g.add(tube);
+    for(const [t,len,dir] of[[.35,.2,1],[.55,.22,1],[.78,.16,1]]){
+      const p=curve.getPoint(t),f=new THREE.Vector3(.14*dir,len,side*.05);
+      const c2=new THREE.CatmullRomCurve3([p,p.clone().add(f.clone().multiplyScalar(.5)),p.clone().add(f)]);
+      const tn=new THREE.Mesh(new THREE.TubeGeometry(c2,smooth?8:3,smooth?.015:.022,smooth?6:4,false),mat(C.bone,smooth));tn.castShadow=true;g.add(tn);
+    }
+  }
+  g.position.set(-.04,.1,0);head.add(g);
+}
+
+function makeDeer(style,sex){
+  const smooth=style==='B', seg=smooth?[16,12]:[6,4], cs=smooth?10:5, stag=sex==='stag';
+  const sc=stag?1:.82;
+  const deer=new THREE.Group();deer.userData={style,sex};
+  deer.hipY=.92;
+  const body=new THREE.Group();body.position.y=0;deer.body=body;deer.add(body);
+  // torso: chest deeper than the flank, belly lighter
+  const colBody=C.fur;
+  ell(body,colBody,smooth,.62,.28,.2,0,deer.hipY+.08,0,seg);               // barrel
+  ell(body,colBody,smooth,.3,.31,.21,.36,deer.hipY+.1,0,seg);              // chest
+  ell(body,colBody,smooth,.3,.28,.2,-.36,deer.hipY+.06,0,seg);             // haunch
+  const bel=ell(body,C.belly,smooth,.5,.12,.17,-.02,deer.hipY-.12,0,seg);   // belly
+  ell(body,C.rump,smooth,.1,.13,.15,-.62,deer.hipY+.05,0,seg);              // rump patch
+  // back stripe a touch darker (smooth gets a gradient feel)
+  ell(body,C.furDark,smooth,.5,.04,.1,.0,deer.hipY+.3,0,[seg[0],3]);
+  // tail
+  const tail=ell(body,C.rump,smooth,.04,.08,.04,-.66,deer.hipY+.14,0,[6,4]);
+  // neck + head on a pivot at the shoulders
+  const neck=new THREE.Group();neck.position.set(.55,deer.hipY+.25,0);body.add(neck);deer.neck=neck;
+  const nk=taper(neck,colBody,smooth,.14,.1,.5,cs);nk.rotation.z=Math.PI/2+.0; // tube along +x from the shoulder: rotate so it points forward-up
+  nk.geometry.translate(0,.25,0);nk.rotation.z=-1.05;nk.position.set(0,0,0);
+  // rebuild neck as a clean group to avoid transform confusion
+  neck.remove(nk);
+  const nGeo=new THREE.CylinderGeometry(.095,.15,.5,cs,1);nGeo.translate(0,.25,0);
+  const nm=new THREE.Mesh(nGeo,mat(colBody,smooth));nm.rotation.z=-1.0;nm.castShadow=true;neck.add(nm);
+  const mane=ell(neck,C.furDark,smooth,.16,.1,.14,.2,.3,0,[seg[0],3]);mane.rotation.z=-.5;
+  const head=new THREE.Group();head.position.set(.43,.42,0);neck.add(head);deer.head=head;
+  const sk=ell(head,colBody,smooth,.14,.1,.085,0,0,0,seg);                  // skull
+  const mz=new THREE.Mesh(new THREE.CylinderGeometry(.045,.07,.22,cs,1),mat(C.muzzle,smooth));mz.rotation.z=Math.PI/2+.25;mz.position.set(.17,-.04,0);mz.castShadow=true;head.add(mz);
+  ell(head,C.belly,smooth,.05,.04,.075,.05,-.075,0,[8,4]);                   // throat/chin
+  for(const s of[-1,1]){
+    const e=new THREE.Mesh(new THREE.ConeGeometry(.045,.17,smooth?10:4),mat(colBody,smooth));e.position.set(-.07,.12,s*.075);e.rotation.x=s*.55;e.rotation.z=.4;e.castShadow=true;head.add(e);
+    ell(head,C.eye,smooth,.014,.014,.014,.07,.035,s*.075,[6,4]);
+  }
+  if(stag)antlers(head,smooth);
+  deer.legs={fl:leg(deer,colBody,smooth,cs,.4,.1,true),fr:leg(deer,colBody,smooth,cs,.4,-.1,true),
+             hl:leg(deer,colBody,smooth,cs,-.4,.1,false),hr:leg(deer,colBody,smooth,cs,-.4,-.1,false)};
+  deer.scale.setScalar(sc*(stag?1:1));
+  return deer;
+}
+
+function pose(deer,p){
+  const L=deer.legs,b=deer.body,n=deer.neck,h=deer.head;
+  const set=(l,hip,knee,hoof)=>{l.hip.rotation.z=hip;l.knee.rotation.z=knee;l.hoof.rotation.z=hoof};
+  b.rotation.z=0;b.position.y=0;n.rotation.z=0;h.rotation.z=0;
+  if(p==='stand'){
+    set(L.fl,.03,-.03,0);set(L.fr,-.04,.0,0);set(L.hl,.1,-.28,.18);set(L.hr,.05,-.2,.12);
+    n.rotation.z=-.1;h.rotation.z=.25;
+  }else if(p==='alert'){
+    set(L.fl,.02,-.02,0);set(L.fr,-.12,.1,-.05);set(L.hl,.08,-.26,.16);set(L.hr,.05,-.2,.12);
+    n.rotation.z=.35;h.rotation.z=-.1;
+  }else if(p==='graze'){
+    set(L.fl,.35,-.2,.1);set(L.fr,-.2,.0,0);set(L.hl,.1,-.28,.18);set(L.hr,.05,-.2,.12);
+    n.rotation.z=-1.05;h.rotation.z=.15;b.rotation.z=-.03;
+  }else if(p==='bound'){
+    set(L.fl,-.9,.7,-.2);set(L.fr,-.8,.6,-.2);set(L.hl,.9,-.9,.5);set(L.hr,.8,-.8,.5);
+    n.rotation.z=.15;h.rotation.z=.0;b.rotation.z=.18;b.position.y=.55;
+  }
+  // keep feet on the ground when standing: lift the body so the lowest hoof is at y=0
+  if(p!=='bound'){b.position.y=0}
+}
+
+// ---------- scene ----------
+const canvas=document.getElementById('view');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.9;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(50,1,.1,400);
+const hemi=new THREE.HemisphereLight(0x9db2d8,0xc8c3bb,.5);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff2e2,1.5);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:1,far:80});
+scene.add(sun,sun.target);
+
+// ground: gentle drifts, flat-shaded
+const gGeo=new THREE.PlaneGeometry(260,260,130,130);gGeo.rotateX(-Math.PI/2);
+const gp=gGeo.attributes.position;
+for(let i=0;i<gp.count;i++){const x=gp.getX(i),z=gp.getZ(i),d=Math.hypot(x,z);
+  gp.setY(i,d<9?0:Math.min(1,(d-9)/8)*(Math.sin(x*.21)*Math.cos(z*.17)*.5+Math.sin(x*.07+z*.05)*.8))}
+gGeo.computeVertexNormals();
+const ground=new THREE.Mesh(gGeo,new THREE.MeshStandardMaterial({color:C.snow,flatShading:true,roughness:.95}));
+ground.receiveShadow=true;scene.add(ground);
+
+// spruces as in the sheet: bare trunk, seven drooping tiers, snow on each top quarter
+function spruce(h){
+  const g=new THREE.Group(),trunkH=h*.37,tiers=7;
+  const tr=new THREE.Mesh(new THREE.CylinderGeometry(.14*h/20,.2*h/20,trunkH,5),new THREE.MeshStandardMaterial({color:0x2a2018,flatShading:true}));tr.position.y=trunkH/2;tr.castShadow=true;g.add(tr);
+  for(let i=0;i<tiers;i++){
+    const t=i/(tiers-1),y=trunkH+(h-trunkH)*t*.92,r=(1-t*.86)*h*.19,hh=(h-trunkH)*.2;
+    const cone=new THREE.Mesh(new THREE.ConeGeometry(r,hh,7),new THREE.MeshStandardMaterial({color:C.fir,flatShading:true,roughness:1}));
+    cone.position.y=y+hh/2;cone.rotation.y=i*.9;cone.castShadow=true;g.add(cone);
+    const cap=new THREE.Mesh(new THREE.ConeGeometry(r*.72,hh*.28,7),new THREE.MeshStandardMaterial({color:C.firSnow,flatShading:true,roughness:1}));
+    cap.position.y=y+hh*.86;cap.rotation.y=i*.9;g.add(cap);
+  }
+  return g;
+}
+for(let i=0;i<150;i++){
+  const a=rnd()*Math.PI*2,d=15+rnd()*70;
+  const x=Math.cos(a)*d,z=Math.sin(a)*d,s=spruce(15+rnd()*15);s.position.set(x,0,z);
+  // sit on the ground height
+  const gx=(x/260+.5)*130,gz=(z/260+.5)*130;
+  s.position.y=gp.getY(Math.round(gz)*131+Math.round(gx))||0;
+  scene.add(s);
+}
+
+// the herd: A on the left, B on the right, stag and doe each
+const deer=[];
+function put(style,sex,x,z,yaw){const d=makeDeer(style,sex);d.position.set(x,0,z);d.rotation.y=yaw;scene.add(d);deer.push(d)}
+put('A','stag',-2.6,-.4,.2);put('A','doe',-4.6,1.6,-.5);
+put('B','stag',2.6,-.4,.2);put('B','doe',4.6,1.6,-.5);
+
+let curPose='stand';
+function setPose(p){curPose=p;deer.forEach(d=>pose(d,p));
+  // a doe grazes while the stag watches, in "standing"
+  if(p==='stand'){deer.filter(d=>d.userData.sex==='doe').forEach(d=>pose(d,'graze'))}
+}
+setPose('stand');
+
+// ---------- light, camera ----------
+function setLight(v){
+  if(v==='day'){scene.background=new THREE.Color(0xd6cdc4);scene.fog=new THREE.Fog(0xcbc4c0,40,230);
+    sun.color.set(0xfff2e2);sun.intensity=1.5;sun.position.set(-26,34,30);hemi.intensity=.5;renderer.toneMappingExposure=.8}
+  else{scene.background=new THREE.Color(0x6a6f9a);scene.fog=new THREE.Fog(0x7b7ea4,30,170);
+    sun.color.set(0xffb58a);sun.intensity=1.0;sun.position.set(-34,7,16);hemi.intensity=.45;renderer.toneMappingExposure=.85}
+}
+setLight('day');
+let yaw=0,pitch=.12,dist=11,target=new THREE.Vector3(0,.9,.6),mode='side';
+function setCam(m){mode=m;
+  if(m==='side'){yaw=0;pitch=.1;dist=12;target.set(0,.9,.6)}
+  if(m==='front'){yaw=.9;pitch=.14;dist=9;target.set(0,.9,.6)}
+  if(m==='eye'){yaw=.25;pitch=0;dist=8;target.set(0,1.6,.4)}
+  if(m==='far'){yaw=.15;pitch=.0;dist=40;target.set(0,1.6,.4)}
+}
+setCam('side');
+function placeCam(){
+  const cy=target.y+Math.sin(pitch)*dist;
+  camera.position.set(target.x+Math.sin(yaw)*Math.cos(pitch)*dist*.0+Math.sin(yaw)*dist*Math.cos(pitch),
+    mode==='eye'||mode==='far'?1.6:cy,target.z+Math.cos(yaw)*dist*Math.cos(pitch));
+  camera.lookAt(mode==='eye'||mode==='far'?new THREE.Vector3(target.x,1.6+Math.tan(-pitch)*0,target.z):target);
+}
+let drag=null;
+canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointerup',()=>drag=null);
+canvas.addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-drag.x)*.006;pitch=Math.max(-.2,Math.min(1.2,pitch+(e.clientY-drag.y)*.004));drag={x:e.clientX,y:e.clientY}});
+canvas.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(2,Math.min(60,dist*(1+e.deltaY*.001)))},{passive:false});
+function bind(id,fn){const g=document.getElementById(id);g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset.v)})}
+bind('gPose',setPose);bind('gCam',setCam);bind('gLight',setLight);
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+function frame(){placeCam();renderer.render(scene,camera);requestAnimationFrame(frame)}
+frame();
+window.__concept={setPose,setCam,setLight,renderer,camera,scene};
+</script>
+</body>
+</html>

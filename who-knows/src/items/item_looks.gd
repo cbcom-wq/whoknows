@@ -19,7 +19,7 @@ const LOOKS: Array[StringName] = [&"plasma_pistol", &"mug", &"canister", &"crate
 	&"ration_tin", &"rock_sample", &"hand_lamp", &"flare", &"datapad",
 	&"rock_chunk", &"ice_chunk", &"scrap_plate", &"wire_coil", &"broken_module", &"quantum_shard",
 	&"limpet_husk", &"crystal_grit", &"repair_torch", &"package_hub", &"package_drill", &"package_store", &"hose_nozzle",
-	&"sun_cell", &"armlet", &"sun_lily", &"sun_rod", &"sun_rod_charmed"]
+	&"sun_cell", &"armlet", &"sun_lily", &"sun_rod", &"sun_rod_charmed", &"edelweiss", &"venison"]
 ## Salvage (quantum energy spec §10.5): the looks that glint outside.
 ## The Limpet's husk glints too (rock creatures spec §6.4): it is salvage. So
 ## does the Delver's crystal grit (§5.4).
@@ -118,6 +118,10 @@ static func build(kit: InteriorKit, look: StringName, size: Vector3, variety: fl
 			armlet(kit, size)
 		&"sun_lily":
 			sun_lily(kit, size)
+		&"edelweiss":
+			edelweiss(kit, size)
+		&"venison":
+			venison(kit, size)
 		&"sun_rod":
 			sun_rod(kit, size, false)
 		&"sun_rod_charmed":
@@ -654,6 +658,31 @@ static func sun_lily(kit: InteriorKit, size: Vector3) -> void:
 		var at := Vector3(cos(-turn), 0, sin(-turn)) * 0.03 + Vector3(0, 0.1, 0)
 		kit.bevel_box(SOLID, k * Transform3D(b, at), Vector3(0.016, 0.07, 0.03), 0.006, _c(WadeePalette.LILY))
 	kit.bevel_box(GLOW, k * _at(Vector3(0, 0.08, 0)), Vector3(0.026, 0.03, 0.026), 0.008, _lit(WadeePalette.SUNGLASS, 1.4))
+
+## Edelweiss (Kerzental: what grows near Kindl's summits, a gift to its people): a stem, two grey-green leaves
+## and a flat star of woolly cream bracts round a gold heart. Designed at 0.1 x 0.22 x 0.1.
+static func edelweiss(kit: InteriorKit, size: Vector3) -> void:
+	var k := _scale(size, Vector3(0.1, 0.22, 0.1))
+	var green := _c(KerzentalPalette.GARLAND)
+	kit.tube_between(SOLID, k * Vector3(0, -0.11, 0), k * Vector3(0, 0.05, 0), 0.006, green)
+	for side in [-1.0, 1.0]:
+		var leaf := Basis(Vector3.BACK, side * 0.8)
+		kit.bevel_box(SOLID, k * Transform3D(leaf, Vector3(side * 0.02, -0.06, 0)), Vector3(0.012, 0.06, 0.004), 0.002, green)
+	for i in 7:
+		var turn := TAU * i / 7.0
+		var b := Basis(Vector3.UP, turn) * Basis(Vector3.BACK, -1.35)
+		var at := Vector3(cos(-turn), 0, sin(-turn)) * 0.026 + Vector3(0, 0.07, 0)
+		kit.bevel_box(SOLID, k * Transform3D(b, at), Vector3(0.008, 0.04, 0.016), 0.003, _c(KerzentalPalette.STEAM_SOLID))
+	kit.bevel_box(SOLID, k * _at(Vector3(0, 0.075, 0)), Vector3(0.014, 0.012, 0.014), 0.004, _c(KerzentalPalette.GOLD))
+
+## A haunch of venison (what a hunter brings home): a rounded red-brown joint with the bone out of its narrow end.
+## Designed at 0.34 x 0.15 x 0.15, long along x.
+static func venison(kit: InteriorKit, size: Vector3) -> void:
+	var k := _scale(size, Vector3(0.34, 0.15, 0.15))
+	kit.bevel_box(SOLID, k * _at(Vector3(-0.05, 0, 0)), Vector3(0.1, 0.065, 0.065), 0.03, _c(KerzentalPalette.TILE))
+	kit.bevel_box(SOLID, k * _at(Vector3(-0.07, 0.02, 0)), Vector3(0.07, 0.04, 0.05), 0.02, _c(KerzentalPalette.TILE.lightened(0.12)))
+	kit.tube_between(SOLID, k * Vector3(0.04, 0, 0), k * Vector3(0.155, 0, 0), 0.012, _c(KerzentalPalette.STEAM_SOLID))
+	kit.bevel_box(SOLID, k * _at(Vector3(0.16, 0, 0)), Vector3(0.012, 0.022, 0.022), 0.006, _c(KerzentalPalette.STEAM_SOLID))
 
 ## The queen's sun-rod (Wadoo spec §8): a short bronze sunstaff along -z, a
 ## leather-wrapped grip at the back, a bronze collar and a glowing sunglass head

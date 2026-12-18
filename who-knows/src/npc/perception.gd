@@ -22,6 +22,8 @@ const MOVED := 0.3
 const FORGET_OVER := 8
 ## A mate running this behaviour has bolted.
 const BOLTING := &"scatter"
+## A deer's bolt (behaviours/bolt.gd) spreads the same way.
+const BOLTING_DEER := &"bolt"
 
 var _last_think := -1.0
 var _player_was: Variant = null
@@ -160,7 +162,7 @@ func _look(npc: Npc, ctx: NpcContext, lights: Array[Node3D], to_local: Transform
 		var mate := other as Npc
 		if mate == null or mate == npc or mate.site != npc.site:
 			continue
-		if mate.brain == null or mate.brain.current == null or mate.brain.current.id != BOLTING:
+		if mate.brain == null or mate.brain.current == null or not (mate.brain.current.id == BOLTING or mate.brain.current.id == BOLTING_DEER):
 			continue
 		var to := mate.global_position - eye
 		if to.length() <= npc.species.sight_range and in_cone(forward, to, npc.species.sight_cone_deg):
