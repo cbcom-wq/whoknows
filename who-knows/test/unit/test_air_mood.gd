@@ -641,3 +641,20 @@ func test_the_sampler_is_not_called_high_over_the_ground():
 	mood._physics_process(AirMood.FOREST_EVERY)
 	assert_eq(calls[0], 0)
 	assert_eq(mood.forest, 0.0)
+
+func test_forest_fog_glows_moonlit_at_night_and_not_by_day():
+	var none := _kindl(-0.6, 0.0, 0.0)
+	var full := _kindl(-0.6, 0.0, 1.0)
+	var moon: Color = SpacePalette.FOREST_FOG_NIGHT
+	assert_lt(_rgb_distance(full.fog_colour, moon), _rgb_distance(none.fog_colour, moon),
+		"a sky gone black cannot light the fog: the forest's own moonlit colour does")
+	var by_day: Color = _kindl(0.8, 0.0, 1.0).fog_colour
+	var high: Color = P[&"sky_high"]
+	var low: Color = _kindl(0.8, 0.0, 0.0).fog_colour
+	assert_true(by_day.is_equal_approx(low.lerp(high, AirMood.KINDL_FOREST_TINT)), "by day it is the sky's, as before")
+
+func test_forest_aerial_gives_way_to_the_fogs_own_colour_at_night():
+	var none := _kindl(-0.6, 0.0, 0.0)
+	var full := _kindl(-0.6, 0.0, 1.0)
+	assert_lt(full.fog_aerial, none.fog_aerial,
+		"aerial perspective takes the fog's colour from the sky, which is black at night")

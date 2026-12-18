@@ -111,13 +111,16 @@ const KINDL_MIST_NIGHT := 4.0
 const KINDL_MIST_NIGHT_DEG := 12.0
 ## Forest fog (docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md): where Kindl's forest stands
 ## round the eye (`forest`, 0 to 1, from ForestFog) the haze is a further 1 + KINDL_FOREST_FOG times as thick
-## (trunks gone by roughly 50 m at the full value), the aerial perspective comes up to KINDL_FOREST_AERIAL,
+## (trunks gone by roughly 50 m at the full value), the aerial perspective comes up to KINDL_FOREST_AERIAL
+## by day (aerial perspective takes the fog's colour from the sky, so at night it gives way to the fog's own),
 ## and the fog's colour moves KINDL_FOREST_TINT of the way to the sky's high colour. It is gone by
 ## KINDL_FOREST_TOP metres over the ground, and the haze never passes KINDL_FOREST_DENSITY_CAP per metre, so
 ## the forest is never a wall. First guesses, tuned from renders against the Krampus concept.
 const KINDL_FOREST_FOG := 20.0
 const KINDL_FOREST_AERIAL := 1.0
-const KINDL_FOREST_TINT := 0.5
+const KINDL_FOREST_TINT := 0.8
+## At night the forest's fog moves this far (at the full forest) toward SpacePalette.FOREST_FOG_NIGHT.
+const KINDL_FOREST_NIGHT := 1.0
 const KINDL_FOREST_TOP := 150.0
 const KINDL_FOREST_DENSITY_CAP := 0.08
 
@@ -329,9 +332,10 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * sun_day),
 		&"fog": air > 0.001,
 		&"fog_density": haze,
-		&"fog_colour": low.lerp(high, KINDL_FOREST_TINT * f),
+		&"fog_colour": low.lerp(high, KINDL_FOREST_TINT * f) \
+			.lerp(SpacePalette.FOREST_FOG_NIGHT, KINDL_FOREST_NIGHT * f * (1.0 - day)),
 		&"far_wash": FAR_WASH * air,
-		&"fog_aerial": lerpf(FOG_AERIAL * h, KINDL_FOREST_AERIAL, f),
+		&"fog_aerial": lerpf(FOG_AERIAL * h, KINDL_FOREST_AERIAL * day, f),
 		&"fog_sun_scatter": SUN_SCATTER * air * sun_day,
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
 		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, shade, t * day),

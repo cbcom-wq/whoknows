@@ -168,6 +168,10 @@ const SUN_LOW := Color("ffd08a")
 ## What the star's light is turned toward on a snow world (Kindl), so its snow reads cream and
 ## not tan under an amber sun: a pale warm white, held to the style guide's warm and dim.
 const SNOW_SUN := Color("fff2e2")
+## Kindl's forest fog at night (docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md): the cold
+## blue-grey a moonlit fog holds in the Krampus concept. The night sky is near black, so no colour taken
+## from it can glow; this is the fog's own. Tuned by rendering; the owner approves it from renders.
+const FOREST_FOG_NIGHT := Color("5a6d94")
 
 ## The stars' palettes (the system skeleton spec §7.1): the body you see, the
 ## light it throws and how strong. The one bright thing outside; its glow is
