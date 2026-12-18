@@ -270,5 +270,8 @@ needs neither (tourists are optional prey until then).
   to catch up), ring in, lunge, claw (18 hp a claw, about 30 hp a second from two). Shot dead (13 pistol bolts) one left one bell
   and the other's fear rose by 0.45 and it kept hunting. About 4 packs (10 stalkers) lie within the village's 1.8 km.
   Frame rate 162-173 prowling, 132-176 in the hunt, at 1280x720, eye 1.6 m, GTX 960, some headless tests running.
+  **Quiet machine** (2026-12-18, main 1b52f57 merged, no other Godot running): pack 48_15 (`herd=2`) 176 fps prowling (gpu 5.0 ms, cpu 0.8 ms),
+  140 fps in the hunt (gpu 6.6 ms, cpu 1.2 ms): the 80 fps floor holds with room. The three-stalker pack 40_32 (the probe's first pick) never
+  saw the probe's avatar: it walks away at 1.5 m/s through dense forest (perception has a line-of-sight ray), so run `krampus_play.gd` with `herd=2`.
 - **Left:** the siege (stage 2), tourists, collars, the family; whether a claw every 1.1 s is too much for two (the owner's call at
   play); a quiet-machine reading.

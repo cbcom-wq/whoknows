@@ -808,7 +808,8 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
     a step within `BELLS_WITHIN` 90 m on the `SHIP` bus. Claw clip 0.7 s (`swipe`).
   - **Played** (1280x720, eye 1.6 m, GTX 960, headless tests of other sessions running at times): two stalkers prowling 162-173 fps,
     the hunt (on foot: roar, stalk at 6 m/s, ring-in, lunge, claw at 18 hp a claw) 132-176 fps. Two clawing take about 30 hp a
-    second: expect to tune.
+    second: expect to tune. Quiet machine, 2026-12-18: 176 prowling, 140 in the hunt. `krampus_play.gd herd=2` picks the pack that hunts
+    (the default pick, a 3-stalker pack in dense forest, walks off unseen).
 
 ## Worlds (desert world phases 0–3; `docs/superpowers/specs/2026-11-03-desert-world-design.md` §5–§8)
 
