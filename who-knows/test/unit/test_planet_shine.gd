@@ -13,7 +13,11 @@ var _where: Whereabouts
 var _sun: DirectionalLight3D
 var _shine: PlanetShine
 
+func after_each():
+	SunClock.clear()
+
 func before_each():
+	SunClock.clear()
 	_system = SystemRecipe.from_seed(1337)
 	_universe = Universe.new()
 	add_child_autofree(_universe)
@@ -153,3 +157,23 @@ func test_tick_uses_the_snow_strength_on_snow_and_the_plain_one_elsewhere():
 	var plain_energy: float = _shine.light_energy
 	assert_gt(plain_energy, 0.0)
 	assert_almost_eq(snow_energy / plain_energy, PlanetShine.SNOW_SHINE / PlanetShine.SHINE, 1e-4)
+
+## The day and night design §2: WADIS-shine follows the apparent sun, so a turned night lights the landing.
+func test_shine_follows_the_apparent_sun():
+	var k := _kindl()
+	var up := _landing_dir()
+	_stand(k, up, 1.6)
+	assert_false(_shine.visible, "today: the landing, by day, no shine")
+	var turned := -1.0
+	for deg in range(0, 360, 5):
+		SunClock.set_angle(k.id, deg_to_rad(float(deg)))
+		var eye := _stand(k, up, 1.6)
+		var sun_el := SkyGeometry.elevation_deg(up, SunClock.apparent_star(_system, eye).minus(eye))
+		if sun_el < -20.0 and _shine.visible:
+			turned = float(deg)
+			break
+	assert_gte(turned, 0.0, "some turn of the clock has the apparent sun well down and WADIS shining")
+	assert_gt(_shine.light_energy, 0.0)
+	SunClock.clear()
+	_stand(k, up, 1.6)
+	assert_false(_shine.visible, "cleared, it is today's: dark by day")

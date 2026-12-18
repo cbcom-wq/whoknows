@@ -69,6 +69,9 @@ extends Resource
 @export var grips_bases := false
 @export_group("Disposition")
 @export var fear_of_player := 0.0
+## Whether it goes for the player on sight (a glinter), so nobody may lie down to sleep near it (Bed). Not a
+## herd that only defends itself, nor a town's guard.
+@export var hostile_to_player := false
 @export var curiosity_about_player := 0.0
 @export_group("World")
 @export var population: StringName

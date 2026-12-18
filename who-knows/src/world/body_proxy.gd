@@ -128,6 +128,14 @@ func place(universe: Universe, focus: UniversePoint, well_id: StringName = &"") 
 	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if height < SHADOW_WITHIN \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+## Draws it `f` of the way in (the far bodies near a clock world, SunClock.far_fade): hidden at 0,
+## its meshes see-through by what is left, whole at 1.
+func set_fade(f: float) -> void:
+	visible = f > 0.0
+	for c: Node in get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).transparency = 1.0 - clampf(f, 0.0, 1.0)
+
 ## Draws the glow round its edge for the eye at `eye_local` from its centre
 ## (true metres), the sun toward `sun_dir` and `air_here` where the eye is;
 ## nothing for a body with no air.

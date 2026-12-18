@@ -29,7 +29,8 @@ is faceted and flat-coloured near you and smooth-lit afar, lit by the **middle l
   darker spruce with a forest belt round the village and its track, Checkpoint A, 2026-12-11; the village's
   look, lights and palette `KerzentalPalette`, Checkpoint B, 2026-12-11; under attack and the rooms,
   Checkpoint C, 2026-12-11, with the Gasthof and the Badehaus (spec §6.5a) asked for there; the
-  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.
+  whole walk from the pad into night, both states, with its frame rates, Checkpoint D, 2026-12-12.; the day and night cycle
+  (*Kindl's day*, below), Checkpoint E, 2026-12-13, **waiting for the owner**.
 
 ## The middle look
 
@@ -174,6 +175,40 @@ today's look to the bit** (space has its own sky since 2026-12-14, `docs/design/
   (the owner approved them at Checkpoint B).
 - **What other towns take later:** a window shader (a fake room behind the glass) would be a new exterior shader
   (§8.1) and needs the owner first, named here and in `WORLD_SHADERS`; the lessons from the look test are under *Tried and rejected*.
+
+## Kindl's day
+
+Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-design.md`, plan
+`docs/superpowers/plans/2026-12-13-day-night.md`). Nothing on or under the ground moves: **only the light turns.**
+
+- **A day is 1200 s** (`day_seconds` 1200 on Kindl in `data/systems/kesdra.json`, `WorldClock`). **Clock zero is the
+  old fixed light** (the landing in the afternoon, Kerzental on the dusk line), so a new game and every old save begin
+  as the game always looked. The clock is saved as the optional part `clock`.
+- **The apparent sun** (`SunClock`): inside Kindl's well the sun, its light, its disc and its halo are the true star's
+  direction turned about Kindl's axis (perpendicular to the ways to WADIS and to the star) by the clock's angle.
+  WADIS stays fixed in Kindl's sky (the moon is tidally locked) and its phase cycles with the day; WADIS-shine follows
+  the apparent sun.
+- **One sun that merges** (the owner, 2026-12-17, after the crossfade showed two suns on the climb and the planets
+  round a sun that was not there): there is only ever one sun, one light and one disc. Leaving Kindl, the clock's
+  turn unwinds with your height over the sphere, a smoothstep from the air's top (1066 m) to `SunClock.MERGE_TO`
+  60 km, so the sun swings round onto the true star; the worst case is about 0.55°/s at cruise. Climbing at night
+  you see it rise over Kindl's limb. While the merge is under `FAR_FROM` 0.9 only Kindl and WADIS are drawn of the
+  system's bodies (the other planets, moons and the belts are hidden); they fade back in by its end, beside the sun.
+  Past 60 km the sky is the true one. The HUD marks nothing in space on any world (inside its well) nor near Kindl
+  until the far bodies are back; the world's own places stay marked. The merge reach stays clear of every other world's well (a test).
+- **Kerzental's sun never climbs past about 30°** (it sits far from the sun's path round Kindl); the landing's
+  reaches 60°. That is the geometry, not a setting.
+- **Sleeping** (`Bed`, `Sleeper`, `SleepEvents`): a bed (a ship's bunk, one of the Gasthof's guest-room beds) passes
+  8 game hours, a third of the day, 400 s of Kindl's clock, and heals in proportion. The view fades to black over
+  1.5 s, stays black 3 s while the clock is moved once, and clears over 1 s. It is refused with a hostile (a species
+  with `hostile_to_player`) within 40 m, while Kerzental is under attack, and while downed. A provider registered with
+  `SleepEvents` (the Krampus's, later) may wake you early at a time of its own, with the share of healing the sleep
+  had reached. A world with no clock heals but moves no time.
+- **Measured** (`day_cycle.gd`, game closed, GTX 960 at 1280x720): Kerzental on foot 142, 145, 146 fps at morning,
+  noon and dusk, 119 fps at night; seated at the landing 116, 1 km up 137, at Kerzental's pad at night 123.
+- **Checkpoint E, the cycle's look (2026-12-13): waiting for the owner.** Renders: the landing and Kerzental at
+  morning, noon, dusk and night at eye height, and the climb from the landing at dusk and at night
+  (`test/probes/day_cycle.gd`, `test/probes/day_night_handoff.gd`: the climb to 70 km at night).
 
 ## Wildlife: the deer and the edelweiss
 

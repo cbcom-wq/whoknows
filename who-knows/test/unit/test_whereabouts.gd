@@ -211,3 +211,33 @@ func test_the_dust_goes_as_the_air_thickens():
 	w.look()
 	assert_eq(w.dust(), Whereabouts.DUST_OPEN)
 	b.recipe.atmosphere = was
+
+func after_each():
+	SunClock.clear()
+
+## The sun follows the clock's apparent sun, not the true star (the day and night design §2).
+func test_sun_up_follows_the_apparent_sun():
+	var system := SystemRecipe.from_seed(1337)
+	var kindl := system.body(&"p3.m1")
+	var landing := Vector3.ZERO
+	for p in system.places():
+		if p.id == &"landing" and p.body_id == kindl.id:
+			landing = p.dir()
+	assert_ne(landing, Vector3.ZERO, "Kindl has its landing")
+	var universe := Universe.new()
+	add_child_autofree(universe)
+	var focus := Node3D.new()
+	add_child_autofree(focus)
+	universe.set_focus(focus)
+	universe.origin = kindl.point
+	var w := Whereabouts.new()
+	add_child_autofree(w)
+	w.setup(system, universe)
+	focus.global_position = landing * (kindl.radius + w.terrain_of(kindl).height_at(landing) + 1.6)
+	SunClock.clear()
+	var today := w.sun_up()
+	assert_gt(today, 0.3, "the landing is in the afternoon")
+	SunClock.set_angle(kindl.id, PI)
+	assert_lt(w.sun_up(), -0.3, "turned half a day, the sun is as far under as it was over")
+	SunClock.clear()
+	assert_almost_eq(w.sun_up(), today, 1e-9, "cleared, it is today's again")

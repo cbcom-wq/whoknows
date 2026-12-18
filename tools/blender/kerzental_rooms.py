@@ -28,6 +28,7 @@ glowing pane on the inside of every window (the town's glass is one-sided, seen 
 Materials are named by what they are; the game paints each from KerzentalPalette, so the colours
 set here are only for a preview render. Empties carry the rest:
   lamp_<n>      where a warm lamp's light sits (no shadow);
+  bed_<n>       the middle of a guest bed's mattress top (the game builds a Bed there, its length along z);
   col_<name>    a solid box (its scale the half size);
   floor_<name>  a box you stand on (the floor itself, the chancel, the stair's steps);
   door          where the doorway is (x), at the front wall; inner  the room's half size (scale);
@@ -1666,6 +1667,8 @@ def guest_room(name, bx, y0, x0, x1, k=0, two=None, y_win=4.2):
     hz = GAST[1]
     zh = hz - T - 0.02
     bed("bed_%s" % name, bx, y0, zh)
+    # the game's Bed (Bed, KerzentalRooms.put): at the middle of the mattress top, one to a guest room
+    empty("bed_%s" % name, (bx, y0 + 0.5, zh - 0.975))
     beds = [bx]
     if two is not None:
         bed("bed_%s2" % name, two, y0, zh)

@@ -224,6 +224,18 @@ func walkable_coords() -> Array:
 func layout() -> InteriorLayout:
 	return _layout
 
+## The markers the dressing left, by name prefix ("Bunk_": one at each lower bunk's mattress top), in the
+## interior's frame, in a stable order. Empty before the first rebuild.
+func dressing_markers(prefix: String) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var dressing := _physics_body.get_node_or_null("Dressing") if is_instance_valid(_physics_body) else null
+	if dressing == null:
+		return out
+	for child in dressing.get_children():
+		if child is Node3D and child.name.begins_with(prefix):
+			out.append(child)
+	return out
+
 func wall_count() -> int:
 	return _walls.size()
 

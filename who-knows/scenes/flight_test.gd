@@ -123,6 +123,10 @@ var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
 ## F5 flips it. A new game, or an old save, finds the village under attack.
 var kerzental_state := KerzentalState.new()
+## The clock of every world with a day (Kindl's), and what a resumed game saved of it (read before the
+## system exists, handed over in _wire_air).
+var world_clock: WorldClock
+var _saved_clock := {}
 ## The panel you talk to a Wadee in, and who you are talking with: {npc, said}.
 var dialog: DialogPanel
 var _talking := {}
@@ -208,6 +212,7 @@ func _ready() -> void:
 		npc_ledger.from_dict(saved.get("npcs", {}))
 		wadoo_state = WadooState.from_dict(saved.get("wadoo", {}))
 		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
+		_saved_clock = saved.get("clock", {})
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
 		_starter.launch_blueprint = ShipBlueprint.from_grid(chosen["grid"], chosen["name"])
@@ -943,7 +948,35 @@ func _wire_places() -> void:
 
 ## The sky, haze and light follow the air (desert-world spec §6.2-§6.3), and
 ## the star's halo with them.
+## Hands a bed what the world says about it (Bed): the clock, the world it is on (the well the focus is in), a
+## hostile within Sleeper.HOSTILE_RANGE (a biting NPC of the open ground or of any ship), and Kerzental under
+## attack (only for a bed inside the village's place: a ship parked there is not the village).
+func _wire_bed(bed: Bed) -> void:
+	bed.clock = world_clock
+	bed.world_id_of = func() -> StringName:
+		var well := star_system.whereabouts.well() if star_system != null and star_system.whereabouts != null else null
+		return well.id if well != null else &""
+	bed.hostile_near = func() -> bool:
+		var npcs: Array = exterior_npcs.live_npcs() if exterior_npcs != null else []
+		for ship in fleet.ships():
+			if ship.npc_director != null:
+				npcs.append_array(ship.npc_director.live_npcs())
+		return Bed.hostile_within(npcs, bed.global_position, Sleeper.HOSTILE_RANGE)
+	bed.under_attack = func() -> bool:
+		var village := places.loaded(&"kerzental") if places != null else null
+		return kerzental_state.attack and village != null and village.is_ancestor_of(bed)
+
 func _wire_air() -> void:
+	# The world clock first: it tells SunClock where each sun stands before AirMood looks.
+	world_clock = WorldClock.from_dict(_saved_clock, system)
+	add_child(world_clock)
+	# Every bed, built whenever and wherever (a ship's bunk, the Gasthof's room), is wired as it joins the tree.
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is Bed:
+			_wire_bed(n))
+	for n in get_tree().get_nodes_in_group("interactable"):
+		if n is Bed:
+			_wire_bed(n)
 	air_mood = AirMood.new()
 	air_mood.name = "AirMood"
 	add_child(air_mood)
@@ -1951,6 +1984,7 @@ func _you_at() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if star_system != null:
 		star_system.streak = aboard.warp.streak()
+		SunClock.held = SunClock.ease_hold(SunClock.held, aboard.warp.is_spinning(), delta)
 	since_fired_on = minf(since_fired_on + delta, aboard.since_hostile_fire)
 	play_time += delta
 	_tick_wind(delta)
@@ -2009,6 +2043,7 @@ func capture() -> Dictionary:
 		"npcs": _capture_npcs(),
 		"wadoo": wadoo_state.to_dict(),
 		"kerzental": kerzental_state.to_dict(),
+		"clock": world_clock.to_dict(),
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},
 	}

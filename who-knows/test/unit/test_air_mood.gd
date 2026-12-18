@@ -40,6 +40,7 @@ func _share(c: Color, from: Color, to: Color) -> float:
 
 func after_each():
 	BodyLook.set_far_wash(SpacePalette.AMBIENT, 0.0)
+	SunClock.clear()
 
 func test_no_air_is_todays_space():
 	var m := AirMood.mood(0.0, 0.7, P, S)
@@ -479,6 +480,20 @@ func test_the_sun_keeps_its_true_day_in_kindls_air():
 		var plain := AirMood.mood(1.0, up, P, S, 0.0, AirMood.WARM_CAP, false)
 		assert_almost_eq(float(lit.halo_deg), float(plain.halo_deg), 1e-9, "halo at sun_up %s" % up)
 		assert_almost_eq(float(lit.fog_sun_scatter), float(plain.fog_sun_scatter), 1e-9, "scatter at sun_up %s" % up)
+
+## The day and night design §3: the mood says how much of the sun is the apparent one, and with no clock
+## everything else in it is what it always was.
+func test_no_clock_leaves_the_mood_unchanged():
+	SunClock.clear()
+	var m := _mood_at(1.0)
+	var got: Dictionary = (m[0] as AirMood).last_mood
+	var sys := SystemRecipe.from_seed(1)
+	var star: Dictionary = SpacePalette.STARS[maxi(sys.star.star_palette, 0)]
+	var want := AirMood.mood(1.0, 1.0, SpacePalette.WORLDS[6], star, 0.0, INF, false, AirMood.snow_sun_share(sys, null))
+	for key: Variant in want:
+		assert_eq(got.get(key), want[key], "%s is what it always was" % key)
+	assert_false(got.has(&"apparent"), "one sun: no share of an apparent one")
+
 
 ## The sky beyond (space sky spec §5.3).
 

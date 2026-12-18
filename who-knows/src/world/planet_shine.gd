@@ -96,9 +96,10 @@ func tick() -> void:
 	var up := off.normalized()
 	var star := _system.star
 	var snow := moon.recipe.archetype == WorldRecipe.Archetype.SNOW
-	var s := strength(SkyGeometry.lit_share(focus, planet.point, star.point),
+	var star_at := SunClock.apparent_star(_system, focus)
+	var s := strength(SkyGeometry.lit_share(focus, planet.point, star_at),
 		SkyGeometry.elevation_deg(up, planet.point.minus(focus)),
-		up.dot(star.point.minus(focus).normalized()), reach, snow)
+		up.dot(star_at.minus(focus).normalized()), reach, snow)
 	if s <= 0.0:
 		visible = false
 		return

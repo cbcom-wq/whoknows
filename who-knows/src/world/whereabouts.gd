@@ -143,7 +143,7 @@ func sun_up() -> float:
 	if b == null or b.recipe == null:
 		return 1.0
 	var focus := _focus_point()
-	return up().dot(recipe.star.point.minus(focus).normalized())
+	return up().dot(SunClock.apparent_star(recipe, focus).minus(focus).normalized())
 
 ## The body whose well the focus is in, or null. Wells never overlap.
 func well() -> SystemBody:

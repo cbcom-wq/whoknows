@@ -501,3 +501,45 @@ func test_the_deck_stays_over_the_ground():
 				var p := r.transform * Vector3(-9.4 + 18.8 * i / 19.0, 0, 4.1 + 10.0 * j / 11.0)
 				worst = maxf(worst, (on.call(p.x, -p.z) as Vector3).y)
 		assert_lte(worst, top - 0.05, "the ground stays under the deck (%.2f under)" % (top - worst))
+
+## The Gasthof's guest rooms have beds you can sleep in (docs/superpowers/specs/2026-12-13-day-night-design.md §4).
+func test_the_gasthof_has_a_bed_per_guest_room():
+	for node: Node3D in [_restored, _attack]:
+		var beds := KerzentalRooms.beds(_room(node, &"gasthof"))
+		assert_gte(beds.size(), 2, "the Gasthof's guest rooms have beds")
+		assert_lte(beds.size(), 3)
+		for bed in beds:
+			assert_true(bed.is_in_group("interactable"))
+			assert_gt(bed.transform.origin.y, 4.0, "%s is on a guest floor, over the hall" % bed.name)
+	for room in ROOMS:
+		if room != &"gasthof":
+			assert_eq(KerzentalRooms.beds(_room(_restored, room)).size(), 0, "%s has no beds" % room)
+
+func test_attack_and_restored_leave_the_beds_where_they_are():
+	var a := KerzentalRooms.beds(_room(_restored, &"gasthof"))
+	var b := KerzentalRooms.beds(_room(_attack, &"gasthof"))
+	assert_eq(a.size(), b.size())
+	for i in a.size():
+		assert_true(a[i].transform.is_equal_approx(b[i].transform), "%s stands in the same place in both states" % a[i].name)
+		assert_true(a[i].is_visible_in_tree() or _visible_here(a[i], _room(_restored, &"gasthof")))
+		assert_true(_visible_here(b[i], _room(_attack, &"gasthof")), "an attack hides no bed")
+
+func test_gasthof_beds_wake_with_their_room():
+	var room := _room(_restored, &"gasthof")
+	KerzentalRooms.wake(room, false)
+	for bed in KerzentalRooms.beds(room):
+		assert_eq(bed.collision_layer, 0, "%s is out of reach while its room sleeps" % bed.name)
+	KerzentalRooms.wake(room, true)
+	for bed in KerzentalRooms.beds(room):
+		assert_eq(bed.collision_layer, 2, "%s is back with its room" % bed.name)
+	KerzentalRooms.wake(room, false)
+
+func test_a_gasthof_bed_lies_on_its_mattress():
+	# The first guest room's bed: the bed's origin is a mattress top (0.5 over the first storey's floor, 3.7 up).
+	var room := _room(_restored, &"gasthof")
+	var found := false
+	for bed in KerzentalRooms.beds(room):
+		if bed.name == &"Bed_a":
+			found = true
+			assert_almost_eq(bed.transform.origin.y, 3.7 + 0.5, 0.1, "the mattress top of the first guest floor")
+	assert_true(found, "room a has Bed_a")
