@@ -131,3 +131,24 @@ func test_hostiles_are_those_that_go_for_you_and_are_up():
 	assert_false(Bed.hostile_within([calm], Vector3.ZERO, Sleeper.HOSTILE_RANGE))
 	near.down = true
 	assert_false(Bed.hostile_within([near], Vector3.ZERO, Sleeper.HOSTILE_RANGE), "one that is down does not count")
+
+func test_lying_down_is_announced_before_the_sleep_begins():
+	var seen := []
+	_bed.lay_down.connect(func() -> void: seen.append(_avatar.sleeper == null))
+	_bed.interact(_avatar)
+	assert_eq(seen, [true], "told once, before the avatar has a sleeper (so a provider can see where you lie)")
+
+func test_waking_tells_what_woke_you():
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 100.0, "what": &"siege", "data": {}})
+	var woke := []
+	_avatar.woke_from_sleep.connect(func(event: Dictionary) -> void: woke.append(event))
+	_bed.interact(_avatar)
+	var t := 0.0
+	while _avatar.sleeper != null and t < 60.0:
+		_avatar.sleeper.tick(0.1)
+		if _avatar.sleeper != null and _avatar.sleeper.step == Downed.Step.DONE:
+			break
+		t += 0.1
+	assert_eq(woke.size(), 1)
+	assert_eq(woke[0]["what"], &"siege")

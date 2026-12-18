@@ -103,6 +103,9 @@ const JOLT_BACK := 0.25
 signal mode_changed(mode: Mode)
 ## You took `amount` from the way `from` (a world direction, or zero).
 signal hurt(amount: float, from: Vector3)
+## You woke from a sleep; `event` is what woke you early (SleepEvents), or {} for a full night.
+signal woke_from_sleep(event: Dictionary)
+
 ## You blacked out, and woke (health and damage spec §7.2).
 signal downed_changed(is_down: bool)
 ## What you held as you blacked out, let go where you fell. `outside` when it
@@ -522,6 +525,7 @@ func begin_sleep(clock: WorldClock, world_id: StringName) -> void:
 	if sleeper != null or downed != null:
 		return
 	sleeper = Sleeper.new()
+	sleeper.woke.connect(func(event: Dictionary) -> void: woke_from_sleep.emit(event))
 	sleeper.begin(clock, world_id, health)
 	set_control_enabled(false)
 
