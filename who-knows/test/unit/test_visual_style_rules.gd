@@ -106,6 +106,7 @@ const PAINTING_FILES := [
 	"res://src/npc/glinter_look.gd",
 	"res://src/npc/delver_look.gd",
 	"res://src/npc/wadee_look.gd",
+	"res://src/npc/krampus_look.gd",
 	"res://src/world/wadoo_rooms.gd",
 	"res://src/world/wadoo_door.gd",
 	"res://src/ui/dialog_panel.gd",
