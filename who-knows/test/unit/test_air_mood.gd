@@ -527,3 +527,60 @@ func test_leaving_lit_air_keeps_the_sky_source():
 	AirMood.apply(AirMood.mood(0.0, 1.0, P, S), env, r[1], r[2])
 	assert_eq(env.ambient_light_source, Environment.AMBIENT_SOURCE_SKY)
 	assert_almost_eq(env.ambient_light_sky_contribution, 1.0, 1e-6)
+
+## Kindl's air (lit), thick, `sun_up` up, `altitude` metres over the ground, `forest` 0 to 1.
+func _kindl(sun_up: float, altitude: float, forest: float) -> Dictionary:
+	return AirMood.mood(1.0, sun_up, P, S, altitude, AirMood.WARM_CAP, true, 1.0, 0.0, forest)
+
+func _rgb_distance(a: Color, b: Color) -> float:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length()
+
+func test_forest_zero_is_todays_mood_everywhere():
+	for lit in [false, true]:
+		for alt in [0.0, 500.0]:
+			var today := AirMood.mood(1.0, 0.5, P, S, alt, AirMood.WARM_CAP, lit, 1.0)
+			var zero := AirMood.mood(1.0, 0.5, P, S, alt, AirMood.WARM_CAP, lit, 1.0, 0.0, 0.0)
+			assert_eq(zero, today, "lit %s, %.0f m" % [lit, alt])
+	var kindl := _kindl(0.5, 0.0, 0.0)
+	var want := AirMood.FOG_GROUND * AirMood.KINDL_HAZE \
+		* (1.0 + AirMood.kindl_mist(rad_to_deg(asin(0.5))))
+	assert_almost_eq(kindl.fog_density, want, want * 1e-6, "Kindl's own mist, unchanged")
+	assert_almost_eq(kindl.fog_aerial, AirMood.FOG_AERIAL, 1e-6)
+
+func test_forest_does_nothing_off_kindl_air():
+	var a := AirMood.mood(1.0, 0.5, P, S, 0.0, INF, false, -1.0, 0.0, 1.0)
+	var b := AirMood.mood(1.0, 0.5, P, S, 0.0, INF, false, -1.0, 0.0, 0.0)
+	assert_eq(a, b)
+
+func test_forest_thickens_fog_in_kindl_air():
+	var none := _kindl(0.8, 0.0, 0.0)
+	var half := _kindl(0.8, 0.0, 0.5)
+	var full := _kindl(0.8, 0.0, 1.0)
+	assert_gt(full.fog_density, none.fog_density * (1.0 + AirMood.KINDL_FOREST_FOG * 0.5))
+	assert_gt(half.fog_density, none.fog_density)
+	assert_lt(half.fog_density, full.fog_density)
+
+func test_forest_raises_aerial_and_tints_toward_the_sky():
+	var none := _kindl(0.8, 0.0, 0.0)
+	var full := _kindl(0.8, 0.0, 1.0)
+	assert_gt(full.fog_aerial, none.fog_aerial)
+	var high: Color = P[&"sky_high"]
+	assert_lt(_rgb_distance(full.fog_colour, high), _rgb_distance(none.fog_colour, high))
+
+func test_forest_fades_with_altitude():
+	var none := _kindl(0.8, AirMood.KINDL_FOREST_TOP, 0.0)
+	var full := _kindl(0.8, AirMood.KINDL_FOREST_TOP, 1.0)
+	assert_almost_eq(full.fog_density, none.fog_density, none.fog_density * 1e-6, "gone by the top")
+	var mid_none := _kindl(0.8, AirMood.KINDL_FOREST_TOP * 0.5, 0.0)
+	var mid_full := _kindl(0.8, AirMood.KINDL_FOREST_TOP * 0.5, 1.0)
+	assert_gt(mid_full.fog_density, mid_none.fog_density)
+	assert_lt(mid_full.fog_density / mid_none.fog_density, _kindl(0.8, 0.0, 1.0).fog_density / _kindl(0.8, 0.0, 0.0).fog_density)
+
+func test_forest_fog_never_hides_everything():
+	for sun_up in [-0.5, 0.0, 0.5, 1.0]:
+		var d: float = _kindl(sun_up, 0.0, 1.0).fog_density
+		assert_gt(d, 0.0)
+		assert_lte(d, AirMood.KINDL_FOREST_DENSITY_CAP, "sun_up %.1f" % sun_up)
+
+func test_forest_differs_is_seen():
+	assert_true(AirMood.differs(_kindl(0.8, 0.0, 1.0), _kindl(0.8, 0.0, 0.0), AirMood.APPLY_STEP))

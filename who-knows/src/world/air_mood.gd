@@ -109,6 +109,17 @@ const KINDL_MIST_TOP := 120.0
 ## below the horizon, from KINDL_MIST at 0 degrees to KINDL_MIST_NIGHT by 12 degrees down.
 const KINDL_MIST_NIGHT := 4.0
 const KINDL_MIST_NIGHT_DEG := 12.0
+## Forest fog (docs/superpowers/specs/2026-12-17-kindl-forest-fog-design.md): where Kindl's forest stands
+## round the eye (`forest`, 0 to 1, from ForestFog) the haze is a further 1 + KINDL_FOREST_FOG times as thick
+## (trunks gone by roughly 50 m at the full value), the aerial perspective comes up to KINDL_FOREST_AERIAL,
+## and the fog's colour moves KINDL_FOREST_TINT of the way to the sky's high colour. It is gone by
+## KINDL_FOREST_TOP metres over the ground, and the haze never passes KINDL_FOREST_DENSITY_CAP per metre, so
+## the forest is never a wall. First guesses, tuned from renders against the Krampus concept.
+const KINDL_FOREST_FOG := 20.0
+const KINDL_FOREST_AERIAL := 1.0
+const KINDL_FOREST_TINT := 0.5
+const KINDL_FOREST_TOP := 150.0
+const KINDL_FOREST_DENSITY_CAP := 0.08
 
 ## Kindl's low-mist factor for a sun `sun_elevation_deg` degrees above the horizon (negative: below).
 static func kindl_mist(sun_elevation_deg: float) -> float:
@@ -250,16 +261,19 @@ func _turn_sky() -> void:
 ## ambient) elsewhere, so Kindl's shade never dips at the edge of its air.
 static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionary,
 		altitude := 0.0, warm_up := INF, lit := false, snow_sun := -1.0,
-		nebula_in_air := 0.0) -> Dictionary:
+		nebula_in_air := 0.0, forest := 0.0) -> Dictionary:
 	var day := smoothstep(DAY_FROM, DAY_TO, sun_up)
 	var dusk := 1.0 - clampf(absf(sun_up) / DUSK_BAND, 0.0, 1.0)
 	var sun_day := day
 	var haze := FOG_GROUND * sqrt(air) * (1.0 + HAZE_CLIMB * smoothstep(HAZE_FROM, HAZE_TO, altitude))
 	var shade := AMBIENT_IN_AIR
+	var f := 0.0
 	if lit:
 		day = smoothstep(DAY_FROM - TWILIGHT_DIP, DAY_TO + TWILIGHT_LATE, sun_up)
 		dusk = 1.0 - clampf(absf(sun_up + TWILIGHT_DIP * 0.5) / TWILIGHT_DUSK_BAND, 0.0, 1.0)
 		haze *= KINDL_HAZE * (1.0 + kindl_mist(rad_to_deg(asin(clampf(sun_up, -1.0, 1.0)))) * (1.0 - smoothstep(0.0, KINDL_MIST_TOP, altitude)))
+		f = clampf(forest, 0.0, 1.0) * (1.0 - smoothstep(0.0, KINDL_FOREST_TOP, altitude))
+		haze = minf(haze * (1.0 + KINDL_FOREST_FOG * f), KINDL_FOREST_DENSITY_CAP)
 		shade *= KINDL_SOFT_SHADE
 	var high: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_high"], day)
 	var low: Color = SpacePalette.NIGHT_SKY.lerp(palette[&"sky_low"], day) \
@@ -279,9 +293,9 @@ static func mood(air: float, sun_up: float, palette: Dictionary, star: Dictionar
 		&"halo_deg": lerpf(SPACE_HALO_DEG, HALO_DEG, air * sun_day),
 		&"fog": air > 0.001,
 		&"fog_density": haze,
-		&"fog_colour": low,
+		&"fog_colour": low.lerp(high, KINDL_FOREST_TINT * f),
 		&"far_wash": FAR_WASH * air,
-		&"fog_aerial": FOG_AERIAL * h,
+		&"fog_aerial": lerpf(FOG_AERIAL * h, KINDL_FOREST_AERIAL, f),
 		&"fog_sun_scatter": SUN_SCATTER * air * sun_day,
 		&"ambient_colour": SpacePalette.AMBIENT.lerp(high, t),
 		&"ambient_energy": lerpf(SPACE_AMBIENT_ENERGY, shade, t * day),
