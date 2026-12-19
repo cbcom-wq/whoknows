@@ -173,9 +173,9 @@ func test_the_salvage_set_stows_and_sits_in_the_hand_as_authored():
 ## damage spec §8.1), the three module packages (habitat modules spec §4.1)
 ## and the hose's nozzle (quantum energy spec §11.1).
 ## 29, and the Wadees' three (Wadoo spec §7): the sun cell, the armlet, the sun-lily.
-## 32, and the queen's sun-rod, plain and charmed (§8): 34, and Kerzental's two offerings, edelweiss and venison: 36.
-func test_the_catalogue_has_36_kinds():
-	assert_eq(_cat.ids().size(), 36)
+## 32, and the queen's sun-rod, plain and charmed (§8): 34, and Kerzental's two offerings, edelweiss and venison: 36, and the Krampus's belt bell: 37.
+func test_the_catalogue_has_37_kinds():
+	assert_eq(_cat.ids().size(), 37)
 
 ## The queen's gift (§8): a one-hand sunstaff that never breaks, is never made, and
 ## works outside; the charmed one is worth more.

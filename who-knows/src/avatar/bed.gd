@@ -14,6 +14,9 @@ const BOX_AT := Vector3(0.0, -0.19, 0.0)
 const HOSTILE_TEXT := "Not safe to sleep: something hostile is near"
 const ATTACK_TEXT := "Kerzental is under attack"
 
+## You lie down here (before the sleep begins): the scene notes which bed, for events that depend on where you sleep.
+signal lay_down
+
 ## The clock of the world's day, handed over by the scene.
 var clock: WorldClock
 ## `-> StringName`: the world this bed is on (&"" for none, as in a ship in space).
@@ -46,6 +49,7 @@ func interact(avatar: Avatar) -> void:
 	var world_id := &""
 	if world_id_of.is_valid():
 		world_id = StringName(world_id_of.call())
+	lay_down.emit()
 	avatar.begin_sleep(clock, world_id)
 
 func _asks(question: Callable) -> bool:

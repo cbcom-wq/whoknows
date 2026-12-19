@@ -110,3 +110,17 @@ func test_a_dead_deer_leaves_venison_where_it_fell():
 	assert_eq(dropped[0][0], &"venison")
 	assert_eq(dropped[0][3], 2, "a doe leaves two")
 	assert_eq(dropped[1][3], 3, "a stag three")
+
+func test_fear_fades_in_the_sites_fill_with_the_brains_own_needs():
+	# the brain hands its needs to the context only inside its own think, after the fill: the fill must reach them itself
+	var catalog := NpcCatalog.load_from_dir("res://data/npcs")
+	var npc := Npc.new()
+	add_child_autofree(npc)
+	npc.species = catalog.get_def(&"deer_doe")
+	npc.brain = Brain.new()
+	npc.brain.needs = {&"fear": 0.8}
+	var ctx := NpcContext.new()
+	ctx.dt = 10.0
+	ctx.record = NpcRecord.make(&"deer:t:0", &"deer_doe", &"kindl_deer:test", Vector3.ZERO, 1, 0)
+	_site.fill(ctx, npc)
+	assert_almost_eq(float(npc.brain.needs[&"fear"]), 0.8 - KindlDeerSite.CALMING * 10.0, 0.001)

@@ -116,6 +116,9 @@ var wadoo: WadooSource
 var kerzental_folk: KerzentalSource
 ## Kindl's deer, a herd on every forest cell near you (the Kindl wildlife spec §4).
 var deer_herds: KindlDeerSource
+## Kindl's Krampus packs, prowling every forest away from the village (the Krampus design §6).
+var krampus_packs: KrampusSource
+var krampus_siege_source: KrampusSiegeSource
 ## Kindl's edelweiss: patches near the summits that grow again once picked (EdelweissField).
 var edelweiss: EdelweissField
 ## What Wadoo knows of you (Wadoo spec §6), saved as the part "wadoo".
@@ -123,6 +126,10 @@ var wadoo_state := WadooState.new()
 ## What state Kerzental is in (Kerzental plan, Task 11), saved as the part "kerzental";
 ## F5 flips it. A new game, or an old save, finds the village under attack.
 var kerzental_state := KerzentalState.new()
+## The siege's own run, saved as the part "krampus" (Krampus design §7), and what tells the sleep when it comes.
+var krampus_state := KrampusState.new()
+var krampus_siege: KrampusSiege
+var _sleeping_in_village := false
 ## The clock of every world with a day (Kindl's), and what a resumed game saved of it (read before the
 ## system exists, handed over in _wire_air).
 var world_clock: WorldClock
@@ -212,6 +219,7 @@ func _ready() -> void:
 		npc_ledger.from_dict(saved.get("npcs", {}))
 		wadoo_state = WadooState.from_dict(saved.get("wadoo", {}))
 		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
+		krampus_state = KrampusState.from_dict(saved.get("krampus", {}))
 		_saved_clock = saved.get("clock", {})
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
@@ -962,14 +970,45 @@ func _wire_bed(bed: Bed) -> void:
 			if ship.npc_director != null:
 				npcs.append_array(ship.npc_director.live_npcs())
 		return Bed.hostile_within(npcs, bed.global_position, Sleeper.HOSTILE_RANGE)
+	bed.lay_down.connect(func() -> void:
+		var village := places.loaded(&"kerzental") if places != null else null
+		_sleeping_in_village = village != null and village.is_ancestor_of(bed))
 	bed.under_attack = func() -> bool:
 		var village := places.loaded(&"kerzental") if places != null else null
 		return kerzental_state.attack and village != null and village.is_ancestor_of(bed)
+
+## The siege comes of a sleep in Kerzental's inn after the bell is returned, and at night (KrampusSiege): its
+## provider is asked when a sleep begins, and `Avatar.woke_from_sleep` says when it has come.
+func _wire_siege() -> void:
+	var village: PlaceDesign = null
+	for p in system.places():
+		if p.id == &"kerzental":
+			village = p
+	if village == null:
+		return
+	var body := system.body(village.body_id)
+	if body == null or body.recipe == null or body.recipe.day_seconds <= 0.0:
+		return
+	var day := body.recipe.day_seconds
+	krampus_siege = KrampusSiege.new(body.id, kerzental_state, krampus_state,
+		KrampusSiege.sun_at(system, body, village.dir(), day), func() -> float: return day,
+		func() -> bool: return _sleeping_in_village)
+	krampus_siege.register()
+
+## What woke you from a sleep: the siege, if that is what came.
+func _on_woke_from_sleep(event: Dictionary) -> void:
+	if event.get("what", &"") == &"siege" and kerzental_state.begin_siege():
+		krampus_state.begin(KrampusSiege.OUTSIDE.duplicate())
+
+func _exit_tree() -> void:
+	if krampus_siege != null:
+		SleepEvents.unregister(krampus_siege.provide)
 
 func _wire_air() -> void:
 	# The world clock first: it tells SunClock where each sun stands before AirMood looks.
 	world_clock = WorldClock.from_dict(_saved_clock, system)
 	add_child(world_clock)
+	_wire_siege()
 	# Every bed, built whenever and wherever (a ship's bunk, the Gasthof's room), is wired as it joins the tree.
 	get_tree().node_added.connect(func(n: Node) -> void:
 		if n is Bed:
@@ -1081,13 +1120,32 @@ func _wire_npcs() -> void:
 	kerzental_folk.state = kerzental_state
 	kerzental_folk.you = _you_to_wadoo
 	kerzental_folk.on_give = _give_held
+	kerzental_folk.run = krampus_state
+	kerzental_folk.threats = func() -> Array:
+		var out := []
+		if krampus_siege_source != null:
+			for n in krampus_siege_source.live():
+				out.append(n.global_position)
+		return out
 	kerzental_folk.on_talk = func(npc: Npc, person: Dictionary, said: Dictionary) -> void: _talk_with(npc, person, said, true)
 	# killing one of them, or losing a key one, costs what dying does: you black out and wake
-	kerzental_folk.reset = func() -> void: _avatar.take_damage(_avatar.health.max * 2.0)
+	kerzental_folk.reset = func() -> void:
+		# a lost siege starts over: the village goes back to the bell returned, so you may sleep and try again
+		if krampus_state.active():
+			kerzental_state.reset_siege()
+			krampus_state.reset()
+		_avatar.take_damage(_avatar.health.max * 2.0)
+	_avatar.woke_from_sleep.connect(_on_woke_from_sleep)
 	# Kindl's deer: herds in every forest near you; a dead one leaves its venison.
 	deer_herds = KindlDeerSource.new(places)
 	deer_herds.drop = _drop
-	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds]
+	# the Krampus: packs in every forest away from the village; a dead stalker leaves its belt bell
+	krampus_packs = KrampusSource.new(places)
+	krampus_packs.drop = _drop
+	krampus_siege_source = KrampusSiegeSource.new(places, kerzental_state, krampus_state)
+	krampus_siege_source.drop = _drop
+	krampus_siege_source.town = func() -> KerzentalSite: return kerzental_folk.site
+	exterior_npcs.sources = [life, dev, wadoo, kerzental_folk, deer_herds, krampus_packs, krampus_siege_source]
 	star_system.sand.sheltered = _indoors
 	star_system.snow.sheltered = _indoors
 	dialog = DialogPanel.new()
@@ -2043,6 +2101,7 @@ func capture() -> Dictionary:
 		"npcs": _capture_npcs(),
 		"wadoo": wadoo_state.to_dict(),
 		"kerzental": kerzental_state.to_dict(),
+		"krampus": krampus_state.to_dict(),
 		"clock": world_clock.to_dict(),
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},

@@ -354,17 +354,25 @@ func bite() -> bool:
 	if not is_inside_tree():
 		return false
 	var avatar := get_tree().get_first_node_in_group(Avatar.GROUP) as Node3D
-	if avatar == null:
-		return false
 	var middle := global_position + global_basis.y * species.height * 0.5
-	var to := avatar.global_position - middle
-	if to.length() > species.bite_reach:
+	# whom it bites: you, or what its place lets it bite (a villager), whichever is nearer and in reach
+	var victim: Node3D = null
+	var to := Vector3.ZERO
+	if avatar != null:
+		to = avatar.global_position - middle
+		if to.length() <= species.bite_reach:
+			victim = avatar
+	var prey: Npc = site.bite_prey(self, middle, species.bite_reach) if site != null else null
+	if prey != null and (victim == null or (prey.global_position - middle).length() < to.length()):
+		victim = prey
+		to = prey.global_position + prey.global_basis.y * prey.species.height * 0.5 - middle
+	if victim == null:
 		return false
 	var dir := to.normalized() if to.length() > 0.01 else -global_basis.z
-	var hit := Hit.make(avatar.global_position, -dir, dir, dir * species.bite_push, self)
+	var hit := Hit.make(victim.global_position, -dir, dir, dir * species.bite_push, self)
 	hit.damage = species.bite_damage
 	hit.kind = &"bite"
-	Hit.deliver(avatar, hit)
+	Hit.deliver(victim, hit)
 	if look != null and look.has_method(&"act"):
 		look.call(&"act", &"bite")
 	return true

@@ -147,6 +147,22 @@ Copy the GLBs into `../../who-knows/assets/kindl` and `--import`, after every ch
 `test_kerzental_rooms.gd` checks the empties, sizes and sets there.
 
 
+## The Krampus stalker (`krampus_base.py`)
+
+A creature built **entirely in code** (nothing downloaded): its mesh of fur tufts, 31-bone skeleton, weights and seven clips
+(`Idle`, `Prowl`, `Run`, `Lunge`, `Roar`, `Hit`, `Death`, baked from procedural poses as NLA tracks). `docs/superpowers/specs/2026-12-17-krampus-design.md`.
+
+```
+blender -b --factory-startup --disable-autoexec --python tools/blender/krampus_base.py -- <out dir> [render]
+```
+
+- Writes `<out dir>/krampus_stalker.glb`; copy it to `who-knows/assets/krampus/` and re-import. With `render`, also test sheets
+  (`krampus_views.png` and one per clip) in EEVEE.
+- The body is a few constants (`GW` torso, `LW` limbs, `HS` head, `FUR`); the UVs point at a 16-slot palette (`SLOTS`), kept in step with
+  `KrampusPalette`.
+- Paint parts through `Mark` (a set of the vertices before it), never by index: `create_uvsphere` frees vertices and the next new ones
+  fill the holes.
+
 ## Kindl's deer (`deer_rig.py`)
 
 `deer_rig.py` makes the game's two deer from CDmir's **CC0** *Old Deer Male* (`deer1.blend`) and *Deer Female*

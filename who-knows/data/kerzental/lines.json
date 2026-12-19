@@ -177,6 +177,83 @@
     "Look at it, the square full again. You gave us back Christmas, and we will not forget it. Eat something. Sepp has a pot of Glühwein that will not stay hot unless somebody drinks it."
    ]
   },
+ {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": false,
+    "mission": "bell_returned",
+    "gave": "bell"
+   },
+   "pages": [
+    "Its bell. Mother of God, you went into the forest and you came back with its bell.",
+    "Then it can be killed, and it is over. Light every lantern, the whole town is out of the inn tonight.",
+    "You must be worn through. There is a bed made up for you at the inn. Sleep, and in the morning we will thank you properly."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": false,
+    "mission": "bell_returned"
+   },
+   "pages": [
+    "Sleep, child. The inn is yours, and the town is awake and keeping watch. Whatever woke it has had its answer."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "attack": true,
+    "mission": "siege"
+   },
+   "pages": [
+    "It was not the only one! They are in the streets. Hold the door, child, and if any of ours are still out there, bring them in."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "mission": "siege_won",
+    "rescue": "all"
+   },
+   "pages": [
+    "Everyone. Every one of ours came home through that. I counted twice, and I will count again at supper.",
+    "Whatever sent them, they were sent. Rest. Then we must talk about the hoofprints, and why they came together."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "mission": "siege_won",
+    "rescue": "most"
+   },
+   "pages": [
+    "We are not all here. I have a candle for each name, and we will light them at the church. You saved most of us, and we will not forget it.",
+    "Rest. Then we must talk about the hoofprints, and why they came together."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "mission": "siege_won",
+    "rescue": "some"
+   },
+   "pages": [
+    "So many gone. You were one pair of hands, and I know it. The ones inside are alive because of you, and I will say so to anyone.",
+    "Rest. Then we must talk about the hoofprints, and why they came together."
+   ]
+  },
+  {
+   "who": "Rosa Hagn",
+   "when": {
+    "mission": "siege_won",
+    "rescue": "none"
+   },
+   "pages": [
+    "Those who were outside did not come back. The inn held, and the children are safe, and that is what I will hold on to tonight.",
+    "Rest. Then we must talk about the hoofprints, and why they came together."
+   ]
+  },
   {
    "who": "Liesl Huber",
    "when": {

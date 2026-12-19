@@ -19,7 +19,7 @@ const LOOKS: Array[StringName] = [&"plasma_pistol", &"mug", &"canister", &"crate
 	&"ration_tin", &"rock_sample", &"hand_lamp", &"flare", &"datapad",
 	&"rock_chunk", &"ice_chunk", &"scrap_plate", &"wire_coil", &"broken_module", &"quantum_shard",
 	&"limpet_husk", &"crystal_grit", &"repair_torch", &"package_hub", &"package_drill", &"package_store", &"hose_nozzle",
-	&"sun_cell", &"armlet", &"sun_lily", &"sun_rod", &"sun_rod_charmed", &"edelweiss", &"venison"]
+	&"sun_cell", &"armlet", &"sun_lily", &"sun_rod", &"sun_rod_charmed", &"edelweiss", &"venison", &"bell"]
 ## Salvage (quantum energy spec §10.5): the looks that glint outside.
 ## The Limpet's husk glints too (rock creatures spec §6.4): it is salvage. So
 ## does the Delver's crystal grit (§5.4).
@@ -122,6 +122,8 @@ static func build(kit: InteriorKit, look: StringName, size: Vector3, variety: fl
 			edelweiss(kit, size)
 		&"venison":
 			venison(kit, size)
+		&"bell":
+			bell(kit, size)
 		&"sun_rod":
 			sun_rod(kit, size, false)
 		&"sun_rod_charmed":
@@ -683,6 +685,21 @@ static func venison(kit: InteriorKit, size: Vector3) -> void:
 	kit.bevel_box(SOLID, k * _at(Vector3(-0.07, 0.02, 0)), Vector3(0.07, 0.04, 0.05), 0.02, _c(KerzentalPalette.TILE.lightened(0.12)))
 	kit.tube_between(SOLID, k * Vector3(0.04, 0, 0), k * Vector3(0.155, 0, 0), 0.012, _c(KerzentalPalette.STEAM_SOLID))
 	kit.bevel_box(SOLID, k * _at(Vector3(0.16, 0, 0)), Vector3(0.012, 0.022, 0.022), 0.006, _c(KerzentalPalette.STEAM_SOLID))
+
+## A Krampus's belt bell (docs/superpowers/specs/2026-12-17-krampus-design.md §6, what a killed stalker leaves): a
+## small brass bell, a dome that flares at the lip, with a ring to hang it by on a twist of rope and a clapper
+## inside. Designed at 0.1 x 0.12 x 0.1, its mouth down.
+static func bell(kit: InteriorKit, size: Vector3) -> void:
+	var k := _scale(size, Vector3(0.1, 0.12, 0.1))
+	var brass := _c(KrampusPalette.COLOURS[KrampusPalette.BRASS])
+	var rope := _c(KrampusPalette.COLOURS[KrampusPalette.ROPE])
+	kit.tube_between(SOLID, k * Vector3(0, 0.02, 0), k * Vector3(0, 0.032, 0), 0.022, brass)
+	kit.tube_between(SOLID, k * Vector3(0, -0.005, 0), k * Vector3(0, 0.015, 0), 0.034, brass)
+	kit.tube_between(SOLID, k * Vector3(0, -0.033, 0), k * Vector3(0, 0.0, 0), 0.043, brass)
+	kit.tube_between(SOLID, k * Vector3(0, -0.036, 0), k * Vector3(0, -0.03, 0), 0.047, brass.darkened(0.15))
+	kit.bevel_box(SOLID, k * _at(Vector3(0, -0.052, 0)), Vector3(0.014, 0.014, 0.014), 0.004, brass.darkened(0.3))
+	kit.tube_between(SOLID, k * Vector3(0, 0.04, 0), k * Vector3(0, 0.05, 0), 0.007, rope)
+	kit.bevel_box(SOLID, k * _at(Vector3(0, 0.055, 0)), Vector3(0.01, 0.008, 0.01), 0.003, rope)
 
 ## The queen's sun-rod (Wadoo spec §8): a short bronze sunstaff along -z, a
 ## leather-wrapped grip at the back, a bronze collar and a glowing sunglass head

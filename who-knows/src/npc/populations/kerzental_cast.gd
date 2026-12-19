@@ -11,7 +11,7 @@ extends RefCounted
 ## square, talking, nodding, drinking, minding the stalls, and eight of them walk or jog round the
 ## tree. Under attack nobody is out (the inn and the rest of the days are later work, spec §5).
 ##
-## Four of the key people take an offering (`takes`): venison (a deer hunted in Kindl's forests) from Sepp and
+## The mayor takes the Krampus's bell (the mission, Krampus design §7). Four of the key people take an offering (`takes`): venison (a deer hunted in Kindl's forests) from Sepp and
 ## Korbinian, edelweiss (grown near its summits) from Marlene and Anselm.
 ## A person: `spot` [east, north] m in the place's frame, `face` (a point [east, north], or a bearing
 ## deg clockwise from north), `action` (what the look plays standing: "", hips, relaxed, talk, watch, nod,
@@ -26,7 +26,7 @@ const ID := "kerzental:%s"
 const TREE := Vector2(0.0, 28.0)
 
 const PEOPLE := [
-	{"id": "rosa", "name": "Rosa Hagn", "title": "Bürgermeisterin Hagn", "role": &"key", "spot": [-4.6, 41.8], "face": [-3.6, 41.8], "action": &"hips"},
+	{"id": "rosa", "name": "Rosa Hagn", "title": "Bürgermeisterin Hagn", "role": &"key", "takes": [&"bell"], "spot": [-4.6, 41.8], "face": [-3.6, 41.8], "action": &"hips"},
 	{"id": "liesl", "name": "Liesl Huber", "title": "Liesl", "role": &"key", "spot": [-3.0, 42.6], "face": [-3.6, 41.8], "action": &"talk"},
 	{"id": "sepp", "name": "Sepp Huber", "title": "Sepp", "role": &"key", "takes": [&"venison"], "spot": [-3.2, 40.9], "face": [-3.6, 41.8], "action": &"talk"},
 	{"id": "anselm", "name": "Pfarrer Anselm", "title": "Pfarrer Anselm", "role": &"key", "takes": [&"edelweiss"], "spot": [2.6, 40.6], "face": [3.7, 41.2], "action": &"talk"},

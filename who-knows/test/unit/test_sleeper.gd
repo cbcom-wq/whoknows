@@ -136,7 +136,8 @@ func test_a_second_sleep_starts_from_where_the_clock_is():
 	_clock.advance(KINDL, 1000.0)
 	SleepEvents.register(func(_w: StringName, from: float, to: float) -> Dictionary:
 		assert_almost_eq(from, 1000.0, 1e-6, "the span starts at the clock")
-		assert_almost_eq(to, 1400.0, 1e-6)
+		# asked for the span, then once more as far as a carrying event may reach (Sleeper.CARRY_MAX)
+		assert_true(is_equal_approx(to, 1400.0) or is_equal_approx(to, 1000.0 + 1200.0 * Sleeper.CARRY_MAX))
 		return {})
 	_sleeper.begin(_clock, KINDL, _health)
 	_run_to_done()
@@ -156,3 +157,37 @@ func test_the_constants_are_the_designs():
 	assert_eq(Sleeper.FADE, Downed.FADE)
 	assert_eq(Sleeper.BLACK, Downed.BLACK)
 	assert_eq(Sleeper.WAKE, Downed.WAKE)
+
+func test_a_carry_event_makes_the_sleep_go_on_until_it():
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 700.0, "what": &"siege", "carry": true})
+	_sleeper.begin(_clock, KINDL, _health)
+	_run_to_done()
+	assert_almost_eq(float(_clock.seconds[KINDL]), 700.0, 1e-6, "past the third of a day, to the event")
+	assert_eq(_health.current, 100.0, "healing never goes past full")
+	assert_eq(_woke[0]["what"], &"siege")
+
+func test_an_event_without_carry_beyond_the_span_does_not_extend_it():
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 700.0, "what": &"raid"})
+	_sleeper.begin(_clock, KINDL, _health)
+	_run_to_done()
+	assert_almost_eq(float(_clock.seconds[KINDL]), 400.0, 1e-6, "a plain sleep")
+	assert_eq(_woke[0], {})
+
+func test_a_carry_event_further_than_the_limit_is_ignored():
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 1200.0 * Sleeper.CARRY_MAX + 1.0, "what": &"siege", "carry": true})
+	_sleeper.begin(_clock, KINDL, _health)
+	_run_to_done()
+	assert_almost_eq(float(_clock.seconds[KINDL]), 400.0, 1e-6)
+
+func test_an_event_inside_the_span_still_cuts_it_short_before_a_carry_event():
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 700.0, "what": &"siege", "carry": true})
+	SleepEvents.register(func(_w: StringName, from: float, _to: float) -> Dictionary:
+		return {"at": from + 100.0, "what": &"raid"})
+	_sleeper.begin(_clock, KINDL, _health)
+	_run_to_done()
+	assert_almost_eq(float(_clock.seconds[KINDL]), 100.0, 1e-6)
+	assert_eq(_woke[0]["what"], &"raid")

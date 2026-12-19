@@ -57,6 +57,10 @@ static func build(look: StringName, variety: float, inside: bool, tint := SpaceP
 			var deer := DeerLook.new()
 			deer.build(variety, fade)
 			return deer
+		&"krampus":
+			var krampus := KrampusLook.new()
+			krampus.build(variety, fade)
+			return krampus
 		_:
 			return placeholder(inside)
 

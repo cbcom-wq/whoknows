@@ -54,6 +54,11 @@ func wounded(_npc: Npc, _hit: Hit, _taken: float) -> void:
 func shoot(_npc: Npc) -> void:
 	pass
 
+## Called by the body when it bites (Npc.bite): the creature, other than you, in reach of `middle` that this
+## place lets it bite (a stalker's prey in a village); null for none.
+func bite_prey(_npc: Npc, _middle: Vector3, _reach: float) -> Npc:
+	return null
+
 ## QE/s the body may drain from this site's own store for `npc`, over `dt`
 ## seconds; 0 when the place has none.
 func sip_source(_npc: Npc, _dt: float) -> float:

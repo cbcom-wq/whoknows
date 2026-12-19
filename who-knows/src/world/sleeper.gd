@@ -14,6 +14,9 @@ const HOSTILE_RANGE := 40.0
 const FADE := Downed.FADE
 const BLACK := Downed.BLACK
 const WAKE := Downed.WAKE
+## An event that asks for the sleep to carry on until it (SleepEvents `carry`: the siege, which must come at night)
+## may be this many days off.
+const CARRY_MAX := 1.5
 ## A world with no clock heals as though its day were this long.
 const NOMINAL_DAY := 1200.0
 
@@ -59,6 +62,8 @@ func begin(clock: WorldClock, world_id: StringName, health: Health) -> void:
 	if has_clock:
 		var from := float(clock.seconds.get(world_id, 0.0))
 		_event = SleepEvents.first(world_id, from, from + _span)
+		if _event.is_empty():
+			_event = SleepEvents.first(world_id, from, from + day * CARRY_MAX, true)
 		if not _event.is_empty():
 			_slept = float(_event["at"]) - from
 	_downed = Downed.new()
@@ -83,4 +88,4 @@ func _pass_the_time() -> void:
 	if _clock != null and _clock.has_clock(_world_id):
 		_clock.advance(_world_id, _slept)
 	if _health != null and _span > 0.0:
-		_health.heal(_health.max * _slept / _span)
+		_health.heal(_health.max * minf(_slept / _span, 1.0))
