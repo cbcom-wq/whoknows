@@ -2,6 +2,7 @@
  "town": true,
  "pad": {"at": [-181, -152], "radius": 26},
  "track": {"from": [96, 60], "bearing": 60, "length": 1800, "posts": 28, "lanterns_for": 140},
+ "krampus": [{"id": "track_woods", "at": [204, 174], "count": 3, "circuit": 70}],
  "street_names": {"Hauptstrasse": 0, "Hintergasse": 6, "Seestrasse": 8},
  "streets": [
   [0, 84, 0, -12, 8],

@@ -89,3 +89,10 @@ func test_a_dead_stalker_leaves_one_bell_and_frightens_the_pack():
 	npc.species = catalog.get_def(&"krampus_stalker")
 	_site.died(npc)
 	assert_eq(dropped, [[&"bell", 1]])
+
+func test_a_smaller_circuit_keeps_the_prowl_in_it():
+	_site.circuit = 70.0
+	var from := _site.ground(Vector2(10.0, 5.0))
+	for salt in 24:
+		assert_lt(KrampusSite.flat(_site.prowl_spot(from, salt)).length(), 70.0 + 1.0)
+	_site.circuit = KrampusSite.CIRCUIT

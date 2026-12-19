@@ -50,7 +50,7 @@ func records(director: NpcDirector) -> Array:
 	site.on_give = on_give
 	site.run = run
 	site.threats = threats
-	if site.attack and site.inn().is_empty():
+	if site.sheltering() and site.inn().is_empty():
 		return out
 	if _records.is_empty():
 		_records = KerzentalCast.records()

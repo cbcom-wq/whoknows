@@ -240,7 +240,12 @@ Each on its own branch, rendered at eye height, shown to the owner.
 walk or jog round the tree. 18 awake: 102–116 fps at 1280×720.
 
 **Hiding and fleeing (stage 4, first part):**
-- **Under attack** all eighteen are made live inside the inn (the village's refuge, once the town has built its room),
+- **Out until the siege** (the owner, 2026-12-18, replacing the line below for the time before it): dark and
+  barricaded as the village is, its people are out in the streets until the siege (Krampus design §7) begins, so you
+  can land and talk to them (mission beat 1). `KerzentalSite.sheltering()` is attack *and* the siege's run active;
+  `kerzental_shelter` and the inn spots read it. Sepp's, Marlene's and Rosa's under-attack lines no longer say they
+  sit in the inn.
+- **Under attack** (now: during the siege) all eighteen are made live inside the inn (the village's refuge, once the town has built its room),
   standing or crouched where `KerzentalSite.inn_spot` puts them: grid points clear of the furniture and in a clear
   line from the door. The key people stand with arms folded; the rest crouch, all facing the door.
 - **A scare** (`KerzentalSite.scare`; a villager wounded does it, so will the Krampus and the Overseers) frightens everyone
