@@ -761,7 +761,7 @@ The first NPCs on a world. Everything is in the oasis place's frame (x east, z -
 - **`EdelweissPlan` / `EdelweissField`** (`src/world/`): patches of 3-7 flowers on 60 m cells at 72% of the relief and
   over (never under the treeline), a node under `$Outside` that stands the patches within 220 m *along the ground* of `universe.focus` (the hull aboard, the avatar on foot; never the avatar's own position, which is in the interior) as frozen
   items on `EXTERIOR_SPACE` markers and frees them past 360 m; `take(item)` (called from the hands' `taken`) marks a
-  flower picked, and it grows again after `REGROW` 600 s of game time. Picks are not saved.
+  flower picked, and it grows again after `REGROW` 600 s of game time. Picks are saved as the part `"edelweiss"` (`to_dict`/`from_dict`: flower id -> seconds left, so the clock does not run while closed; `test_edelweiss_save.gd`).
 - **Numbers on the GTX 960 at 1280x720:** see the design doc's cost section.
 
 ## The Krampus stalker (`docs/superpowers/specs/2026-12-17-krampus-design.md`; `test_krampus_look.gd`; probe `test/probes/krampus_render.gd`)

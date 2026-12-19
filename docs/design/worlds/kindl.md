@@ -250,8 +250,10 @@ Kindl's light is no longer fixed (`docs/superpowers/specs/2026-12-13-day-night-d
 
 Built 2026-12-14 (`docs/superpowers/specs/2026-12-13-kindl-wildlife-design.md`, branch
 `claude/kindl-wildlife-5f22a2`). **The look is the owner's choice of 2026-12-13 ("B, smooth lifelike")
-from the concept stills; the colours below are placeholders until the owner approves them from the
-renders** (`docs/design/visual-style.md` §8: a world's colours are the owner's to approve).
+from the concept stills; the owner approved the deer colours in `DeerPalette` as rendered
+(2026-12-14, relayed to this branch by the session that started it; the renders are the stag, doe, herd
+and alert shots of the kindl-wildlife probe)** (`docs/design/visual-style.md` §8: a world's colours are
+the owner's to approve). A change to them needs the owner again.
 
 - **Deer** (stag 2.1 m, doe 1.7 m; `deer_stag`, `deer_doe`): two smooth, lifelike models from CC0 base
   meshes (CDmir's stag and doe, OpenGameArt), rigged and given a walk, a gallop, a graze, a lift of the

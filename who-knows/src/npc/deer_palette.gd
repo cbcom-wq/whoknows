@@ -8,7 +8,7 @@ extends RefCounted
 ## the belly and throat, the rump patch), so the regions blend softly; ANTLER_ROW runs from the
 ## antler's dark base to its pale tips; EYE_ROW is the eye. The game builds the image for each deer
 ## from its seed, so every deer of a herd is a little different.
-## Colours are sRGB, as an albedo texture reads them. The owner approves them from renders.
+## Colours are sRGB, as an albedo texture reads them. The owner approved them as rendered, 2026-12-14.
 
 const WIDTH := 64
 const ROWS := 8

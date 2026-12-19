@@ -134,6 +134,8 @@ var _sleeping_in_village := false
 ## system exists, handed over in _wire_air).
 var world_clock: WorldClock
 var _saved_clock := {}
+## The saved picks of Kindl's edelweiss, handed to the field when it is made (`_wire_places`).
+var _edelweiss_saved := {}
 ## The panel you talk to a Wadee in, and who you are talking with: {npc, said}.
 var dialog: DialogPanel
 var _talking := {}
@@ -221,6 +223,7 @@ func _ready() -> void:
 		kerzental_state = KerzentalState.from_dict(saved.get("kerzental", {}))
 		krampus_state = KrampusState.from_dict(saved.get("krampus", {}))
 		_saved_clock = saved.get("clock", {})
+		_edelweiss_saved = saved.get("edelweiss", {})
 	var chosen := {} if resumed else _starter_file()
 	if not resumed and starter_ship != String(ShipLibrary.STARTER):
 		_starter.launch_blueprint = ShipBlueprint.from_grid(chosen["grid"], chosen["name"])
@@ -948,6 +951,7 @@ func _wire_places() -> void:
 	edelweiss.name = "Edelweiss"
 	$Outside.add_child(edelweiss)
 	edelweiss.setup(places, _avatar)
+	edelweiss.from_dict(_edelweiss_saved)
 	# The sea under your feet (a plain Node: nothing for the floating origin).
 	var sea := SeaWater.new()
 	sea.name = "SeaWater"
@@ -2103,6 +2107,7 @@ func capture() -> Dictionary:
 		"kerzental": kerzental_state.to_dict(),
 		"krampus": krampus_state.to_dict(),
 		"clock": world_clock.to_dict(),
+		"edelweiss": edelweiss.to_dict() if edelweiss != null else {},
 		"bases": bases.to_dict(),
 		"home": {"base": String(home.name)} if home is Base else {},
 	}
