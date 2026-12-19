@@ -279,6 +279,8 @@ Do these in order. Each names the check that proves it.
 
 | Mistake | What happened | Do instead |
 |---|---|---|
+| A population's clearance round a town that swallows the walk the player takes | Kindl's Krampus packs kept 450 m from Kerzental, and the Badehaus is 343 m out: the owner walked the woods to it and met none | Check the places a player walks to from a town against any clearance; place a pack by hand in the town's layout (`KrampusPacks.placed`) with a small circuit so it holds the path and stays off the walls |
+| Hiding a whole town for the whole of a threat | Kerzental "under attack" sent all eighteen into the inn from the start, so the mission's first beat (land and talk to people in the town) found empty streets | Tie hiding to the event the people fear (the siege, `KerzentalSite.sheltering`), not to the town's look |
 | A site's `ground()` that returns the world's own curved point | Kerzental's walkers left the village at 18 m/s: `PlaceField.ground_fn` returns east and north run (1 + height / radius) too long (0.2% at 15 m on Kindl's 7 km), and `GroundWalker` reads its position back from `ground(next)`, so each step carried it further out | Take only the height from the ground (`Vector3(p.x, height, -p.y)`), as `KerzentalSite.ground` does; read the walker's path back from the probe (`kerzental_folk.gd live`) before trusting a new site |
 | A door trigger that sees only the avatar | Doors have no collider; the droid would walk through them shut | Triggers include layer 128 (`SlidingDoor.OPENS_FOR`) |
 | Rounding corners in a corridor | The droid clipped the closet's door frame and stuck | `DeckWalker` walks cell centre to centre, from its own cell's centre |

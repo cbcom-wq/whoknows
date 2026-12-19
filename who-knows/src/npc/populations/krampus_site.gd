@@ -11,6 +11,8 @@ extends KindlDeerSite
 ## The pack prowls within this of its middle, m, and goes about this far at a time.
 const CIRCUIT := 170.0
 const LEG := Vector2(35.0, 90.0)
+## This pack's own circuit, m: CIRCUIT, or less for a pack placed near the village (KrampusPacks.placed).
+var circuit := CIRCUIT
 ## The pack remembers where it saw you this long, s.
 const SEEN_FOR := 7.0
 ## A packmate's death frightens the rest by this much, 0-1.
@@ -34,7 +36,7 @@ func prowl_spot(near: Vector3, salt: int) -> Vector3:
 	rng.seed = salt
 	for k in 10:
 		var p := here + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(LEG.x, LEG.y)
-		if p.length() <= CIRCUIT and open(p):
+		if p.length() <= circuit and open(p):
 			return ground(p)
 	# none found: back toward the middle
 	var home := here * 0.5

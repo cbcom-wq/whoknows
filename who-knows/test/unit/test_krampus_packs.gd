@@ -64,3 +64,45 @@ func test_the_recipe_does_not_share_the_deers_cells():
 	# a different cell size and salt: the cell grids differ, so a pack's cell is not a herd's
 	assert_ne(KrampusPacks.CELL, KindlHerds.CELL)
 	assert_ne(KindlHerds.unit(3, 4, 2, KrampusPacks.SALT), KindlHerds.unit(3, 4, 2))
+
+## The woods on the track to the Badehaus lie inside the clearance, so Kerzental's layout places a pack
+## there by hand (the owner walked it and met none, 2026-12-18).
+func _kerzental() -> PlaceDesign:
+	for p: PlaceDesign in SystemDesign.for_seed(1337).places_on(&"p3.m1"):
+		if p.id == &"kerzental":
+			return p
+	return null
+
+func test_the_woods_on_the_track_to_the_badehaus_hold_a_pack():
+	var village := _kerzental()
+	assert_not_null(village)
+	var placed := KrampusPacks.placed(village, _kindl.radius)
+	assert_eq(placed.size(), 1)
+	var p: Dictionary = placed[0]
+	assert_eq(p["key"], "kerzental_track_woods")
+	assert_eq((p["members"] as Array).size(), 3)
+	var dir := SystemDesign.dir_of(float(p["lat"]), float(p["lon"]))
+	assert_true(_terrain.in_forest(dir, _terrain.slope_at(dir)), "in forest")
+	assert_true(_terrain.dry_enough(dir), "dry")
+	# its whole circuit stays out past the village's flattened floor (141 m), and the track runs through it
+	var from_middle := dir.angle_to(village.dir()) * _kindl.radius
+	assert_gt(from_middle - float(p["circuit"]), 150.0, "the circuit keeps off the walls")
+	var track: Dictionary = village.layout()["track"]
+	var start := Vector2(track["from"][0], track["from"][1])
+	var way := Vector2.from_angle(PI / 2.0 - deg_to_rad(float(track["bearing"])))
+	var nearest := INF
+	for s in range(0, 400, 5):
+		var at := start + way * s
+		nearest = minf(nearest, village.local_dir(at.x, at.y, _kindl.radius).angle_to(dir) * _kindl.radius)
+	assert_lt(nearest, float(p["circuit"]), "the track passes through its circuit")
+
+func test_the_placed_pack_is_the_same_every_time_and_its_ids_are_its_own():
+	var village := _kerzental()
+	var a := KrampusPacks.placed(village, _kindl.radius)
+	assert_eq(KrampusPacks.placed(village, _kindl.radius), a)
+	var recs := KrampusPacks.records(a[0], StringName("%s:%s" % [KrampusPacks.SITE_PREFIX, a[0]["key"]]))
+	var ids := {}
+	for r in recs:
+		ids[r.id] = true
+		assert_true(String(r.id).begins_with("krampus:kerzental_track_woods:"))
+	assert_eq(ids.size(), 3)

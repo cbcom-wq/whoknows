@@ -40,7 +40,8 @@ var centre := Vector3(0.0, -1.0e9, 0.0)
 var director: NpcDirector
 var avatar: Node3D
 
-## True while the village is under attack: everyone is in the inn.
+## True while the village is under attack (dark, barricaded). They hide in the inn only while the siege is on
+## (`sheltering`): until then they are out in the streets (the owner, 2026-12-18).
 var attack := false
 ## What the village has against you (KerzentalState), and what a death costs you (a Callable: you black out
 ## and wake, as when you die); set by the source.
@@ -208,6 +209,11 @@ func people() -> Array[Npc]:
 		if npc != null and npc.site == self:
 			out.append(npc)
 	return out
+
+## Whether everyone the siege has not caught outside is in the inn: while the village is under attack and the siege
+## is on. Before the siege, dark as the village is, its people are out in the streets.
+func sheltering() -> bool:
+	return attack and run != null and run.active()
 
 ## Whether the siege has `id` caught outside now.
 func is_outside(id: StringName) -> bool:
@@ -377,7 +383,7 @@ func start_pose(record: NpcRecord, _time: float) -> Transform3D:
 	var heading := Vector2(0.0, 1.0)
 	if n >= 0:
 		var who := KerzentalCast.PEOPLE[n] as Dictionary
-		if attack and not inn().is_empty() and not is_outside(record.id):
+		if sheltering() and not inn().is_empty() and not is_outside(record.id):
 			var door_at: Vector2 = inn()["door_out"]
 			p = inn_spot(n)
 			heading = (door_at - p).normalized()
@@ -407,6 +413,6 @@ func fill(ctx: NpcContext, npc: Npc) -> void:
 			out = false
 		elif stalker_near(here):
 			_afraid_until[npc.record.id] = ctx.time + AFRAID_FOR
-	ctx.extra[&"attack"] = attack and not out
+	ctx.extra[&"attack"] = sheltering() and not out
 	ctx.extra[&"frightened"] = frightened(here, ctx.time) or (state != null and state.hostile and you_in_town()) \
 		or (out and ctx.time < float(_afraid_until.get(npc.record.id, -INF)))

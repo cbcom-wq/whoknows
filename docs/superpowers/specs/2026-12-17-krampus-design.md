@@ -336,6 +336,12 @@ Stage 2 needs the villagers and the day and night cycle's `SleepEvents`/`Sleeper
     took a speed over 1, so no new locomotor.
   - `bite_reach` is 2.6 (the body measures from its middle to your feet): about 2.0 m along the ground.
   - The village is kept clear by 450 m (`VILLAGE_CLEAR`), which §6 did not say: the forest phase should not begin at the gate.
+  - **One pack placed by hand** (the owner, 2026-12-18: walking the woods from the village to the Badehaus they met none, as
+    the Badehaus is 343 m out and the whole walk lay inside the clearance). Kerzental's layout (`data/places/kerzental.json`,
+    `"krampus"`) puts three stalkers, `kerzental_track_woods`, 268 m out and about 45 m north of the track at 150 m along it,
+    prowling a 70 m circuit (`KrampusSite.circuit`), so the track runs through it and it never comes nearer the village
+    than about 200 m. `KrampusPacks.placed` makes it; `KrampusSource` offers it as a cell's. Played with
+    `krampus_play.gd track`: all three woke, hunted and clawed; 123 fps at the pack.
   - Tourists as prey wait for the villagers (not merged).
 - **Played:** `test/probes/krampus_play.gd`. A pack of two woke, prowled at 1.5 m/s, and when it saw you on foot at 36 m: roar, stalk (run
   to catch up), ring in, lunge, claw (18 hp a claw, about 30 hp a second from two). Shot dead (13 pistol bolts) one left one bell

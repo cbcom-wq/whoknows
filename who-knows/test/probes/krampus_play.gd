@@ -6,7 +6,9 @@ extends "res://test/probes/kindl_deer.gd"
 # Run WITHOUT --headless, with no other windowed Godot running:
 #
 #   godot --path who-knows --resolution 1280x720 \
-#     --script res://test/probes/krampus_play.gd -- <abs out dir> [pack=<n>] [fps]
+#     --script res://test/probes/krampus_play.gd -- <abs out dir> [pack=<n>] [fps] [track]
+#
+# `track` plays the pack Kerzental's layout places in the woods on the track to the Badehaus (KrampusPacks.placed).
 #
 # It finds the packs within 1.8 km of the village from the same recipe the game uses (KrampusPacks), holds the
 # starter 90 m off the nearest (the biggest first) and waits for the stalkers to wake, then takes
@@ -36,6 +38,11 @@ func _live_deer() -> Array:
 ## The packs within 1.8 km of the village, the biggest first, nearer among equals: [distance m, i, j, pack].
 func _packs_near() -> Array:
 	var out: Array = []
+	if OS.get_cmdline_user_args().has("track"):
+		for p: Dictionary in KrampusPacks.placed(_kz, _kindl.radius):
+			var at := SystemDesign.dir_of(float(p["lat"]), float(p["lon"]))
+			out.append([acos(clampf(at.dot(_kz.dir()), -1.0, 1.0)) * _kindl.radius, 0, 0, p])
+		return out
 	var avoid: Array[Vector3] = [_kz.dir()]
 	for cell in KrampusPacks.cells_near(_kz.dir(), 1800.0, _kindl.radius):
 		var p := KrampusPacks.pack(_terrain, cell.x, cell.y, avoid)

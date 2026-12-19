@@ -185,3 +185,20 @@ func test_a_person_who_gets_into_the_inn_is_saved_even_with_a_stalker_at_the_doo
 	town.fill(c, _person("hans", Vector3.ZERO))
 	assert_true(town.run.saved.has(&"kerzental:hans"), "in the inn: saved, however near the stalker")
 	assert_true(c.extra[&"attack"], "and they hide with everyone else")
+
+## The owner (2026-12-18): the people are out in the streets until the siege, dark as the village is.
+func test_before_the_siege_they_are_out_in_the_streets_and_hide_only_once_it_is_on():
+	var town := _town()
+	town.attack = true
+	town.run = KrampusState.new()
+	var rosa := _person("rosa", Vector3.ZERO)
+	var c := _ctx(Vector3.ZERO, 10.0)
+	town.fill(c, rosa)
+	assert_false(c.extra[&"attack"], "under attack, no siege yet: out in the streets")
+	assert_false(town.sheltering())
+	town.run.begin([] as Array[StringName])
+	var c2 := _ctx(Vector3.ZERO, 11.0)
+	town.fill(c2, rosa)
+	assert_true(c2.extra[&"attack"], "the siege on: into the inn")
+	town.attack = false
+	assert_false(town.sheltering(), "the village relit: nobody hides")
