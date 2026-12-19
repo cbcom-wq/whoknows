@@ -69,8 +69,9 @@ OpenGameArt, "Old Deer Male" (a stag) and "Deer Female" (a doe) by CDmir, **CC0*
   `edelweiss` items on a marker per patch (group `Universe.EXTERIOR_SPACE`), and are freed beyond 360 m.
   A flower you take (the scene's `grasp.taken` hook calls `take`) is **picked** and **grows again 600 s of
   game time later**, wherever you are, so a patch you left is full when you come back. Picked flowers are
-  not saved: a loaded game has them all again (the cost of keeping it simple; if the owner wants the picks
-  saved it is one more part in the save, as `PlaceField`'s `taken`).
+  **saved** (added 2026-12-14, the owner agreeing): the part `"edelweiss"` holds each picked flower's id and
+  the seconds it has left (`EdelweissField.to_dict`/`from_dict`), so the regrow clock does not run while the
+  game is closed. `test_edelweiss_save.gd`.
 - No light, no shader, no new colour: the item's look (`ItemLooks`, `edelweiss`) is the one already there.
 
 ## 5. How the player finds them
@@ -125,5 +126,4 @@ does not return at once, and it is back after `REGROW` (the clock moved on by 60
 - Trunk avoidance: firs have trunk colliders and the walker is kinematic over the site's ground, so a deer
   may pass through a trunk. `neighbours`/`open` could ask the physics for a shape query later.
 - Deer do not eat or sleep with the day; no fawns; no hunting by anything but you.
-- Picks of edelweiss are not saved (4).
 - The look's colours in `DeerPalette` were approved by the owner as rendered (2026-12-14); no longer placeholders.

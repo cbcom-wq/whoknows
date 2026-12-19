@@ -7,7 +7,8 @@ extends Node3D
 ## engine position is held), and are freed again beyond KEEP. A flower you take (the flight scene calls
 ## `take` from the hands' `taken`) is picked: it grows again REGROW s later, wherever you are (the clock
 ## is the game's, so a patch you left comes back when you return, and "something to keep doing").
-## Picked flowers are not saved: a loaded game has them all again.
+## Picked flowers are saved as the part "edelweiss" (`to_dict`): the time each has left to grow, so the
+## regrow clock does not run while the game is closed.
 
 const PLACE := &"kerzental"
 const KIND := &"edelweiss"
@@ -56,6 +57,23 @@ func debug_line() -> String:
 
 func picked_count() -> int:
 	return _picked.size()
+
+## The picked flowers as plain data: flower id -> seconds left before it grows again.
+func to_dict() -> Dictionary:
+	var out := {}
+	for id: String in _picked.keys():
+		var left := REGROW - (_clock - float(_picked[id]))
+		if left > 0.0:
+			out[id] = left
+	return out
+
+## Hands back what to_dict wrote. Anything odd is dropped; a flower with no time left is back already.
+func from_dict(d: Dictionary) -> void:
+	_picked.clear()
+	for id: Variant in d.keys():
+		var left: Variant = d[id]
+		if (left is float or left is int) and float(left) > 0.0:
+			_picked[String(id)] = _clock - (REGROW - minf(float(left), REGROW))
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
